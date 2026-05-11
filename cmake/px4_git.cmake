@@ -69,11 +69,17 @@ if(px4_git_dir AND "$ENV{GIT_SUBMODULES_ARE_EVIL}" STREQUAL "")
 		set(px4_submodules_lock)
 	endif()
 endif()
-execute_process(
-	COMMAND Tools/check_submodules.sh ${PX4_GIT_SUBMODULES}
-	WORKING_DIRECTORY ${PX4_SOURCE_DIR}
-	RESULT_VARIABLE check_submodules_result
-	)
+if(CMAKE_HOST_WIN32)
+	# Windows can't execute the shell script: px4_add_git_submodule() fetches
+	# the missing submodules with git itself.
+	set(check_submodules_result 0)
+else()
+	execute_process(
+		COMMAND Tools/check_submodules.sh ${PX4_GIT_SUBMODULES}
+		WORKING_DIRECTORY ${PX4_SOURCE_DIR}
+		RESULT_VARIABLE check_submodules_result
+		)
+endif()
 if(px4_submodules_lock)
 	file(LOCK ${px4_submodules_lock} RELEASE)
 endif()
@@ -86,7 +92,8 @@ endif()
 #	px4_add_git_submodule
 #
 #	This function adds a target for a git submodule, which
-#	Tools/check_submodules.sh has already checked out.
+#	Tools/check_submodules.sh has already checked out. On a Windows host,
+#	which doesn't run that script, it first fetches the submodule if missing.
 #
 #	Usage:
 #		px4_add_git_submodule(TARGET <target> PATH <path>)
@@ -106,6 +113,21 @@ function(px4_add_git_submodule)
 		ONE_VALUE TARGET PATH
 		REQUIRED TARGET PATH
 		ARGN ${ARGN})
+
+	if(CMAKE_HOST_WIN32 AND "$ENV{GIT_SUBMODULES_ARE_EVIL}" STREQUAL "")
+		get_filename_component(abs_path ${PATH} ABSOLUTE BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
+		file(RELATIVE_PATH rel_path ${PX4_SOURCE_DIR} ${abs_path})
+		if(NOT EXISTS ${abs_path}/.git AND (NOT PX4_GIT_SUBMODULES OR rel_path IN_LIST PX4_GIT_SUBMODULES))
+			execute_process(
+				COMMAND git submodule sync --recursive -- ${rel_path}
+				WORKING_DIRECTORY ${PX4_SOURCE_DIR}
+				)
+			execute_process(
+				COMMAND git submodule update --init --recursive -- ${rel_path}
+				WORKING_DIRECTORY ${PX4_SOURCE_DIR}
+				)
+		endif()
+	endif()
 
 	# With PX4_GIT_SUBMODULES set, a submodule the build uses but that is not
 	# listed is not fetched: stop here rather than on a missing header later.

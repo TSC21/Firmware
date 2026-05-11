@@ -43,8 +43,10 @@ file(STRINGS ${manifest} cmsis_sources REGEX "\\.c$")
 
 # Only the legacy radix-4 entry point, which PX4 never calls, uses arm_bitreversal.c. Its Q15-to-Q31
 # cast trips -Wcast-align; firmware links drop the unused code with --gc-sections.
-set_source_files_properties(CMSIS-DSP/Source/TransformFunctions/arm_bitreversal.c
-	PROPERTIES COMPILE_OPTIONS -Wno-cast-align)
+if(NOT MSVC)
+	set_source_files_properties(CMSIS-DSP/Source/TransformFunctions/arm_bitreversal.c
+		PROPERTIES COMPILE_OPTIONS -Wno-cast-align)
+endif()
 
 # Replace Arm's full real-FFT coefficient tables with the pairs used by 256, 512 and 1024 points.
 set(tables ${CMSIS_DSP}/Source/CommonTables/arm_common_tables.c)
@@ -72,7 +74,10 @@ endif()
 # 128/256/512-point complex tables behind GyroFFT's real transforms.
 target_compile_definitions(cmsis_dsp PRIVATE ARM_MATH_LOOPUNROLL)
 
-target_compile_options(cmsis_dsp PRIVATE ${MAX_CUSTOM_OPT_LEVEL} $<$<COMPILE_LANGUAGE:C>:-Wno-nested-externs>)
+target_compile_options(cmsis_dsp PRIVATE ${MAX_CUSTOM_OPT_LEVEL})
+px4_target_c_compile_options_for_compiler(cmsis_dsp PRIVATE
+	GNU_LIKE -Wno-nested-externs
+)
 
 # The full Arm tables are the numerical reference for the compact ones.
 px4_add_unit_gtest(SRC RfftQ15Test.cpp LINKLIBS cmsis_dsp)
