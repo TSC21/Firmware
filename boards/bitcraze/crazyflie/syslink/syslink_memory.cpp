@@ -77,7 +77,7 @@ SyslinkMemory::write(struct file *filp, const char *buffer, size_t buflen)
 }
 
 int
-SyslinkMemory::ioctl(struct file *filp, int cmd, unsigned long arg)
+SyslinkMemory::ioctl(struct file *filp, int cmd, uintptr_t arg)
 {
 	switch (cmd) {
 	case DECKIOGNUM:

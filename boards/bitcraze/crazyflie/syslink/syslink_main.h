@@ -165,7 +165,7 @@ public:
 
 	virtual ssize_t	read(struct file *filp, char *buffer, size_t buflen);
 	virtual ssize_t	write(struct file *filp, const char *buffer, size_t buflen);
-	virtual int	ioctl(struct file *filp, int cmd, unsigned long arg);
+	virtual int	ioctl(struct file *filp, int cmd, uintptr_t arg);
 
 	// Makes the message available for reading to processes reading from the bridge
 	void pipe_message(crtp_message_t *msg);
@@ -195,7 +195,7 @@ public:
 
 	virtual ssize_t	read(struct file *filp, char *buffer, size_t buflen);
 	virtual ssize_t	write(struct file *filp, const char *buffer, size_t buflen);
-	virtual int	ioctl(struct file *filp, int cmd, unsigned long arg);
+	virtual int	ioctl(struct file *filp, int cmd, uintptr_t arg);
 
 private:
 	friend class Syslink;

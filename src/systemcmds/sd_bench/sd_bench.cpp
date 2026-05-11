@@ -146,6 +146,17 @@ extern "C" __EXPORT int sd_bench_main(int argc, char *argv[])
 		}
 	}
 
+	// Reject any leftover positional arguments (e.g. "status", "start", "stop").
+	// sd_bench has no subcommands -- it only accepts the flags handled above --
+	// so silently ignoring extra args would run a multi-second benchmark when
+	// the user almost certainly meant a different module. Print usage and exit
+	// non-zero instead.
+	if (myoptind < argc) {
+		PX4_ERR("unrecognized argument: %s", argv[myoptind]);
+		usage();
+		return 1;
+	}
+
 	if (block_size < 4 || block_size > 1000000) {
 		PX4_ERR("invalid block size -b %d (valid: 4..1000000)", block_size);
 		usage();

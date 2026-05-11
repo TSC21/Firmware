@@ -136,7 +136,7 @@ SyslinkBridge::write(struct file *filp, const char *buffer, size_t buflen)
 }
 
 int
-SyslinkBridge::ioctl(struct file *filp, int cmd, unsigned long arg)
+SyslinkBridge::ioctl(struct file *filp, int cmd, uintptr_t arg)
 {
 	// All termios commands should be silently ignored as they are handled
 
