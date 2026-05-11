@@ -40,6 +40,16 @@ int px4_usleep(useconds_t usec)
 #if defined(__PX4_QURT)
 	// no nanosleep() on QURT, whose usleep() accepts a second or more
 	return usleep(usec);
+#elif defined(__PX4_WINDOWS)
+
+	// MinGW's usleep/nanosleep round sub-millisecond waits down to an
+	// immediate return under Wine. HRT uses those tiny waits to yield between
+	// timer checks, so force at least one millisecond for non-zero sleeps.
+	if (usec > 0 && usec < 1000) {
+		usec = 1000;
+	}
+
+	return system_usleep(usec);
 #else
 	struct timespec duration;
 	duration.tv_sec = usec / 1000000;

@@ -562,4 +562,9 @@ void px4_lockstep_wait_for_components()
 {
 	lockstep_scheduler.components().wait_for_components();
 }
+#elif defined(__PX4_WINDOWS)
+unsigned int px4_sleep(unsigned int seconds)
+{
+	return system_sleep(seconds);
+}
 #endif

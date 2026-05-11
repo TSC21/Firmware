@@ -189,6 +189,7 @@ private:
 			 const hrt_abstime &start_time, hrt_abstime timeout);
 	/* Drain any queued stale replies before a new request starts. */
 	void clearPendingResponse();
+	bool updateClientId(hrt_abstime timeout);
 
 	State _state{State::Idle};
 	Request _active_request{};
