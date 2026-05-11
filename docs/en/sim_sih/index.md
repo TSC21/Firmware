@@ -249,6 +249,10 @@ To use SIH with ROS 2:
    MicroXRCEAgent udp4 -p 8888
    ```
 
+::: info Windows native
+On Windows, build `MicroXRCEAgent.exe` with the two-stage MSVC recipe in [Windows Native Development Environment > Building the Micro-XRCE-DDS Agent](../dev_setup/dev_env_windows_native.md#building-the-micro-xrce-dds-agent-optional-for-ros-2-dds-bridging) and run it from PowerShell — the runtime DLLs (`fastcdr-2.2.dll`, `fastdds-3.6.dll`) must sit on `PATH` or next to the executable.
+:::
+
 See [uXRCE-DDS (PX4-ROS 2/DDS Bridge)](../middleware/uxrce_dds.md) for full setup instructions, including agent installation and ROS 2 workspace configuration.
 
 ### Port Reference
@@ -282,6 +286,10 @@ Then use the multi-instance launch script:
 ```sh
 ./Tools/simulation/sitl_multiple_run.sh 3 sihsim_quadx px4_sitl_sih
 ```
+
+::: info Windows native
+On Windows use the PowerShell variant `Tools\simulation\sitl_multiple_run.ps1` instead. Ad-hoc `px4.exe -i N` invocations auto-create per-instance work dirs (no manual `etc` setup needed). See [Windows Native Development Environment](../dev_setup/dev_env_windows_native.md).
+:::
 
 Or launch instances manually:
 
