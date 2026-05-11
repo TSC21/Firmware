@@ -71,6 +71,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#if defined(_MSC_VER) && !defined(__clang__)
+# include <atomic>
+#endif
+
 #if defined(__PX4_NUTTX)
 # include <nuttx/config.h>
 # include <nuttx/irq.h>
@@ -98,7 +102,9 @@ public:
 #if defined(__PX4_POSIX) && !defined(__PX4_ZEPHYR)
 	// Ensure that all operations are lock-free, so that 'atomic' can be used from
 	// IRQ handlers. This might not be required everywhere though.
+# if !defined(_MSC_VER) || defined(__clang__)
 	static_assert(__atomic_always_lock_free(sizeof(T), 0), "atomic is not lock-free for the given type T");
+# endif
 #endif // __PX4_POSIX
 
 	atomic() = default;
@@ -129,6 +135,8 @@ public:
 		__atomic_load(&_value, &val, __ATOMIC_RELAXED);
 		__atomic_signal_fence(__ATOMIC_SEQ_CST);
 		return val;
+#elif defined(_MSC_VER) && !defined(__clang__)
+		return _value.load(std::memory_order_seq_cst);
 #else
 		T val;
 		__atomic_load(&_value, &val, __ATOMIC_SEQ_CST);
@@ -155,6 +163,8 @@ public:
 #if PX4_ATOMIC_SINGLE_CORE
 		__atomic_signal_fence(__ATOMIC_SEQ_CST);
 		__atomic_store(&_value, &value, __ATOMIC_RELAXED);
+#elif defined(_MSC_VER) && !defined(__clang__)
+		_value.store(value, std::memory_order_seq_cst);
 #else
 		__atomic_store(&_value, &value, __ATOMIC_SEQ_CST);
 #endif
@@ -183,6 +193,8 @@ public:
 		T ret = __atomic_fetch_add(&_value, num, __ATOMIC_RELAXED);
 		__atomic_signal_fence(__ATOMIC_SEQ_CST);
 		return ret;
+#elif defined(_MSC_VER) && !defined(__clang__)
+		return _value.fetch_add(num, std::memory_order_seq_cst);
 #else
 		return __atomic_fetch_add(&_value, num, __ATOMIC_SEQ_CST);
 #endif
@@ -211,6 +223,8 @@ public:
 		T ret = __atomic_fetch_sub(&_value, num, __ATOMIC_RELAXED);
 		__atomic_signal_fence(__ATOMIC_SEQ_CST);
 		return ret;
+#elif defined(_MSC_VER) && !defined(__clang__)
+		return _value.fetch_sub(num, std::memory_order_seq_cst);
 #else
 		return __atomic_fetch_sub(&_value, num, __ATOMIC_SEQ_CST);
 #endif
@@ -239,6 +253,8 @@ public:
 		T ret = __atomic_fetch_and(&_value, num, __ATOMIC_RELAXED);
 		__atomic_signal_fence(__ATOMIC_SEQ_CST);
 		return ret;
+#elif defined(_MSC_VER) && !defined(__clang__)
+		return _value.fetch_and(num, std::memory_order_seq_cst);
 #else
 		return __atomic_fetch_and(&_value, num, __ATOMIC_SEQ_CST);
 #endif
@@ -267,6 +283,8 @@ public:
 		T ret = __atomic_fetch_xor(&_value, num, __ATOMIC_RELAXED);
 		__atomic_signal_fence(__ATOMIC_SEQ_CST);
 		return ret;
+#elif defined(_MSC_VER) && !defined(__clang__)
+		return _value.fetch_xor(num, std::memory_order_seq_cst);
 #else
 		return __atomic_fetch_xor(&_value, num, __ATOMIC_SEQ_CST);
 #endif
@@ -295,6 +313,8 @@ public:
 		T ret = __atomic_fetch_or(&_value, num, __ATOMIC_RELAXED);
 		__atomic_signal_fence(__ATOMIC_SEQ_CST);
 		return ret;
+#elif defined(_MSC_VER) && !defined(__clang__)
+		return _value.fetch_or(num, std::memory_order_seq_cst);
 #else
 		return __atomic_fetch_or(&_value, num, __ATOMIC_SEQ_CST);
 #endif
@@ -323,6 +343,15 @@ public:
 		T ret = __atomic_fetch_nand(&_value, num, __ATOMIC_RELAXED);
 		__atomic_signal_fence(__ATOMIC_SEQ_CST);
 		return ret;
+#elif defined(_MSC_VER) && !defined(__clang__)
+		T expected = _value.load(std::memory_order_seq_cst);
+		T desired;
+
+		do {
+			desired = static_cast<T>(~(expected & num));
+		} while (!_value.compare_exchange_weak(expected, desired, std::memory_order_seq_cst, std::memory_order_seq_cst));
+
+		return expected;
 #else
 		return __atomic_fetch_nand(&_value, num, __ATOMIC_SEQ_CST);
 #endif
@@ -362,6 +391,8 @@ public:
 		bool ret = __atomic_compare_exchange(&_value, expected, &desired, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
 		__atomic_signal_fence(__ATOMIC_SEQ_CST);
 		return ret;
+#elif defined(_MSC_VER) && !defined(__clang__)
+		return _value.compare_exchange_strong(*expected, desired, std::memory_order_seq_cst, std::memory_order_seq_cst);
 #else
 		return __atomic_compare_exchange(&_value, expected, &desired, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
 #endif
@@ -377,7 +408,11 @@ private:
 	static void unlock(unsigned int key) { irq_unlock(key); }
 #endif
 
+#if defined(_MSC_VER) && !defined(__clang__)
+	std::atomic<T> _value {};
+#else
 	T _value {};
+#endif
 };
 
 using atomic_int = atomic<int>;
