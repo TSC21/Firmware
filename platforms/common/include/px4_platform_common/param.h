@@ -89,8 +89,25 @@ inline static param_t param_handle(px4::params p)
  * A Param declared outside these macros is never loaded.
  */
 
+namespace do_not_explicitly_use_this_namespace
+{
+struct ParameterGroupInfo {
+	const char *name;
+	const char *availability;
+};
+} /* namespace do_not_explicitly_use_this_namespace */
+
+
+#define PARAMETER_GROUP_ALWAYS "always"
+#define PARAMETER_GROUP_FEATURE(feature) "defined(" #feature ")"
+#define PARAMETER_GROUP_CONDITION(condition) #condition
+
+
+#define _DEFINE_SINGLE_PARAMETER_EXPAND(type, name) \
+	do_not_explicitly_use_this_namespace::type name;
+
 #define _DEFINE_SINGLE_PARAMETER(x) \
-	do_not_explicitly_use_this_namespace::PAIR(x);
+	_DEFINE_SINGLE_PARAMETER_EXPAND(TYPEOF(x), STRIP(x))
 
 #define _PARAM_TABLE_ENTRY(x) \
 	do_not_explicitly_use_this_namespace::param_table_entry<decltype(STRIP(x))>(),
@@ -156,6 +173,110 @@ inline static param_t param_handle(px4::params p)
 	_DEFINE_PARAMETER_TABLE(__VA_ARGS__) \
 	_DEFINE_PARAMETER_UPDATE_METHOD_CUSTOM_PARENT(parent_class, __VA_ARGS__)
 
+
+// Define a list of named parameter groups. Availability is required metadata
+// emitted as compile-time class information; the declarations and the parameter
+// table consume the parameter list from each group.
+//
+// Use groups where parameters depend on the build configuration: a preprocessor
+// directive inside the arguments of a macro is undefined behavior, and MSVC rejects it.
+//
+// The parameter table starts at the first parameter of the first group, so that group
+// must be enabled in every configuration.
+#define DEFINE_PARAMETER_GROUP(name, availability, ...) (enabled, name, availability, (__VA_ARGS__))
+#define _DEFINE_PARAMETER_GROUP_DISABLED(name, availability) (disabled, name, availability, ())
+
+#define DEFINE_PARAMETER_GROUP_IF_ENABLED(feature, name, availability, ...) \
+	PX4_PP_IF(PX4_PP_IS_ENABLED(feature))( \
+					       DEFINE_PARAMETER_GROUP(name, availability, __VA_ARGS__), \
+					       _DEFINE_PARAMETER_GROUP_DISABLED(name, availability))
+
+#define DEFINE_PARAMETER_GROUP_UNLESS_ENABLED(feature, name, availability, ...) \
+	PX4_PP_IF(PX4_PP_IS_ENABLED(feature))( \
+					       _DEFINE_PARAMETER_GROUP_DISABLED(name, availability), \
+					       DEFINE_PARAMETER_GROUP(name, availability, __VA_ARGS__))
+
+#define DEFINE_PARAMETER_GROUP_IF_ALL2(feature1, feature2, name, availability, ...) \
+	PX4_PP_IF(PX4_PP_AND2(PX4_PP_IS_ENABLED(feature1), PX4_PP_IS_ENABLED(feature2)))( \
+			DEFINE_PARAMETER_GROUP(name, availability, __VA_ARGS__), \
+			_DEFINE_PARAMETER_GROUP_DISABLED(name, availability))
+
+#define DEFINE_PARAMETER_GROUP_IF_ANY3(feature1, feature2, feature3, name, availability, ...) \
+	PX4_PP_IF(PX4_PP_OR3(PX4_PP_IS_ENABLED(feature1), PX4_PP_IS_ENABLED(feature2), PX4_PP_IS_ENABLED(feature3)))( \
+			DEFINE_PARAMETER_GROUP(name, availability, __VA_ARGS__), \
+			_DEFINE_PARAMETER_GROUP_DISABLED(name, availability))
+
+#define _DEFINE_PARAMETER_GROUP_DECLARATIONS(group) \
+	_DEFINE_PARAMETER_GROUP_DECLARATIONS_IMPL group
+#define _DEFINE_PARAMETER_GROUP_DECLARATIONS_IMPL(state, name, availability, parameters) \
+	_DEFINE_PARAMETER_GROUP_DECLARATIONS_ ## state(name, availability, parameters)
+#define _DEFINE_PARAMETER_GROUP_DECLARATIONS_enabled(name, availability, parameters) \
+	APPLY_ALL(_DEFINE_SINGLE_PARAMETER, REM parameters)
+#define _DEFINE_PARAMETER_GROUP_DECLARATIONS_disabled(name, availability, parameters)
+
+#define _DEFINE_PARAMETER_GROUP_INFO(group) \
+	_DEFINE_PARAMETER_GROUP_INFO_IMPL group
+#define _DEFINE_PARAMETER_GROUP_INFO_IMPL(state, name, availability, parameters) \
+	_DEFINE_PARAMETER_GROUP_INFO_ ## state(name, availability, parameters)
+#define _DEFINE_PARAMETER_GROUP_INFO_enabled(name, availability, parameters) \
+	{ #name, availability },
+#define _DEFINE_PARAMETER_GROUP_INFO_disabled(name, availability, parameters)
+
+#define _PARAM_TABLE_ENTRY_GROUP(group) \
+	_PARAM_TABLE_ENTRY_GROUP_IMPL group
+#define _PARAM_TABLE_ENTRY_GROUP_IMPL(state, name, availability, parameters) \
+	_PARAM_TABLE_ENTRY_GROUP_ ## state(parameters)
+#define _PARAM_TABLE_ENTRY_GROUP_enabled(parameters) \
+	APPLY_ALL(_PARAM_TABLE_ENTRY, REM parameters)
+#define _PARAM_TABLE_ENTRY_GROUP_disabled(parameters)
+
+#define _PARAM_TABLE_OFFSET_GROUP(group) \
+	_PARAM_TABLE_OFFSET_GROUP_IMPL group
+#define _PARAM_TABLE_OFFSET_GROUP_IMPL(state, name, availability, parameters) \
+	_PARAM_TABLE_OFFSET_GROUP_ ## state(parameters)
+#define _PARAM_TABLE_OFFSET_GROUP_enabled(parameters) \
+	APPLY_ALL(_PARAM_TABLE_OFFSET, REM parameters)
+#define _PARAM_TABLE_OFFSET_GROUP_disabled(parameters)
+
+// The member name of the first parameter in the first group
+#define _FIRST_GROUPED_PARAMETER(...) _FIRST_GROUPED_PARAMETER_H(__VA_ARGS__, unused)
+#define _FIRST_GROUPED_PARAMETER_H(group, ...) _FIRST_GROUPED_PARAMETER_IMPL group
+#define _FIRST_GROUPED_PARAMETER_IMPL(state, name, availability, parameters) \
+	_FIRST_GROUPED_PARAMETER_ ## state(parameters)
+#define _FIRST_GROUPED_PARAMETER_enabled(parameters) _FIRST_PARAMETER(REM parameters)
+#define _FIRST_GROUPED_PARAMETER_disabled(parameters) the_first_parameter_group_must_be_enabled_in_every_configuration
+
+#define _DEFINE_PARAMETER_TABLE_GROUPED(...) \
+	static constexpr param_t _param_table_entries[] = {APPLY_ALL_GROUPS(_PARAM_TABLE_ENTRY_GROUP, __VA_ARGS__)}; \
+	do_not_explicitly_use_this_namespace::ParamTable _param_table{_param_table_entries, &_FIRST_GROUPED_PARAMETER(__VA_ARGS__)};
+
+// The same check as _CHECK_PARAMETER_LAYOUT, over the enabled groups
+#define _CHECK_PARAMETER_LAYOUT_GROUPED(...) \
+	using _param_table_class = typename do_not_explicitly_use_this_namespace::param_table_class<decltype(*this)>::type; \
+	_Pragma("GCC diagnostic push") \
+	_Pragma("GCC diagnostic ignored \"-Winvalid-offsetof\"") \
+	static_assert(do_not_explicitly_use_this_namespace::param_table_layout_matches(_param_table_entries, \
+			{APPLY_ALL_GROUPS(_PARAM_TABLE_OFFSET_GROUP, __VA_ARGS__)}), "Parameters are not laid out where the table loader steps"); \
+	_Pragma("GCC diagnostic pop")
+
+#define _DEFINE_PARAMETER_UPDATE_METHOD_GROUPED(...) \
+	protected: \
+	void updateParamsImpl() final { \
+		_CHECK_PARAMETER_LAYOUT_GROUPED(__VA_ARGS__) \
+		_param_table.update(_param_table_entries, &_FIRST_GROUPED_PARAMETER(__VA_ARGS__)); \
+	} \
+	private:
+
+#define _DEFINE_PARAMETER_GROUP_MEMBERS(...) \
+	APPLY_ALL_GROUPS(_DEFINE_PARAMETER_GROUP_DECLARATIONS, __VA_ARGS__) \
+	_DEFINE_PARAMETER_TABLE_GROUPED(__VA_ARGS__) \
+	inline static constexpr do_not_explicitly_use_this_namespace::ParameterGroupInfo _px4_parameter_groups[] { \
+		APPLY_ALL_GROUPS(_DEFINE_PARAMETER_GROUP_INFO, __VA_ARGS__) \
+	};
+
+#define DEFINE_PARAMETERS_GROUPED(...) \
+	_DEFINE_PARAMETER_GROUP_MEMBERS(__VA_ARGS__) \
+	_DEFINE_PARAMETER_UPDATE_METHOD_GROUPED(__VA_ARGS__)
 
 
 // This namespace never needs to be used directly. Use the DEFINE_PARAMETERS_CUSTOM_PARENT and
