@@ -57,6 +57,15 @@
 # include <nuttx/net/netconfig.h>
 #endif
 
+// Micro-XRCE-DDS-Client's Windows platform has no serial transport — its
+// CMakeLists forces UCLIENT_PROFILE_SERIAL OFF under UCLIENT_PLATFORM_WINDOWS,
+// so the `uxrSerialTransport` type simply isn't emitted. Gate PX4's
+// serial wiring on the same build-time knob so the whole module keeps
+// compiling on Windows while serial stays available on NuttX/Linux.
+#if !defined(__PX4_WINDOWS)
+# define UXRCE_DDS_CLIENT_SERIAL 1
+#endif
+
 #include "srv_base.h"
 
 #define MAX_NUM_REPLIERS 5
@@ -66,7 +75,11 @@
 // MTU: announced to the agent
 // BEST_EFFORT: max size of one best-effort flush
 #define DEFAULT_BEST_EFFORT 2048
-#define SERIAL_MTU          UXR_CONFIG_SERIAL_TRANSPORT_MTU
+#if defined(UXRCE_DDS_CLIENT_SERIAL)
+# define SERIAL_MTU         UXR_CONFIG_SERIAL_TRANSPORT_MTU
+#else
+# define SERIAL_MTU         UDP_MTU // no serial transport: the UDP limits apply alone
+#endif
 #define SERIAL_BEST_EFFORT  DEFAULT_BEST_EFFORT // a serial frame can have any length
 
 #if defined(UXRCE_DDS_CLIENT_UDP)
@@ -186,7 +199,9 @@ private:
 
 	Transport _transport{};
 
-	uxrSerialTransport *_transport_serial{nullptr};
+#if defined(UXRCE_DDS_CLIENT_SERIAL)
+	uxrSerialTransport *_transport_serial {nullptr};
+#endif
 	char _device[32] {};
 	int _baudrate{};
 
