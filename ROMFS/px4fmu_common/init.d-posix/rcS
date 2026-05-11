@@ -250,7 +250,7 @@ env | while IFS='=' read -r line; do
   value=${line#*=}
   name=${line%%=*}
   case $name in
-    "PX4_PARAM_"*) param set "${name#PX4_PARAM_}" "$value" ;;
+    "PX4_PARAM_"*) param set "${name#PX4_PARAM_}" "$value" < /dev/null ;;
   esac
 done
 
