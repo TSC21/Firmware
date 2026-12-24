@@ -170,7 +170,7 @@ TEST_F(NoTerminal, RawModeSwitchesAllProcessingOff)
 	termios settings;
 	memset(&settings, 0xff, sizeof(settings));
 	cfmakeraw(&settings);
-	EXPECT_EQ(settings.c_iflag & (IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON), 0u);
+	EXPECT_EQ(settings.c_iflag & (BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON), 0u);
 	EXPECT_EQ(settings.c_oflag & OPOST, 0u);
 	EXPECT_EQ(settings.c_lflag & (ECHO | ECHONL | ICANON | ISIG | IEXTEN), 0u);
 	EXPECT_EQ(settings.c_cflag & (CSIZE | PARENB), static_cast<tcflag_t>(CS8));

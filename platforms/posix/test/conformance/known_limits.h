@@ -73,6 +73,11 @@ constexpr Limit process_shared{
 	"fails with ENOSYS; the attributes for sharing other objects between processes are not declared",
 	"WaitOnAddress() works within one process"};
 
+constexpr Limit signal_delivery{
+	"pthread_kill(), kill() and sigqueue() to a thread that computes",
+	"the handler runs when the thread next calls a function of the layer that can block or that changes its mask",
+	"Windows cannot make a running thread call a function"};
+
 constexpr Limit set_clock{
 	"clock_settime()",
 	"fails with EPERM for every user",
@@ -82,6 +87,11 @@ constexpr Limit file_names{
 	"open(), mkdir(), rename() and symlink() with a new name that contains one of : ? * < > | \"",
 	"fail with EILSEQ",
 	"Windows gives these characters a meaning of their own"};
+
+constexpr Limit letter_case{
+	"names that differ only in the case of their letters",
+	"name the same file; the case is kept as it was written first",
+	"NTFS compares names without their case"};
 
 constexpr Limit symlink_permission{
 	"symlink() and symlinkat()",

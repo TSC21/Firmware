@@ -45,6 +45,7 @@
 #include <stdlib.h>
 
 #if defined(__APPLE__)
+
 // Functions, options and flags that are not there
 #define LACKS_ACCEPT4
 #define LACKS_CLOCK_NANOSLEEP
@@ -55,15 +56,18 @@
 #define LACKS_PIPE2
 #define LACKS_POSIX_FALLOCATE
 #define LACKS_POSIX_GETDENTS
-#define LACKS_TCGETWINSIZE
 #define LACKS_PPOLL
+#define LACKS_PSIGINFO
 #define LACKS_PTHREAD_GETCPUCLOCKID
 #define LACKS_PTHREAD_SETSCHEDPRIO
+#define LACKS_REALTIME_SIGNALS
 #define LACKS_ROBUST_MUTEX
 #define LACKS_SEM_CLOCKWAIT
+#define LACKS_SIG2STR
 #define LACKS_SO_DOMAIN
 #define LACKS_SOCK_FLAGS
 #define LACKS_STATFS
+#define LACKS_TCGETWINSIZE
 #define LACKS_TCP_KEEPIDLE
 #define LACKS_THREAD_NAMES
 #define LACKS_TIMED_LOCKS
@@ -75,19 +79,31 @@
 #define st_mtim st_mtimespec
 
 // Behaviour that is not that of the standard
+#define LACKS_ACCESS_EINVAL       // access() accepts any mode
 #define LACKS_COND_WAIT_EPERM     // waiting without the mutex fails with EINVAL
 #define LACKS_EXACT_GUARD_SIZE    // pthread_attr_getguardsize() returns the size rounded to pages
 #define LACKS_FCNTL_EINVAL        // an unknown command for a pipe fails with EBADF
+#define LACKS_FSYNC_EINVAL        // flushing a pipe fails with ENOTSUP
+#define LACKS_LARGE_COUNTS        // read() refuses counts above INT_MAX
+#define LACKS_LETTER_CASE         // names that differ only in case are the same file
+#define LACKS_MKSTEMP_EINVAL      // any template is accepted
+#define LACKS_OPEN_CREAT_EISDIR   // a folder can be opened with O_CREAT
 #define LACKS_POLL_WITHOUT_EVENTS // an entry with no events gets no POLLHUP or POLLNVAL either
 #define LACKS_POLLPRI             // urgent data of a TCP socket is not reported
 #define LACKS_PSELECT_EINVAL      // a thousand million nanoseconds are taken as a second
+#define LACKS_REALPATH_ENOTDIR    // a slash behind the name of a file is ignored
 #define LACKS_SCHEDULING_CHECKS   // any number is a policy and a priority
+#define LACKS_SIGNAL_SET_CHECKS   // any number is a signal for sigaddset(), sigdelset() and sigismember()
 #define LACKS_SO_ACCEPTCONN       // the option is defined, but asking for it fails
-#endif
+#define LACKS_UTIMENS_EINVAL      // a thousand million nanoseconds are accepted
 
-#if defined(__linux__)
+#elif defined(__linux__)
+
+// Functions that glibc 2.39 does not have
 #define LACKS_POSIX_GETDENTS
+#define LACKS_SIG2STR
 #define LACKS_TCGETWINSIZE
 
 #define LACKS_PWRITE_BESIDE_APPEND // a file with O_APPEND is written at its end, "BUGS" in pwrite(2)
+
 #endif

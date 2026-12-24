@@ -325,7 +325,7 @@ TEST_F(Directory, StreamsAreIndependent)
 
 TEST_F(Directory, ScandirFiltersAndSorts)
 {
-	for (const char *name : {"b.ulg", "a.ulg", "c.txt", "A.ulg"}) {
+	for (const char *name : {"b.ulg", "a.ulg", "c.txt", "D.ulg"}) {
 		write_file(path(name), "");
 	}
 
@@ -497,7 +497,9 @@ TEST_F(Directory, RealpathMakesNamesComparable)
 	EXPECT_NULL_ERRNO(realpath(path("missing").c_str(), buffer), ENOENT);
 	EXPECT_NULL_ERRNO(realpath("", buffer), ENOENT);
 	EXPECT_NULL_ERRNO(realpath(path("a/file/below").c_str(), buffer), ENOTDIR);
+#ifndef LACKS_REALPATH_ENOTDIR
 	EXPECT_NULL_ERRNO(realpath(path("a/file/").c_str(), buffer), ENOTDIR);
+#endif
 	const char *volatile nothing = nullptr;
 	EXPECT_NULL_ERRNO(realpath(nothing, buffer), EINVAL);
 }

@@ -118,6 +118,7 @@ TEST_F(File, ReadStopsAtTheEnd)
 	EXPECT_EQ(write(writer, data, 0), 0);
 }
 
+#ifndef LACKS_LARGE_COUNTS
 TEST_F(File, AcceptsCountsThatDoNotFitInto32Bits)
 {
 	// GIVEN: a short file and a buffer of more than 4 GiB, of which only the beginning is used
@@ -134,6 +135,7 @@ TEST_F(File, AcceptsCountsThatDoNotFitInto32Bits)
 	EXPECT_EQ(read(fd, buffer.get(), kSize), 10);
 	EXPECT_EQ(std::string(buffer.get(), 10), "0123456789");
 }
+#endif
 
 TEST_F(File, OpenCreatesTruncatesAndRefuses)
 {
@@ -172,7 +174,9 @@ TEST_F(File, OpenKnowsFoldersFromFiles)
 	EXPECT_ERRNO(open(path("file").c_str(), O_RDONLY | O_DIRECTORY), ENOTDIR);
 	EXPECT_ERRNO(open(folder().c_str(), O_WRONLY), EISDIR);
 	EXPECT_ERRNO(open(folder().c_str(), O_RDWR), EISDIR);
+#ifndef LACKS_OPEN_CREAT_EISDIR
 	EXPECT_ERRNO(open(folder().c_str(), O_RDONLY | O_CREAT, 0644), EISDIR);
+#endif
 
 	// THEN: a folder can be opened for reading, but its bytes cannot be read
 	const Fd fd{open(folder().c_str(), O_RDONLY)};
@@ -434,8 +438,10 @@ TEST_F(File, DataCanBeFlushed)
 	for (const auto &flush : flushes) {
 		EXPECT_EQ(flush(writer), 0);
 		EXPECT_EQ(flush(reader), 0);
-		EXPECT_ERRNO(flush(pipe.writer), EINVAL);
 		EXPECT_ERRNO(flush(-1), EBADF);
+#ifndef LACKS_FSYNC_EINVAL
+		EXPECT_ERRNO(flush(pipe.writer), EINVAL);
+#endif
 	}
 
 	sync();
@@ -602,6 +608,23 @@ TEST_F(File, NamesCanHaveAnyLetters)
 	EXPECT_FALSE(exists(renamed));
 }
 
+#ifndef LACKS_LETTER_CASE
+TEST_F(File, TheCaseOfLettersMatters)
+{
+	write_file(path("name"), "small");
+
+	if (applies(conformance::limits::letter_case)) {
+		EXPECT_EQ(read_file(path("NAME")), "small");
+		EXPECT_EQ(conformance::names_in(folder()), std::vector<std::string> {"name"});
+		return;
+	}
+
+	EXPECT_FALSE(exists(path("NAME")));
+	write_file(path("NAME"), "large");
+	EXPECT_EQ(read_file(path("name")), "small");
+}
+#endif
+
 TEST_F(File, ANameIsUsedAsItIsOrRefused)
 {
 	// GIVEN: names that Windows reserves or changes silently
@@ -738,8 +761,10 @@ TEST_F(File, AccessAnswersForEachKindOfUse)
 	EXPECT_ERRNO(access(path("missing").c_str(), X_OK), ENOENT);
 	EXPECT_EQ(access(conformance::program().c_str(), X_OK), 0);
 
+#ifndef LACKS_ACCESS_EINVAL
 	// THEN: a mode that does not exist is refused, and the process goes on
 	EXPECT_ERRNO(access(path("data").c_str(), 0x80), EINVAL);
+#endif
 }
 
 TEST_F(File, TheOwnerCanBeSetToWhatItIs)
@@ -819,10 +844,12 @@ TEST_F(File, TimesCanBeSetAndLeftAlone)
 	// THEN: its time follows
 	EXPECT_GE(status_of(name).st_mtime, time(nullptr) - 2);
 
+	EXPECT_ERRNO(futimens(-1, times), EBADF);
+#ifndef LACKS_UTIMENS_EINVAL
 	const timespec wrong[2] {{0, 1000000000}, {0, 0}};
 	EXPECT_ERRNO(futimens(fd, wrong), EINVAL);
 	EXPECT_ERRNO(utimensat(AT_FDCWD, name.c_str(), wrong, 0), EINVAL);
-	EXPECT_ERRNO(futimens(-1, times), EBADF);
+#endif
 }
 
 TEST_F(File, AnUnlinkedFileLivesUntilItIsClosed)
@@ -1062,13 +1089,15 @@ TEST_F(File, TemporaryNamesAreUniqueAndPrivate)
 	EXPECT_EQ(mkdtemp(&folder_name[0]), &folder_name[0]);
 	EXPECT_TRUE(S_ISDIR(status_of(folder_name).st_mode));
 
+	std::string missing = path("missing/XXXXXX");
+	EXPECT_ERRNO(mkstemp(&missing[0]), ENOENT);
+#ifndef LACKS_MKSTEMP_EINVAL
 	// THEN: a template without six signs is refused
 	std::string wrong = path("log-XXXXX");
 	EXPECT_ERRNO(mkstemp(&wrong[0]), EINVAL);
 	EXPECT_ERRNO(mkostemp(&wrong[0], 0), EINVAL);
 	EXPECT_NULL_ERRNO(mkdtemp(&wrong[0]), EINVAL);
-	std::string missing = path("missing/XXXXXX");
-	EXPECT_ERRNO(mkstemp(&missing[0]), ENOENT);
+#endif
 }
 
 TEST_F(File, TheFileSystemHasASize)
