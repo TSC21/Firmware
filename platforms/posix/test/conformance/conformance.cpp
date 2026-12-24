@@ -42,6 +42,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <map>
+#include <mutex>
+#include <set>
 #include <thread>
 
 namespace conformance
@@ -118,7 +120,14 @@ bool applies([[maybe_unused]] const Limit &limit)
 	}
 
 #endif
-	printf("[  LIMIT   ] %s: %s. %s.\n", limit.interfaces, limit.behaviour, limit.reason);
+	static std::mutex mutex;
+	static std::set<const char *> told;
+	const std::lock_guard<std::mutex> lock(mutex);
+
+	if (told.insert(limit.interfaces).second) {
+		printf("[  LIMIT   ] %s: %s. %s.\n", limit.interfaces, limit.behaviour, limit.reason);
+	}
+
 	return true;
 #else
 	return false;

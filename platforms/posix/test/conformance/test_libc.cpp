@@ -38,7 +38,6 @@
  */
 
 #include "files.h"
-#include "known_limits.h"
 #include "reference_gaps.h"
 
 #include <ctype.h>
@@ -491,12 +490,6 @@ TEST(Memory, CanHaveAnAlignment)
 	void *memory = nullptr;
 
 	for (size_t alignment : {sizeof(void *), size_t(16), size_t(64), size_t(4096)}) {
-		if (alignment > 16 && applies(conformance::limits::alignment)) {
-			EXPECT_NULL_ERRNO(aligned_alloc(alignment, alignment), EINVAL);
-			EXPECT_EQ(posix_memalign(&memory, alignment, 100), ENOMEM);
-			continue;
-		}
-
 		memory = aligned_alloc(alignment, 2 * alignment);
 		ASSERT_NE(memory, nullptr);
 		EXPECT_EQ(reinterpret_cast<uintptr_t>(memory) % alignment, 0u);

@@ -56,7 +56,7 @@ struct Limit {
 	Where where{Where::Windows};
 };
 
-/** Whether the limit applies here. Says so in the output of the test. */
+/** Whether the limit applies here. The first call for each limit says so in the output of the test. */
 bool applies(const Limit &limit);
 
 namespace limits
@@ -93,11 +93,6 @@ constexpr Limit signals_of_the_system{
 	"are never sent by Windows; the functions report EPIPE and the like as errors",
 	"Windows reports these events only to those who ask"};
 
-constexpr Limit alignment{
-	"aligned_alloc() and posix_memalign() with an alignment above 16 bytes",
-	"fail with EINVAL and ENOMEM",
-	"The C runtime of Windows has no such memory that free() could take back"};
-
 constexpr Limit time_zone_names{
 	"tzset() with the name of a place such as Europe/Paris in TZ",
 	"means UTC; rules such as CET-1CEST,M3.5.0,M10.5.0/3 work",
@@ -132,11 +127,6 @@ constexpr Limit symlink_permission{
 	"symlink() and symlinkat()",
 	"fail with EPERM unless the user is an administrator or Developer Mode is on",
 	"Windows allows symbolic links only with a privilege that ordinary users do not have"};
-
-constexpr Limit lock_owner{
-	"fcntl() with F_GETLK",
-	"reports that a lock is there, with -1 as l_pid",
-	"Windows does not tell who holds a lock"};
 
 constexpr Limit permission_bits{
 	"chmod(), umask() and the mode given to open() and mkdir()",

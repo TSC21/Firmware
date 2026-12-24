@@ -39,7 +39,6 @@
  */
 
 #include "files.h"
-#include "known_limits.h"
 #include "processes.h"
 #include "reference_gaps.h"
 #include "signals.h"
@@ -284,15 +283,10 @@ TEST_F(FileLock, FcntlTellsWhoHasTheLock)
 	// THEN: a px4 client sees that a server is running, and which one
 	EXPECT_EQ(lock.l_type, F_WRLCK);
 
-	if (applies(conformance::limits::lock_owner)) {
-		EXPECT_EQ(lock.l_pid, -1);
-
-	} else {
-		EXPECT_EQ(lock.l_pid, child.pid);
-		EXPECT_EQ(lock.l_whence, SEEK_SET);
-		EXPECT_EQ(lock.l_start, 0);
-		EXPECT_EQ(lock.l_len, 10);
-	}
+	EXPECT_EQ(lock.l_pid, child.pid);
+	EXPECT_EQ(lock.l_whence, SEEK_SET);
+	EXPECT_EQ(lock.l_start, 0);
+	EXPECT_EQ(lock.l_len, 10);
 }
 
 TEST_F(FileLock, FcntlLocksCanBeShared)
