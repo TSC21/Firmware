@@ -101,6 +101,50 @@ private:
 	std::string _folder;
 };
 
+/** Closes a descriptor at the end of the scope. */
+class Fd
+{
+public:
+	explicit Fd(int fd = -1) : _fd(fd) {}
+	Fd(Fd &&other) noexcept : _fd(other.release()) {}
+	Fd &operator=(Fd &&other) noexcept { reset(other.release()); return *this; }
+	~Fd() { reset(); }
+
+	operator int() const { return _fd; }
+
+	int release()
+	{
+		const int fd = _fd;
+		_fd = -1;
+		return fd;
+	}
+
+	void reset(int fd = -1)
+	{
+		if (_fd >= 0) {
+			close(_fd);
+		}
+
+		_fd = fd;
+	}
+
+private:
+	int _fd;
+};
+
+struct Pipe {
+	Pipe()
+	{
+		int fds[2] {-1, -1};
+		EXPECT_EQ(pipe(fds), 0);
+		reader.reset(fds[0]);
+		writer.reset(fds[1]);
+	}
+
+	Fd reader;
+	Fd writer;
+};
+
 /** Time since the construction. */
 class Stopwatch
 {
@@ -109,6 +153,8 @@ public:
 	{
 		return std::chrono::duration<double>(std::chrono::steady_clock::now() - _start).count();
 	}
+
+	double ms() const { return seconds() * 1e3; }
 
 private:
 	std::chrono::steady_clock::time_point _start{std::chrono::steady_clock::now()};
