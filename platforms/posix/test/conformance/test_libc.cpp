@@ -314,8 +314,10 @@ TEST(Locale, FunctionsCanTakeOne)
 	EXPECT_EQ(sign(strcoll_l("a", "b", c)), -1);
 	char text[100];
 	EXPECT_EQ(strxfrm_l(text, "abc", sizeof(text), c), 3u);
+#ifndef LACKS_STRERROR_L
 	EXPECT_STREQ(strerror_l(ENOENT, c), strerror(ENOENT));
-	tm value{};
+#endif
+	tm value {};
 	value.tm_mday = 1;
 	EXPECT_EQ(strftime_l(text, sizeof(text), "%d", &value, c), 2u);
 	freelocale(c);

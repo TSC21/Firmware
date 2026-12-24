@@ -136,6 +136,13 @@ endforeach()
 
 target_sources(unit-test_values PRIVATE c_code.c)
 
+if(NOT MSVC)
+	# The compiler knows many of these functions and would compute the results itself
+	foreach(topic libc math stream)
+		target_compile_options(unit-test_${topic} PRIVATE -fno-builtin)
+	endforeach()
+endif()
+
 if(WIN32)
 	# Stops the build when the layer declares what it is meant to leave out
 	target_sources(unit-test_values PRIVATE absent.cpp)
