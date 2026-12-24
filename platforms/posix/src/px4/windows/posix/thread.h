@@ -41,6 +41,8 @@
 
 #include "wait.h"
 
+#define __USE_MINGW_SETJMP_NON_SEH // longjmp() of mingw-w64 only restores registers, see leave_stack()
+
 #include <errno.h>
 #include <pthread.h>
 #include <setjmp.h>
