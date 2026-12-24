@@ -98,6 +98,7 @@ if(MINGW)
 endif()
 
 foreach(topic
+		account
 		barrier
 		cancel
 		clock
@@ -108,6 +109,7 @@ foreach(topic
 		key
 		link
 		lock
+		mapping
 		mutex
 		pipe
 		poll

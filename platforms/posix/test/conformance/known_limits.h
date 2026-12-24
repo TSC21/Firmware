@@ -88,6 +88,11 @@ constexpr Limit signals_of_the_system{
 	"are never sent by Windows; the functions report EPIPE and the like as errors",
 	"Windows reports these events only to those who ask"};
 
+constexpr Limit priority_steps{
+	"nice(), getpriority() and setpriority()",
+	"move between six levels, so that a small step may have no effect",
+	"Windows has six priority classes for a process instead of 40 values"};
+
 constexpr Limit set_clock{
 	"clock_settime()",
 	"fails with EPERM for every user",
