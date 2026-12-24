@@ -34,10 +34,17 @@
 /**
  * @file time.h
  *
- * <time.h>: calendar functions of the C runtime, and the clocks, sleeps and timers of POSIX.
+ * <time.h>: clocks, sleeps, timers and dates.
  *
- * Limits: processor time moves in steps of about 16 ms. clock_settime() fails with EPERM for every user,
- * because a flight simulation has no business with the clock of the computer.
+ * Limits:
+ *  - Processor time moves in steps of about 16 ms.
+ *  - clock_settime() fails with EPERM for every user, because a flight simulation has no business with
+ *    the clock of the computer.
+ *  - TZ can have every form that POSIX describes, except the names of the tz database (Europe/Berlin),
+ *    which Windows does not have. They stand for UTC. Without TZ the zone is that of Windows, whose
+ *    names are long: "Pacific Standard Time".
+ *  - strftime() and strptime() use the names of the POSIX locale.
+ *  - struct tm belongs to the C runtime and has no tm_gmtoff and tm_zone. getdate() is not declared.
  */
 
 #pragma once
@@ -56,12 +63,23 @@ struct timeval {
 
 #define WIN_PTHREADS_TIME_H // leaves out the clocks of winpthreads, which mingw-w64's <time.h> includes
 
-// The runtime declares these names for functions that do something else. While its header is read they
-// have other names, so that they are free for the functions below: its clock() is not the time of the
-// processor but the time since the start of the program, in 32 bits, and msvcrt.dll has no timespec_get()
+// The runtime declares these names for functions that do something else: its clock() is the time since the
+// start of the program, in 32 bits, and its dates have the limits that calendar.cpp describes. While its
+// header is read they have other names, so that they are free for the functions below
+#define asctime px4_runtime_asctime
+#define asctime_r px4_runtime_asctime_r
 #define clock px4_runtime_clock
 #define clock_t px4_runtime_clock_t
+#define ctime px4_runtime_ctime
+#define ctime_r px4_runtime_ctime_r
+#define gmtime px4_runtime_gmtime
+#define gmtime_r px4_runtime_gmtime_r
+#define localtime px4_runtime_localtime
+#define localtime_r px4_runtime_localtime_r
+#define mktime px4_runtime_mktime
+#define strftime px4_runtime_strftime
 #define timespec_get px4_runtime_timespec_get
+#define tzset px4_runtime_tzset
 
 #if defined(_MSC_VER) && !defined(__clang__)
 #include <../ucrt/time.h> // cl.exe has no #include_next
@@ -72,9 +90,20 @@ struct timeval {
 #include_next <time.h>
 #endif
 
+#undef asctime
+#undef asctime_r
 #undef clock
 #undef clock_t
+#undef ctime
+#undef ctime_r
+#undef gmtime
+#undef gmtime_r
+#undef localtime
+#undef localtime_r
+#undef mktime
+#undef strftime
 #undef timespec_get
+#undef tzset
 #undef CLOCKS_PER_SEC
 
 typedef long long clock_t;
@@ -114,13 +143,43 @@ int timer_getoverrun(timer_t id);
 int timer_gettime(timer_t id, struct itimerspec *value);
 int timer_settime(timer_t id, int flags, const struct itimerspec *value, struct itimerspec *old_value);
 
+extern char *tzname[2];
+extern long timezone;
+extern int daylight;
+
+char *strptime(const char *text, const char *format, struct tm *time);
+time_t timegm(struct tm *time); // not in POSIX, but in Linux and macOS
+
+char *px4_posix_asctime(const struct tm *time);
 clock_t px4_posix_clock(void);
+char *px4_posix_ctime(const time_t *time);
+struct tm *px4_posix_gmtime(const time_t *time);
+struct tm *px4_posix_gmtime_r(const time_t *time, struct tm *result);
+struct tm *px4_posix_localtime(const time_t *time);
+struct tm *px4_posix_localtime_r(const time_t *time, struct tm *result);
+time_t px4_posix_mktime(struct tm *time);
+size_t px4_posix_strftime(char *buffer, size_t size, const char *format, const struct tm *time);
+void px4_posix_tzset(void);
 
 PX4_POSIX_C_END
 
 PX4_POSIX_INLINE_BEGIN
 
+PX4_POSIX_INLINE char *asctime(const struct tm *time) { return px4_posix_asctime(time); }
 PX4_POSIX_INLINE clock_t clock(void) { return px4_posix_clock(); }
+PX4_POSIX_INLINE char *ctime(const time_t *time) { return px4_posix_ctime(time); }
+PX4_POSIX_INLINE struct tm *gmtime(const time_t *time) { return px4_posix_gmtime(time); }
+PX4_POSIX_INLINE struct tm *gmtime_r(const time_t *time, struct tm *result) { return px4_posix_gmtime_r(time, result); }
+PX4_POSIX_INLINE struct tm *localtime(const time_t *time) { return px4_posix_localtime(time); }
+PX4_POSIX_INLINE struct tm *localtime_r(const time_t *time, struct tm *result) { return px4_posix_localtime_r(time, result); }
+PX4_POSIX_INLINE time_t mktime(struct tm *time) { return px4_posix_mktime(time); }
+
+PX4_POSIX_INLINE size_t strftime(char *buffer, size_t size, const char *format, const struct tm *time)
+{
+	return px4_posix_strftime(buffer, size, format, time);
+}
+
+PX4_POSIX_INLINE void tzset(void) { px4_posix_tzset(); }
 
 PX4_POSIX_INLINE int timespec_get(struct timespec *now, int base)
 {

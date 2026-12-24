@@ -1,0 +1,944 @@
+/****************************************************************************
+ *
+ *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ *
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in
+ *    the documentation and/or other materials provided with the
+ *    distribution.
+ * 3. Neither the name PX4 nor the names of its contributors may be
+ *    used to endorse or promote products derived from this software
+ *    without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+ * FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+ * COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+ * INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+ * BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
+ * OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
+ * AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ * ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ *
+ ****************************************************************************/
+
+/**
+ * @file calendar.cpp
+ *
+ * Dates: gmtime(), localtime(), mktime(), strftime(), strptime() and the time zone.
+ *
+ * The functions of the runtimes differ from each other and from POSIX: gmtime() fails before 1970 and
+ * after 3000, TZ is read with the rules of the United States only, and msvcrt.dll knows half of the
+ * conversions of strftime(). These read TZ as POSIX describes it. Without TZ they use the zone of
+ * Windows, with the rules that Windows has for each year.
+ */
+
+#include "thread.h"
+
+#include <errno.h>
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include <algorithm>
+#include <optional>
+
+char *tzname[2];
+long timezone;
+int daylight;
+
+using namespace px4_posix::threads;
+
+namespace
+{
+
+constexpr int64_t DAY = 86400;
+
+int64_t floor_divide(int64_t a, int64_t b) { return a / b - (a % b < 0); }
+int64_t floor_modulo(int64_t a, int64_t b) { return a - floor_divide(a, b) * b; }
+
+// The Gregorian calendar repeats after 400 years, which have 146097 days. In a year that begins in March
+// the leap day is the last one
+
+/** Days since 1970. The month counts from 0. */
+int64_t days_from_date(int64_t year, int month, int64_t day)
+{
+	year -= month < 2;
+	const int64_t era = floor_divide(year, 400);
+	const int64_t year_of_era = year - era * 400;
+	const int64_t day_of_year = (153 * ((month + 10) % 12) + 2) / 5 + day - 1;
+	return era * 146097 + year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year - 719468;
+}
+
+int64_t year_of(int64_t days)
+{
+	const int64_t shifted = days + 719468;
+	const int64_t era = floor_divide(shifted, 146097);
+	const int64_t day_of_era = shifted - era * 146097;
+	const int64_t year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365;
+	const int64_t year = era * 400 + year_of_era;
+	return days < days_from_date(year + 1, 0, 1) ? year : year + 1;
+}
+
+/** Date and time for a number of seconds since 1970. Returns false if the year does not fit. */
+bool break_down(int64_t seconds, struct tm &result)
+{
+	const int64_t days = floor_divide(seconds, DAY);
+	const int rest = static_cast<int>(floor_modulo(seconds, DAY));
+	const int64_t year = year_of(days);
+	int month = 11;
+
+	if (year - 1900 > INT_MAX || year - 1900 < INT_MIN) {
+		return false;
+	}
+
+	while (days < days_from_date(year, month, 1)) {
+		month--;
+	}
+
+	result = {};
+	result.tm_year = static_cast<int>(year - 1900);
+	result.tm_mon = month;
+	result.tm_mday = static_cast<int>(days - days_from_date(year, month, 1)) + 1;
+	result.tm_yday = static_cast<int>(days - days_from_date(year, 0, 1));
+	result.tm_wday = static_cast<int>(floor_modulo(days + 4, 7)); // 1 January 1970 was a Thursday
+	result.tm_hour = rest / 3600;
+	result.tm_min = rest / 60 % 60;
+	result.tm_sec = rest % 60;
+	return true;
+}
+
+/** The inverse. The fields may have any value. */
+int64_t put_together(const struct tm &time)
+{
+	const int64_t year = 1900 + static_cast<int64_t>(time.tm_year) + floor_divide(time.tm_mon, 12);
+	const int64_t days = days_from_date(year, static_cast<int>(floor_modulo(time.tm_mon, 12)), time.tm_mday);
+	return days * DAY + static_cast<int64_t>(time.tm_hour) * 3600 + static_cast<int64_t>(time.tm_min) * 60 + time.tm_sec;
+}
+
+// Time zones
+
+/** The day and time at which daylight saving time begins or ends. */
+struct Change {
+	char kind;       ///< 'M': weekday `day` of week `week` of `month`. 'J': 1 to 365 without 29 February. 'D': 0 to 365
+	int month;
+	int week;
+	int day;
+	int64_t seconds; ///< after midnight
+};
+
+struct Zone {
+	bool of_windows;    ///< ask Windows for each time
+	bool has_daylight;
+	char names[2][64];  ///< without and with daylight saving time
+	int64_t offsets[2]; ///< seconds east of Greenwich
+	Change changes[2];  ///< begin and end of daylight saving time
+};
+
+/** Local time of a change in seconds since 1970. */
+int64_t time_of_change(const Change &change, int64_t year)
+{
+	const int64_t new_year = days_from_date(year, 0, 1);
+	int64_t day = new_year + change.day;
+
+	if (change.kind == 'J') {
+		const bool leap = days_from_date(year + 1, 0, 1) - new_year == 366;
+		day -= !(leap && change.day >= 60);
+
+	} else if (change.kind == 'M') {
+		const int64_t first = days_from_date(year, change.month - 1, 1);
+		const int64_t next_month = days_from_date(year + change.month / 12, change.month % 12, 1);
+		day = first + floor_modulo(change.day - (first + 4), 7) + (change.week - 1) * 7;
+		day -= day >= next_month ? 7 : 0; // week 5 means the last one
+	}
+
+	return day * DAY + change.seconds;
+}
+
+/** Seconds east of Greenwich at a time, and whether that is daylight saving time. */
+int64_t offset_at(const Zone &zone, int64_t utc, bool &is_daylight)
+{
+	is_daylight = false;
+
+	if (zone.of_windows) {
+		// Windows knows the years from 1601 to 30827. Others get the rules of the nearest one
+		constexpr int64_t EPOCH_100NS = 116444736000000000;
+		const int64_t known = std::min<int64_t>(std::max<int64_t>(utc, DAY - EPOCH_100NS / 10000000), 900000000000);
+		const int64_t since_1601 = known * 10000000 + EPOCH_100NS;
+		const FILETIME file_time = {static_cast<DWORD>(since_1601), static_cast<DWORD>(since_1601 >> 32)};
+		SYSTEMTIME in_utc;
+		SYSTEMTIME local;
+		TIME_ZONE_INFORMATION rules;
+
+		if (FileTimeToSystemTime(&file_time, &in_utc) && SystemTimeToTzSpecificLocalTimeEx(nullptr, &in_utc, &local)
+		    && GetTimeZoneInformationForYear(local.wYear, nullptr, &rules)) {
+			const int64_t offset = days_from_date(local.wYear, local.wMonth - 1, local.wDay) * DAY + local.wHour * 3600
+					       + local.wMinute * 60 + local.wSecond - known;
+			is_daylight = rules.StandardDate.wMonth != 0 && offset != -(rules.Bias + rules.StandardBias) * 60LL;
+			return offset;
+		}
+
+	} else if (zone.has_daylight) {
+		// Each change is given in the local time before it. In the south the year begins in summer
+		const int64_t year = year_of(floor_divide(utc + zone.offsets[0], DAY));
+		const int64_t begin = time_of_change(zone.changes[0], year) - zone.offsets[0];
+		const int64_t end = time_of_change(zone.changes[1], year) - zone.offsets[1];
+		is_daylight = begin < end ? utc >= begin && utc < end : utc >= begin || utc < end;
+	}
+
+	return zone.offsets[is_daylight];
+}
+
+/** Reads hours, minutes and seconds, such as -3:30, and moves on behind them. */
+bool read_time(const char *&text, int64_t &seconds)
+{
+	const int64_t sign = *text == '-' ? -1 : 1;
+	text += *text == '-' || *text == '+';
+	seconds = 0;
+
+	for (int unit = 3600; unit > 0; unit /= 60) {
+		int number = 0;
+		int length = 0;
+
+		if (sscanf(text, "%3d%n", &number, &length) != 1 || number < 0) {
+			return false;
+		}
+
+		text += length;
+		seconds += sign * number * unit;
+
+		if (*text != ':') {
+			return true;
+		}
+
+		text++;
+	}
+
+	return false;
+}
+
+bool read_name(const char *&text, char *name, size_t size)
+{
+	const bool quoted = *text == '<';
+	text += quoted;
+	const size_t length = quoted ? strcspn(text, ">") : strcspn(text, "0123456789+-,");
+
+	if (length < 3 || length >= size || (quoted && !text[length])) {
+		return false;
+	}
+
+	memcpy(name, text, length);
+	name[length] = 0;
+	text += length + quoted;
+	return true;
+}
+
+bool read_change(const char *&text, Change &change)
+{
+	int length = 0;
+	change = {'M', 0, 0, 0, 2 * 3600};
+
+	if (sscanf(text, ",M%2d.%1d.%1d%n", &change.month, &change.week, &change.day, &length) != 3) {
+		change.kind = text[0] == ',' && text[1] == 'J' ? 'J' : 'D';
+
+		if (sscanf(text, change.kind == 'J' ? ",J%3d%n" : ",%3d%n", &change.day, &length) != 1) {
+			return false;
+		}
+	}
+
+	if (change.day < 0 || change.day > (change.kind == 'M' ? 6 : 365)
+	    || (change.kind == 'M' && (change.month < 1 || change.month > 12 || change.week < 1 || change.week > 5))) {
+		return false;
+	}
+
+	text += length;
+	return *text != '/' || read_time(++text, change.seconds);
+}
+
+/** Reads a value of TZ, such as CET-1CEST,M3.5.0,M10.5.0/3. */
+bool read_zone(const char *text, Zone &zone)
+{
+	zone = {};
+	int64_t west;
+
+	if (!read_name(text, zone.names[0], sizeof(zone.names[0])) || !read_time(text, west)) {
+		return false;
+	}
+
+	zone.offsets[0] = -west;
+
+	if (!*text) {
+		strcpy(zone.names[1], zone.names[0]);
+		return true;
+	}
+
+	zone.has_daylight = true;
+	zone.offsets[1] = zone.offsets[0] + 3600;
+
+	if (!read_name(text, zone.names[1], sizeof(zone.names[1]))) {
+		return false;
+	}
+
+	if (*text && *text != ',') {
+		if (!read_time(text, west)) {
+			return false;
+		}
+
+		zone.offsets[1] = -west;
+	}
+
+	if (!*text) {
+		text = ",M3.2.0,M11.1.0"; // POSIX leaves the choice, glibc and Windows take the rules of the United States
+	}
+
+	return read_change(text, zone.changes[0]) && read_change(text, zone.changes[1]) && !*text;
+}
+
+void read_zone_of_windows(Zone &zone)
+{
+	DYNAMIC_TIME_ZONE_INFORMATION information;
+	zone = {};
+	zone.of_windows = true;
+
+	if (GetDynamicTimeZoneInformation(&information) != TIME_ZONE_ID_INVALID) {
+		zone.offsets[0] = -(information.Bias + information.StandardBias) * 60LL;
+		zone.offsets[1] = -(information.Bias + information.DaylightBias) * 60LL;
+		zone.has_daylight = information.DaylightDate.wMonth != 0;
+		WideCharToMultiByte(CP_UTF8, 0, information.StandardName, -1, zone.names[0], sizeof(zone.names[0]), nullptr, nullptr);
+		WideCharToMultiByte(CP_UTF8, 0, information.DaylightName, -1, zone.names[1], sizeof(zone.names[1]), nullptr, nullptr);
+	}
+}
+
+/** The zone of TZ or else of Windows. Also sets the variables of <time.h>. */
+Zone current_zone()
+{
+	static SRWLOCK lock = SRWLOCK_INIT;
+	static Zone zone;
+	static char value[256]; // of TZ when `zone` was read
+	static bool is_read = false;
+
+	const char *text = getenv("TZ");
+	Locked guard(lock);
+
+	if (!is_read || !text || strncmp(text, value, sizeof(value)) != 0) {
+		is_read = text != nullptr; // somebody may change the zone of Windows at any time
+
+		if (!text) {
+			read_zone_of_windows(zone);
+
+		} else {
+			snprintf(value, sizeof(value), "%s", text);
+
+			if (!read_zone(text + (*text == ':'), zone)) { // empty, or a name of the tz database, which Windows does not have
+				zone = {};
+				strcpy(zone.names[0], "UTC");
+				strcpy(zone.names[1], "UTC");
+			}
+		}
+
+		tzname[0] = zone.names[0];
+		tzname[1] = zone.names[1];
+		timezone = static_cast<long>(-zone.offsets[0]);
+		daylight = zone.has_daylight;
+	}
+
+	return zone;
+}
+
+// Text
+
+const char *const DAYS[] {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
+const char *const MONTHS[] {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+	"November", "December"
+};
+
+template<int count>
+const char *name_of(const char *const(&names)[count], int index)
+{
+	return index >= 0 && index < count ? names[index] : "???";
+}
+
+/** The year that the week belongs to, and the number of the week in it. Week 1 has the first Thursday. */
+int64_t year_of_week(const struct tm &time, int &week)
+{
+	const int64_t new_year = days_from_date(1900 + static_cast<int64_t>(time.tm_year), 0, 1);
+	const int64_t thursday = new_year + time.tm_yday - floor_modulo(time.tm_wday + 6, 7) + 3;
+	const int64_t year = year_of(thursday);
+	week = static_cast<int>((thursday - days_from_date(year, 0, 1)) / 7) + 1;
+	return year;
+}
+
+int64_t last_two_digits(int64_t year) { return (year < 0 ? -year : year) % 100; }
+
+/** What strftime() writes. */
+class Text
+{
+public:
+	Text(char *buffer, size_t size) : _position(buffer), _left(size) {}
+
+	void add(const char *text, size_t length)
+	{
+		_fits = _fits && length < _left;
+
+		if (_fits) {
+			memcpy(_position, text, length);
+			_position += length;
+			_left -= length;
+		}
+	}
+
+	void add(const char *text) { add(text, strlen(text)); }
+
+	void add_number(const char *format, int64_t number)
+	{
+		char text[32];
+		snprintf(text, sizeof(text), format, static_cast<long long>(number));
+		add(text);
+	}
+
+	/** A year or a century. With the flag '+' it gets a sign if it has more than `usual` characters. */
+	void add_year(int64_t number, char flag, int width, int usual)
+	{
+		char digits[32];
+		const int length = snprintf(digits, sizeof(digits), "%lld", static_cast<long long>(number < 0 ? -number : number));
+		const char *sign = number < 0 ? "-" : flag == '+' && std::max(length, width) > usual ? "+" : "";
+		add(sign);
+
+		for (int i = length + static_cast<int>(strlen(sign)); i < width; i++) {
+			add("0");
+		}
+
+		add(digits);
+	}
+
+	/** Ends the text and returns its length, 0 if it did not fit. */
+	size_t end(const char *buffer)
+	{
+		if (_left > 0) {
+			*_position = 0;
+		}
+
+		return _fits ? static_cast<size_t>(_position - buffer) : 0;
+	}
+
+private:
+	char *_position;
+	size_t _left;
+	bool _fits{true};
+};
+
+void format_time(Text &text, const char *format, const struct tm &time)
+{
+	const int64_t year = 1900 + static_cast<int64_t>(time.tm_year);
+
+	for (; *format; format++) {
+		if (*format != '%') {
+			text.add(format, 1);
+			continue;
+		}
+
+		format++;
+		const char flag = *format == '0' || *format == '+' ? *format++ : 0;
+		int width = 0;
+
+		while (*format >= '0' && *format <= '9') {
+			width = std::min(width * 10 + *format++ - '0', 1000);
+		}
+
+		format += *format == 'E' || *format == 'O'; // other forms of the locale, which the POSIX locale does not have
+		int week;
+
+		switch (*format) {
+		case 'a': text.add(name_of(DAYS, time.tm_wday), 3); break;
+
+		case 'A': text.add(name_of(DAYS, time.tm_wday)); break;
+
+		case 'b':
+		case 'h': text.add(name_of(MONTHS, time.tm_mon), 3); break;
+
+		case 'B': text.add(name_of(MONTHS, time.tm_mon)); break;
+
+		case 'c': format_time(text, "%a %b %e %H:%M:%S %Y", time); break;
+
+		case 'C': text.add_year(year / 100, flag, std::max(width, 2), 2); break;
+
+		case 'd': text.add_number("%02lld", time.tm_mday); break;
+
+		case 'D':
+		case 'x': format_time(text, "%m/%d/%y", time); break;
+
+		case 'e': text.add_number("%2lld", time.tm_mday); break;
+
+		case 'F':
+			text.add_year(year, flag, width - 6, 4);
+			format_time(text, "-%m-%d", time);
+			break;
+
+		case 'g': text.add_number("%02lld", last_two_digits(year_of_week(time, week))); break;
+
+		case 'G': text.add_year(year_of_week(time, week), flag, width, 4); break;
+
+		case 'H': text.add_number("%02lld", time.tm_hour); break;
+
+		case 'I': text.add_number("%02lld", floor_modulo(time.tm_hour + 11, 12) + 1); break;
+
+		case 'j': text.add_number("%03lld", time.tm_yday + 1); break;
+
+		case 'm': text.add_number("%02lld", time.tm_mon + 1); break;
+
+		case 'M': text.add_number("%02lld", time.tm_min); break;
+
+		case 'n': text.add("\n"); break;
+
+		case 'p': text.add(time.tm_hour < 12 ? "AM" : "PM"); break;
+
+		case 'r': format_time(text, "%I:%M:%S %p", time); break;
+
+		case 'R': format_time(text, "%H:%M", time); break;
+
+		case 's': {
+				struct tm copy = time;
+				text.add_number("%lld", px4_posix_mktime(&copy));
+				break;
+			}
+
+		case 'S': text.add_number("%02lld", time.tm_sec); break;
+
+		case 't': text.add("\t"); break;
+
+		case 'T':
+		case 'X': format_time(text, "%H:%M:%S", time); break;
+
+		case 'u': text.add_number("%lld", floor_modulo(time.tm_wday + 6, 7) + 1); break;
+
+		case 'U': text.add_number("%02lld", (time.tm_yday + 7 - time.tm_wday) / 7); break;
+
+		case 'V':
+			year_of_week(time, week);
+			text.add_number("%02lld", week);
+			break;
+
+		case 'w': text.add_number("%lld", time.tm_wday); break;
+
+		case 'W': text.add_number("%02lld", (time.tm_yday + 7 - floor_modulo(time.tm_wday + 6, 7)) / 7); break;
+
+		case 'y': text.add_number("%02lld", last_two_digits(year)); break;
+
+		case 'Y': text.add_year(year, flag, width, 4); break;
+
+		case 'z':
+			if (time.tm_isdst >= 0) {
+				const int64_t offset = current_zone().offsets[time.tm_isdst > 0] / 60;
+				const int64_t minutes = offset < 0 ? -offset : offset;
+				text.add(offset < 0 ? "-" : "+");
+				text.add_number("%04lld", minutes / 60 * 100 + minutes % 60);
+			}
+
+			break;
+
+		case 'Z':
+			if (time.tm_isdst >= 0) {
+				text.add(current_zone().names[time.tm_isdst > 0]);
+			}
+
+			break;
+
+		case '%': text.add("%"); break;
+
+		case 0: return;
+
+		default: break; // undefined in POSIX: nothing is written
+		}
+	}
+}
+
+bool is_sign(char character) { return character == '+' || character == '-'; }
+
+const char *skip_space(const char *text)
+{
+	return text + strspn(text, " \t\n\v\f\r");
+}
+
+/** Reads one of the names, the full one or its first three letters, without looking at the case. */
+template<int count>
+const char *read_name(const char *text, const char *const(&names)[count], int &index)
+{
+	for (index = 0; index < count; index++) {
+		for (size_t length : {strlen(names[index]), size_t(3)}) {
+			if (_strnicmp(text, names[index], length) == 0) {
+				return text + length;
+			}
+		}
+	}
+
+	return nullptr;
+}
+
+/** Reads a number of at most `length` characters in a range. */
+const char *read_number(const char *text, int length, int lowest, int highest, int &number, bool may_have_sign = false)
+{
+	text = skip_space(text);
+	const bool has_sign = may_have_sign && is_sign(*text);
+	const bool is_negative = has_sign && *text == '-';
+	const char *const begin = text + has_sign;
+	int64_t value = 0;
+
+	for (text = begin; *text >= '0' && *text <= '9' && text - begin + has_sign < length; text++) {
+		value = std::min<int64_t>(value * 10 + *text - '0', INT64_MAX / 100);
+	}
+
+	value = is_negative ? -value : value;
+
+	if (text == begin || value < lowest || value > highest) {
+		return nullptr;
+	}
+
+	number = static_cast<int>(value);
+	return text;
+}
+
+/** Reads an offset such as +0100, +01:00, +01 or Z. */
+const char *read_offset(const char *text)
+{
+	text = skip_space(text);
+	const size_t digits = is_sign(*text) ? strspn(text + 1, "0123456789") : 0;
+	return *text == 'Z' ? text + 1
+	       : digits >= 4 ? text + 5
+	       : digits != 2 ? nullptr
+	       : text[3] == ':' && strspn(text + 4, "0123456789") >= 2 ? text + 6 : text + 3;
+}
+
+/** What strptime() has read, as far as the result depends on more than one conversion. */
+struct Scanned {
+	std::optional<int> century;
+	std::optional<int> year_of_century;
+	std::optional<int> hour12;
+	bool is_pm{false};
+	bool has_year{false};
+	bool has_month{false};
+	bool has_day{false};
+	bool has_weekday{false};
+	bool has_yearday{false};
+};
+
+const char *scan_time(const char *text, const char *format, struct tm &time, Scanned &scanned)
+{
+	for (; text && *format; format++) {
+		if (strchr(" \t\n\v\f\r", *format)) {
+			text = skip_space(text);
+			continue;
+		}
+
+		if (*format != '%') {
+			text = *text == *format ? text + 1 : nullptr;
+			continue;
+		}
+
+		format++;
+		format += *format == '0' || *format == '+';
+		int width = 0;
+
+		while (*format >= '0' && *format <= '9') {
+			width = std::min(width * 10 + *format++ - '0', 1000);
+		}
+
+		format += *format == 'E' || *format == 'O';
+		int number = 0;
+
+		switch (*format) {
+		case 'a':
+		case 'A':
+			text = read_name(text, DAYS, time.tm_wday);
+			scanned.has_weekday = true;
+			break;
+
+		case 'b':
+		case 'B':
+		case 'h':
+			text = read_name(text, MONTHS, time.tm_mon);
+			scanned.has_month = true;
+			break;
+
+		case 'c': text = scan_time(text, "%a %b %e %H:%M:%S %Y", time, scanned); break;
+
+		case 'C':
+			text = read_number(text, width ? width : 2, INT_MIN / 100, INT_MAX / 100, number, true);
+			scanned.century = number;
+			break;
+
+		case 'd':
+		case 'e':
+			text = read_number(text, 2, 1, 31, time.tm_mday);
+			scanned.has_day = true;
+			break;
+
+		case 'D':
+		case 'x': text = scan_time(text, "%m/%d/%y", time, scanned); break;
+
+		case 'F': { // the width is that of the whole date
+				char date[64];
+				text = skip_space(text);
+				snprintf(date, std::min<size_t>(sizeof(date), width ? width + 1 : sizeof(date)), "%s", text);
+				const char *end = scan_time(date, "%50Y-%m-%d", time, scanned);
+				text = end ? text + (end - date) : nullptr;
+				break;
+			}
+
+		case 'g': text = read_number(text, 2 + is_sign(*skip_space(text)), 0, 99, number, true); break;
+
+		case 'G': text = read_number(text, width ? width : 4, INT_MIN, INT_MAX, number, true); break;
+
+		case 'H':
+			text = read_number(text, 2, 0, 23, time.tm_hour);
+			scanned.hour12.reset();
+			break;
+
+		case 'I':
+			text = read_number(text, 2, 1, 12, number);
+			scanned.hour12 = number;
+			break;
+
+		case 'j':
+			text = read_number(text, 3, 1, 366, number);
+			time.tm_yday = number - 1;
+			scanned.has_yearday = true;
+			break;
+
+		case 'm':
+			text = read_number(text, 2, 1, 12, number);
+			time.tm_mon = number - 1;
+			scanned.has_month = true;
+			break;
+
+		case 'M': text = read_number(text, 2, 0, 59, time.tm_min); break;
+
+		case 'n':
+		case 't': text = skip_space(text); break;
+
+		case 'p':
+			text = skip_space(text);
+			scanned.is_pm = _strnicmp(text, "PM", 2) == 0;
+			text = scanned.is_pm || _strnicmp(text, "AM", 2) == 0 ? text + 2 : nullptr;
+			break;
+
+		case 'r': text = scan_time(text, "%I:%M:%S %p", time, scanned); break;
+
+		case 'R': text = scan_time(text, "%H:%M", time, scanned); break;
+
+		case 's': {
+				char *end;
+				const time_t seconds = strtoll(text, &end, 10);
+				text = end != text && px4_posix_localtime_r(&seconds, &time) ? end : nullptr;
+				break;
+			}
+
+		case 'S': text = read_number(text, 2, 0, 60, time.tm_sec); break;
+
+		case 'T':
+		case 'X': text = scan_time(text, "%H:%M:%S", time, scanned); break;
+
+		case 'u':
+			text = read_number(text, 1, 1, 7, number);
+			time.tm_wday = number % 7;
+			scanned.has_weekday = true;
+			break;
+
+		case 'U':
+		case 'W': text = read_number(text, 2, 0, 53, number); break;
+
+		case 'V': text = read_number(text, 2, 1, 53, number); break;
+
+		case 'w':
+			text = read_number(text, 1, 0, 6, time.tm_wday);
+			scanned.has_weekday = true;
+			break;
+
+		case 'y':
+			text = read_number(text, 2 + is_sign(*skip_space(text)), 0, 99, number, true);
+			scanned.year_of_century = number;
+			break;
+
+		case 'Y':
+			text = read_number(text, width ? width : 4, INT_MIN + 1900, INT_MAX, number, true);
+			time.tm_year = number - 1900;
+			scanned.has_year = true;
+			break;
+
+		case 'z': text = read_offset(text); break; // struct tm has no place for it
+
+		case 'Z': {
+				const Zone zone = current_zone();
+				text = skip_space(text);
+				size_t length = strcspn(text, " \t\n\v\f\r"); // any other name is read and changes nothing
+
+				for (int i : {0, 1}) {
+					if (strcmp(zone.names[i], zone.names[!i]) != 0 && _strnicmp(text, zone.names[i], strlen(zone.names[i])) == 0) {
+						time.tm_isdst = i;
+						length = strlen(zone.names[i]);
+					}
+				}
+
+				text += length;
+				break;
+			}
+
+		case '%': text = *text == '%' ? text + 1 : nullptr; break;
+
+		default: return nullptr;
+		}
+	}
+
+	return text;
+}
+
+} // namespace
+
+// The functions of <time.h>. Those that return a pointer share one result, as POSIX allows
+
+static struct tm shared_result;
+
+struct tm *px4_posix_gmtime_r(const time_t *time, struct tm *result)
+{
+	if (!break_down(*time, *result)) {
+		errno = EOVERFLOW;
+		return nullptr;
+	}
+
+	return result;
+}
+
+struct tm *px4_posix_localtime_r(const time_t *time, struct tm *result)
+{
+	bool is_daylight;
+	const int64_t offset = offset_at(current_zone(), *time, is_daylight);
+
+	if (!break_down(*time + offset, *result)) {
+		errno = EOVERFLOW;
+		return nullptr;
+	}
+
+	result->tm_isdst = is_daylight;
+	return result;
+}
+
+struct tm *px4_posix_gmtime(const time_t *time) { return px4_posix_gmtime_r(time, &shared_result); }
+
+struct tm *px4_posix_localtime(const time_t *time) { return px4_posix_localtime_r(time, &shared_result); }
+
+time_t timegm(struct tm *time)
+{
+	const time_t result = put_together(*time);
+
+	if (!break_down(result, *time)) {
+		errno = EOVERFLOW;
+		return -1;
+	}
+
+	return result;
+}
+
+time_t px4_posix_mktime(struct tm *time)
+{
+	const Zone zone = current_zone();
+	const int64_t local = put_together(*time);
+	int64_t result = 0;
+
+	// Without daylight saving time first if the caller does not know, or the other way around if he says so.
+	// The first guess whose offset is in effect at that time is right. In the hour that is left out in
+	// spring none is, and the guess that the caller asked for counts
+	for (int i = 0; i < 2; i++) {
+		const bool guess = (i == 1) != (time->tm_isdst > 0);
+		bool is_daylight;
+		int64_t offset = zone.offsets[guess];
+
+		if (zone.of_windows) { // whose rules for that year may have another offset
+			offset = offset_at(zone, local - offset, is_daylight);
+		}
+
+		const int64_t candidate = local - offset;
+
+		if (i == 0) {
+			result = candidate;
+		}
+
+		if (offset_at(zone, candidate, is_daylight) == offset && (is_daylight == guess || time->tm_isdst < 0)) {
+			result = candidate;
+			break;
+		}
+	}
+
+	return px4_posix_localtime_r(&result, time) ? result : -1;
+}
+
+void px4_posix_tzset(void) { current_zone(); }
+
+size_t px4_posix_strftime(char *buffer, size_t size, const char *format, const struct tm *time)
+{
+	Text text(buffer, size);
+	format_time(text, format, *time);
+	return text.end(buffer);
+}
+
+char *px4_posix_asctime(const struct tm *time)
+{
+	static char text[64];
+	snprintf(text, sizeof(text), "%.3s %.3s%3d %.2d:%.2d:%.2d %d\n", name_of(DAYS, time->tm_wday), name_of(MONTHS, time->tm_mon),
+		 time->tm_mday, time->tm_hour, time->tm_min, time->tm_sec, 1900 + time->tm_year);
+	return text;
+}
+
+char *px4_posix_ctime(const time_t *time)
+{
+	const struct tm *local = px4_posix_localtime(time);
+	return local ? px4_posix_asctime(local) : nullptr;
+}
+
+char *strptime(const char *text, const char *format, struct tm *time)
+{
+	Scanned scanned;
+	const char *rest = scan_time(text, format, *time, scanned);
+
+	if (!rest) {
+		return nullptr;
+	}
+
+	if (scanned.century || scanned.year_of_century) {
+		const int century = scanned.century.value_or(0);
+		const int year = scanned.year_of_century.value_or(0);
+		time->tm_year = scanned.century ? century * 100 + (century < 0 ? -year : year) - 1900 : year < 69 ? year + 100 : year;
+		scanned.has_year = true;
+	}
+
+	if (scanned.hour12) {
+		time->tm_hour = *scanned.hour12 % 12 + (scanned.is_pm ? 12 : 0);
+	}
+
+	// What follows from the rest, as with glibc
+	const int64_t year = 1900 + static_cast<int64_t>(time->tm_year);
+
+	if (scanned.has_yearday && scanned.has_year && !(scanned.has_month && scanned.has_day)) {
+		struct tm date;
+		break_down((days_from_date(year, 0, 1) + time->tm_yday) * DAY, date);
+		time->tm_mon = scanned.has_month ? time->tm_mon : date.tm_mon;
+		time->tm_mday = scanned.has_day ? time->tm_mday : date.tm_mday;
+	}
+
+	if (scanned.has_year || scanned.has_month || scanned.has_day) {
+		const int64_t days = days_from_date(year, static_cast<int>(floor_modulo(time->tm_mon, 12)), time->tm_mday);
+		time->tm_wday = scanned.has_weekday ? time->tm_wday : static_cast<int>(floor_modulo(days + 4, 7));
+		time->tm_yday = scanned.has_yearday ? time->tm_yday : static_cast<int>(days - days_from_date(year, 0, 1));
+	}
+
+	return const_cast<char *>(rest);
+}
