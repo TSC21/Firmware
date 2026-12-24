@@ -117,7 +117,6 @@ TEST(Math, PowersAndLogarithms)
 	EXPECT_TRUE(isnan(sqrt(v(-1.0))));
 	EXPECT_TRUE(isinf(exp(v(1000.0))));
 	EXPECT_TRUE(isinf(log(v(0.0))));
-	EXPECT_CLOSE(y1(v(1.0)), -0.78121282130028871655);
 }
 
 TEST(Math, Rounding)

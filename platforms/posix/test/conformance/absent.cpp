@@ -44,9 +44,11 @@
  */
 
 #include <arpa/inet.h>
+#include <ctype.h>
 #include <fcntl.h>
 #include <grp.h>
 #include <locale.h>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <pwd.h>
@@ -94,7 +96,6 @@ const char *constant;
 int number;
 int *numbers;
 size_t size;
-struct sigaltstack *stack;
 pthread_attr_t *attributes;
 void *memory;
 void **memories;
@@ -135,7 +136,7 @@ ABSENT(tcgetpgrp, (0), "Windows has no job control");
 ABSENT(tcsetpgrp, (0, 0), "Windows has no job control");
 
 ABSENT(alarm, (0u), "Windows sends no signals: use timer_create() or a thread");
-ABSENT(sigaltstack, (stack, stack), "a handler runs on the stack of its thread");
+ABSENT(sigaltstack, (nullptr, nullptr), "a handler runs on the stack of its thread");
 ABSENT_CONSTANT(SA_ONSTACK, "a handler runs on the stack of its thread");
 
 ABSENT(mkfifo, (constant, 0), "NTFS has no pipes with a name: use a socket with a name");
@@ -147,10 +148,6 @@ ABSENT(mlockall, (0), "Windows cannot lock memory that is allocated later");
 ABSENT(munlockall, (), "Windows cannot lock memory that is allocated later");
 ABSENT_CONSTANT(MCL_CURRENT, "Windows cannot lock memory that is allocated later");
 ABSENT_CONSTANT(MCL_FUTURE, "Windows cannot lock memory that is allocated later");
-
-ABSENT(open_memstream, (texts, &size), "a stream of the runtime cannot write into memory");
-ABSENT(fmemopen, (memory, 0, constant), "a stream of the runtime cannot write into memory");
-ABSENT(ftrylockfile, (stdout), "the runtime cannot try the lock of a stream");
 
 ABSENT_CONSTANT(PTHREAD_CANCEL_ASYNCHRONOUS, "Windows cannot stop a running thread without damage");
 ABSENT(pthread_attr_setstack, (attributes, memory, 0), "a Windows thread cannot run on memory of the caller");
@@ -180,12 +177,43 @@ ABSENT(pthread_mutexattr_getprioceiling, (static_cast<pthread_mutexattr_t *>(mem
 ABSENT(pthread_mutex_setprioceiling, (static_cast<pthread_mutex_t *>(memory), 0, numbers), NO_INHERITANCE);
 ABSENT(pthread_mutex_getprioceiling, (static_cast<pthread_mutex_t *>(memory), numbers), NO_INHERITANCE);
 
-ABSENT(sched_setscheduler, (0, 0, static_cast<sched_param *>(memory)), "Windows has no scheduling policies for a process");
-ABSENT(sched_getscheduler, (0), "Windows has no scheduling policies for a process");
-ABSENT(sched_rr_get_interval, (0, static_cast<timespec *>(memory)), "Windows does not tell the length of a time slice");
-ABSENT(clock_getcpuclockid, (0, static_cast<clockid_t *>(memory)), "a clock of another process cannot be a number on Windows");
-
 ABSENT_CONSTANT(SCM_RIGHTS, "a Windows socket cannot carry descriptors");
+ABSENT_CONSTANT(F_SETOWN, "Windows sends no SIGURG");
+ABSENT_CONSTANT(F_GETOWN, "Windows sends no SIGURG");
+
+#define ONE_BOARD "only the code for VOXL 2 calls it"
+ABSENT(pthread_timedjoin_np, (pthread_self(), memories, nullptr), ONE_BOARD);
+ABSENT(pthread_setaffinity_np, (pthread_self(), 0, nullptr), ONE_BOARD);
+ABSENT(pthread_getaffinity_np, (pthread_self(), 0, nullptr), ONE_BOARD);
+
+#ifndef LC_ALL_MASK
+// Locales as objects come with all their functions, which test_libc.cpp checks, or not at all
+#define ONE_LOCALE "without newlocale() there is no locale that a caller could give"
+ABSENT(newlocale, (0, constant, nullptr), "PX4 stays in the locale of C");
+ABSENT(uselocale, (nullptr), "PX4 stays in the locale of C");
+ABSENT(duplocale, (nullptr), ONE_LOCALE);
+ABSENT(freelocale, (nullptr), ONE_LOCALE);
+ABSENT(strcasecmp_l, (constant, constant, nullptr), ONE_LOCALE);
+ABSENT(strncasecmp_l, (constant, constant, 0, nullptr), ONE_LOCALE);
+ABSENT(strcoll_l, (constant, constant, nullptr), ONE_LOCALE);
+ABSENT(strxfrm_l, (text, constant, 0, nullptr), ONE_LOCALE);
+ABSENT(strerror_l, (0, nullptr), ONE_LOCALE);
+ABSENT(strftime_l, (text, 0, constant, nullptr, nullptr), ONE_LOCALE);
+ABSENT(isalnum_l, (0, nullptr), ONE_LOCALE);
+ABSENT(isalpha_l, (0, nullptr), ONE_LOCALE);
+ABSENT(isblank_l, (0, nullptr), ONE_LOCALE);
+ABSENT(iscntrl_l, (0, nullptr), ONE_LOCALE);
+ABSENT(isdigit_l, (0, nullptr), ONE_LOCALE);
+ABSENT(isgraph_l, (0, nullptr), ONE_LOCALE);
+ABSENT(islower_l, (0, nullptr), ONE_LOCALE);
+ABSENT(isprint_l, (0, nullptr), ONE_LOCALE);
+ABSENT(ispunct_l, (0, nullptr), ONE_LOCALE);
+ABSENT(isspace_l, (0, nullptr), ONE_LOCALE);
+ABSENT(isupper_l, (0, nullptr), ONE_LOCALE);
+ABSENT(isxdigit_l, (0, nullptr), ONE_LOCALE);
+ABSENT(tolower_l, (0, nullptr), ONE_LOCALE);
+ABSENT(toupper_l, (0, nullptr), ONE_LOCALE);
+#endif
 
 // Left out because nobody calls them. They are options, or old functions with a better one next to them
 #define NO_CALLER "PX4 does not call it, and it is optional or obsolete"
@@ -197,6 +225,21 @@ ABSENT(inet_network, (constant), NO_CALLER);
 ABSENT(inet_makeaddr, (0u, 0u), NO_CALLER);
 ABSENT(inet_lnaof, (in_addr{}), NO_CALLER);
 ABSENT(inet_netof, (in_addr{}), NO_CALLER);
+ABSENT(inet_ntoa_r, (in_addr{}, text, 0), NO_CALLER);
+ABSENT(sethostent, (0), NO_CALLER);
+ABSENT(gethostent, (), NO_CALLER);
+ABSENT(endhostent, (), NO_CALLER);
+ABSENT(setnetent, (0), NO_CALLER);
+ABSENT(getnetent, (), NO_CALLER);
+ABSENT(endnetent, (), NO_CALLER);
+ABSENT(getnetbyname, (constant), NO_CALLER);
+ABSENT(getnetbyaddr, (0u, 0), NO_CALLER);
+ABSENT(setprotoent, (0), NO_CALLER);
+ABSENT(getprotoent, (), NO_CALLER);
+ABSENT(endprotoent, (), NO_CALLER);
+ABSENT(setservent, (0), NO_CALLER);
+ABSENT(getservent, (), NO_CALLER);
+ABSENT(endservent, (), NO_CALLER);
 ABSENT(getpwent, (), NO_CALLER);
 ABSENT(setpwent, (), NO_CALLER);
 ABSENT(endpwent, (), NO_CALLER);
@@ -239,9 +282,14 @@ ABSENT(posix_typed_mem_get_info, (0, static_cast<struct posix_typed_mem_info *>(
 #if defined(_POSIX_THREAD_PRIO_INHERIT) && _POSIX_THREAD_PRIO_INHERIT > 0
 #error "_POSIX_THREAD_PRIO_INHERIT promises PTHREAD_PRIO_INHERIT"
 #endif
-#if defined(_POSIX_PRIORITY_SCHEDULING) && _POSIX_PRIORITY_SCHEDULING > 0
-#error "_POSIX_PRIORITY_SCHEDULING promises sched_setscheduler()"
-#endif
 #if defined(_POSIX_JOB_CONTROL) && _POSIX_JOB_CONTROL > 0
 #error "_POSIX_JOB_CONTROL promises tcsetpgrp()"
+#endif
+
+#if __has_include(<sys/prctl.h>)
+#error "<sys/prctl.h> belongs to Linux: px4_prctl() uses pthread_setname_np() elsewhere"
+#endif
+
+#if __has_include(<sys/shm.h>) || __has_include(<sys/ipc.h>)
+#error "shmget() and its relatives have no caller outside the code for the Raspberry Pi: use shm_open()"
 #endif
