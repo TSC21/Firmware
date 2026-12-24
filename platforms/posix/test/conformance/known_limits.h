@@ -83,6 +83,11 @@ constexpr Limit file_names{
 	"fail with EILSEQ",
 	"Windows gives these characters a meaning of their own"};
 
+constexpr Limit symlink_permission{
+	"symlink() and symlinkat()",
+	"fail with EPERM unless the user is an administrator or Developer Mode is on",
+	"Windows allows symbolic links only with a privilege that ordinary users do not have"};
+
 constexpr Limit permission_bits{
 	"chmod(), umask() and the mode given to open() and mkdir()",
 	"decide only whether the file can be written",
