@@ -1,0 +1,146 @@
+/****************************************************************************
+ *
+ *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ *
+ *   Redistribution and use in source and binary forms, with or without
+ *   modification, are permitted provided that the following conditions
+ *   are met:
+ *
+ *   1. Redistributions of source code must retain the above copyright
+ *      notice, this list of conditions and the following disclaimer.
+ *   2. Redistributions in binary form must reproduce the above copyright
+ *      notice, this list of conditions and the following disclaimer in
+ *      the documentation and/or other materials provided with the
+ *      distribution.
+ *   3. Neither the name PX4 nor the names of its contributors may be
+ *      used to endorse or promote products derived from this software
+ *      without specific prior written permission.
+ *
+ *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+ *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+ *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+ *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+ *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
+ *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
+ *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ *   POSSIBILITY OF SUCH DAMAGE.
+ *
+ ****************************************************************************/
+
+#include "conformance.h"
+
+#include <string.h>
+
+#include <atomic>
+#include <cstdlib>
+#include <filesystem>
+#include <map>
+#include <thread>
+
+namespace conformance
+{
+
+namespace
+{
+
+std::map<std::string, ChildFunction> &children()
+{
+	static std::map<std::string, ChildFunction> functions;
+	return functions;
+}
+
+std::string program_path;
+
+// A test that takes longer is stuck: none needs more than a few seconds
+constexpr int kStuckAfterSeconds = 60;
+
+std::atomic<const testing::TestInfo *> running_test{nullptr};
+std::atomic<int> running_for{0};
+
+/** Ends the program when a test is stuck, so that the output names the test. */
+void watch()
+{
+	while (true) {
+		std::this_thread::sleep_for(std::chrono::seconds(1));
+		const testing::TestInfo *test = running_test;
+
+		if (test && ++running_for > kStuckAfterSeconds) {
+			fprintf(stderr, "[  STUCK   ] %s.%s after %d s\n", test->test_suite_name(), test->name(), kStuckAfterSeconds);
+			fflush(stderr);
+			std::_Exit(EXIT_FAILURE);
+		}
+	}
+}
+
+class Listener : public testing::EmptyTestEventListener
+{
+	void OnTestStart(const testing::TestInfo &test) override
+	{
+		running_for = 0;
+		running_test = &test;
+	}
+
+	void OnTestEnd(const testing::TestInfo &) override { running_test = nullptr; }
+};
+
+} // namespace
+
+testing::AssertionResult failed_with(bool failed, int error, std::initializer_list<int> expected)
+{
+	std::string names;
+
+	for (int value : expected) {
+		if (failed && error == value) {
+			return testing::AssertionSuccess();
+		}
+
+		names += (names.empty() ? "" : " or ") + std::to_string(value) + " (" + strerror(value) + ")";
+	}
+
+	return testing::AssertionFailure() << (failed ? "failed" : "did not fail") << " with errno " << error << " ("
+	       << strerror(error) << "), expected " << names << ": ";
+}
+
+TempFolder::TempFolder()
+{
+	static int count;
+	_folder = (std::filesystem::current_path() / ("conformance-" + std::to_string(getpid()) + "-"
+			+ std::to_string(count++))).generic_u8string();
+	std::filesystem::create_directory(std::filesystem::u8path(_folder));
+}
+
+TempFolder::~TempFolder()
+{
+	std::error_code ignored;
+	std::filesystem::remove_all(std::filesystem::u8path(_folder), ignored);
+}
+
+Child::Child(const char *name, ChildFunction function)
+{
+	children()[name] = function;
+}
+
+const std::string &program()
+{
+	return program_path;
+}
+
+} // namespace conformance
+
+int main(int argc, char **argv)
+{
+	conformance::program_path = std::filesystem::absolute(std::filesystem::u8path(argv[0])).generic_u8string();
+
+	if (argc > 2 && strcmp(argv[1], "--child") == 0) {
+		return conformance::children().at(argv[2])(std::vector<std::string>(argv + 3, argv + argc));
+	}
+
+	testing::InitGoogleTest(&argc, argv);
+	testing::UnitTest::GetInstance()->listeners().Append(new conformance::Listener);
+	std::thread(conformance::watch).detach();
+	return RUN_ALL_TESTS();
+}
