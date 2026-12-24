@@ -48,6 +48,7 @@
 
 #ifdef _MSC_VER
 #include <setjmp.h>
+#pragma warning(disable: 4324) // jmp_buf and Queue are aligned on purpose, which leaves gaps
 #else
 #include <unwind.h>
 #endif

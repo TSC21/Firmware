@@ -54,8 +54,8 @@
 #include <algorithm>
 #include <optional>
 
-static char utc[] = "UTC";
-char *tzname[2] = {utc, utc};
+static char name_of_utc[] = "UTC";
+char *tzname[2] = {name_of_utc, name_of_utc};
 long timezone = 0;
 int daylight = 0;
 

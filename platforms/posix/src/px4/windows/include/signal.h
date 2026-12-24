@@ -51,7 +51,7 @@
 
 #pragma once
 
-#ifdef __GNUC__
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC system_header // POSIX has a function and a structure with the name sigaction, -Wshadow objects
 #endif
 

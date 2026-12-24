@@ -87,7 +87,7 @@ struct timeval {
 #if defined(_MSC_VER) && !defined(__clang__)
 #include <../ucrt/time.h> // cl.exe has no #include_next
 #else
-#ifdef __GNUC__
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC system_header // #include_next is an extension
 #endif
 #include_next <time.h>
