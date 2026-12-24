@@ -1,0 +1,38 @@
+name: Daemon checks on Windows
+
+# Fork only. Win32 behaviour that the px4 client channel can build on, and the
+# May build of px4.exe in a real console.
+
+on:
+  push:
+    branches: ['ci/probe-winprobe']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  probe:
+    name: ${{ matrix.cc }}
+    runs-on: windows-2022
+    timeout-minutes: 25
+    strategy: {fail-fast: false, matrix: {cc: [cl, clang-cl, g++]}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1}
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.11'}
+      - run: python -m pip install pymavlink pywinpty
+      - shell: pwsh
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: gh run download 51640508627 --repo TSC21/Firmware -n px4-mingw -D px4 && Get-ChildItem px4/bin
+      - shell: pwsh
+        run: |
+          Set-Location Tools/ci/winprobe
+          powershell -ExecutionPolicy Bypass -File run_on_windows.ps1 -Compiler ${{ matrix.cc }} -Px4 "$env:GITHUB_WORKSPACE\px4"
+          Write-Host "exit $LASTEXITCODE"
+          Write-Host "===== results.txt"
+          Get-Content results.txt -ErrorAction SilentlyContinue
+          exit 0
