@@ -135,6 +135,19 @@ endforeach()
 
 target_sources(unit-test_values PRIVATE c_code.c)
 
+if(WIN32)
+	# Stops the build when the layer declares what it is meant to leave out
+	target_sources(unit-test_values PRIVATE absent.cpp)
+
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND PROJECT_NAME STREQUAL "px4_posix_conformance")
+	# The same file has to fail where those functions exist, or it would prove nothing
+	try_compile(absent_compiles ${CMAKE_CURRENT_BINARY_DIR}/absent ${CMAKE_CURRENT_SOURCE_DIR}/absent.cpp)
+
+	if(absent_compiles)
+		message(FATAL_ERROR "absent.cpp does not notice functions that exist")
+	endif()
+endif()
+
 # What test_libc.cpp loads while it runs, with the ending of PX4's own modules
 add_library(conformance_module MODULE EXCLUDE_FROM_ALL conformance_module.cpp)
 set_target_properties(conformance_module PROPERTIES
