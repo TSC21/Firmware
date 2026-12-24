@@ -1,0 +1,43 @@
+name: make from PowerShell
+
+# Fork only. Does `make px4_sitl_default` work from PowerShell with the PATH
+# that Tools/setup/windows.ps1 leaves behind (Git's tools after System32)?
+
+on:
+  push:
+    branches: ['ci/probe-psmake']
+
+permissions:
+  contents: read
+
+jobs:
+  psmake:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1}
+      - shell: pwsh
+        run: choco install -y make --no-progress | Select-Object -Last 2
+      - name: Git tools behind System32, as the setup script leaves it
+        shell: pwsh
+        run: |
+          $p = $env:Path.Split(';') | Where-Object { $_ -and $_ -notmatch 'Git\\(usr\\)?bin|Git\\mingw|msys' }
+          $env:Path = (($p + 'C:\Program Files\Git\usr\bin') -join ';')
+          "find resolves to:"; where.exe find
+          "sh resolves to:"; where.exe sh
+          "--- make -n px4_sitl_default"
+          make -n px4_sitl_default 2>&1 | Select-Object -First 12
+          "exit code $LASTEXITCODE"
+          "--- make px4_sitl_default"
+          make px4_sitl_default 2>&1 | Select-Object -First 12
+          "exit code $LASTEXITCODE, build folder exists: $(Test-Path build/px4_sitl_default)"
+          exit 0
+      - name: Git tools in front of System32
+        shell: pwsh
+        run: |
+          $env:Path = 'C:\Program Files\Git\usr\bin;' + $env:Path
+          "find resolves to:"; where.exe find
+          make -n px4_sitl_default 2>&1 | Select-Object -First 6
+          "exit code $LASTEXITCODE"
+          exit 0
