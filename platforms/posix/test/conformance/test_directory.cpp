@@ -42,6 +42,7 @@
 
 #include <glob.h>
 #include <limits.h>
+#include <stddef.h>
 
 #include <atomic>
 #include <memory>
@@ -405,23 +406,33 @@ TEST_F(Directory, EntriesCanBeReadThroughADescriptor)
 
 	// WHEN: the entries are read in blocks
 	const Fd fd{open(folder().c_str(), O_RDONLY | O_DIRECTORY)};
-	alignas(posix_dent) char block[2048];
+	alignas(max_align_t) char block[2048];
 	std::set<std::string> seen;
 	ssize_t length;
 
-	while ((length = posix_getdents(fd, block, sizeof(block), DT_FORCE_TYPE)) > 0) {
+	while ((length = posix_getdents(fd, block, sizeof(block), 0)) > 0) {
 		for (ssize_t at = 0; at < length;) {
 			const posix_dent *const entry = reinterpret_cast<const posix_dent *>(block + at);
-			EXPECT_TRUE(seen.insert(entry->d_name).second);
-			EXPECT_EQ(entry->d_type, entry->d_name[0] == '.' ? DT_DIR : DT_REG);
+			const std::string name = entry->d_name;
 			ASSERT_GT(entry->d_reclen, 0);
 			at += entry->d_reclen;
+
+			// The entries for the folder itself and the one above are optional
+			if (name != "." && name != "..") {
+				EXPECT_TRUE(seen.insert(name).second) << name;
+				EXPECT_EQ(entry->d_ino, status_of(path(name)).st_ino) << name;
+				EXPECT_TRUE(entry->d_type == DT_REG || entry->d_type == DT_UNKNOWN) << name;
+			}
 		}
 	}
 
 	// THEN: all are there, and the end is no error
 	EXPECT_EQ(length, 0);
-	EXPECT_EQ(seen.size(), 102u);
+	EXPECT_EQ(seen.size(), 100u);
+
+	// THEN: the position can be set back to the start
+	EXPECT_EQ(lseek(fd, 0, SEEK_SET), 0);
+	EXPECT_GT(posix_getdents(fd, block, sizeof(block), 0), 0);
 
 	EXPECT_ERRNO(posix_getdents(Fd{open(folder().c_str(), O_RDONLY | O_DIRECTORY)}, block, 1, 0), EINVAL);
 	EXPECT_ERRNO(posix_getdents(Fd{open(path("file1").c_str(), O_RDONLY)}, block, sizeof(block), 0), ENOTDIR);

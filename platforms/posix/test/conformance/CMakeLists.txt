@@ -105,6 +105,7 @@ foreach(topic
 		file
 		link
 		mutex
+		pipe
 		poll
 		semaphore
 		sleep
