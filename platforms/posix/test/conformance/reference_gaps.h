@@ -51,9 +51,11 @@
 #define LACKS_COND_CLOCKWAIT
 #define LACKS_CONDATTR_CLOCK
 #define LACKS_DUP3
+#define LACKS_FDATASYNC
 #define LACKS_PIPE2
 #define LACKS_POSIX_FALLOCATE
 #define LACKS_POSIX_GETDENTS
+#define LACKS_TCGETWINSIZE
 #define LACKS_PPOLL
 #define LACKS_PTHREAD_GETCPUCLOCKID
 #define LACKS_PTHREAD_SETSCHEDPRIO
@@ -68,6 +70,11 @@
 #define LACKS_UNNAMED_SEMAPHORES
 #define LACKS_VERSIONSORT
 
+// Members of struct stat that have another name
+#define st_atim st_atimespec
+#define st_mtim st_mtimespec
+
+// Behaviour that is not that of the standard
 #define LACKS_COND_WAIT_EPERM     // waiting without the mutex fails with EINVAL
 #define LACKS_EXACT_GUARD_SIZE    // pthread_attr_getguardsize() returns the size rounded to pages
 #define LACKS_FCNTL_EINVAL        // an unknown command for a pipe fails with EBADF
@@ -80,6 +87,7 @@
 
 #if defined(__linux__)
 #define LACKS_POSIX_GETDENTS
+#define LACKS_TCGETWINSIZE
 
 #define LACKS_PWRITE_BESIDE_APPEND // a file with O_APPEND is written at its end, "BUGS" in pwrite(2)
 #endif

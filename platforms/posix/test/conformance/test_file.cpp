@@ -424,7 +424,14 @@ TEST_F(File, DataCanBeFlushed)
 	const Fd reader{open(path("data").c_str(), O_RDONLY)};
 	const Pipe pipe;
 
-	for (auto flush : {fsync, fdatasync}) {
+	const std::function<int(int)> flushes[] {
+		fsync,
+#ifndef LACKS_FDATASYNC
+		fdatasync,
+#endif
+	};
+
+	for (const auto &flush : flushes) {
 		EXPECT_EQ(flush(writer), 0);
 		EXPECT_EQ(flush(reader), 0);
 		EXPECT_ERRNO(flush(pipe.writer), EINVAL);

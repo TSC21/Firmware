@@ -110,6 +110,7 @@ foreach(topic
 		semaphore
 		sleep
 		socket
+		terminal
 		thread
 	)
 	px4_add_unit_gtest(SRC test_${topic}.cpp LINKLIBS posix_conformance)
