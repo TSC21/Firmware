@@ -78,6 +78,26 @@ constexpr Limit set_clock{
 	"fails with EPERM for every user",
 	"The clock of the PC is not PX4's to set; in simulation PX4 keeps its own time"};
 
+constexpr Limit file_names{
+	"open(), mkdir(), rename() and symlink() with a new name that contains one of : ? * < > | \"",
+	"fail with EILSEQ",
+	"Windows gives these characters a meaning of their own"};
+
+constexpr Limit permission_bits{
+	"chmod(), umask() and the mode given to open() and mkdir()",
+	"decide only whether the file can be written",
+	"A Windows file has access lists instead of permission bits; the layer keeps the read-only attribute"};
+
+constexpr Limit execute_permission{
+	"access() with X_OK",
+	"succeeds for every existing file",
+	"NTFS has no permission bit that says whether a script can be run"};
+
+constexpr Limit ownership{
+	"chown(), fchown(), lchown() and fchownat()",
+	"succeed only for the present owner and group",
+	"Windows identifies owners by security identifiers, not by numbers"};
+
 } // namespace limits
 
 } // namespace conformance
