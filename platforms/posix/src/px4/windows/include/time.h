@@ -53,8 +53,11 @@
 
 // Before the header of the runtime, because mingw-w64 has one with 32-bit seconds in it. Winsock has
 // the same, so a file that needs both headers includes <winsock2.h> first and gets Winsock's type.
-#if !defined(_TIMEVAL_DEFINED) && !defined(_WINSOCK2API_) && !defined(_WINSOCKAPI_)
+#if !defined(_TIMEVAL_DEFINED) && !defined(WSADESCRIPTION_LEN)
 #define _TIMEVAL_DEFINED
+#if defined(_MSC_VER) && !defined(_WINSOCKAPI_)
+#define _WINSOCKAPI_ // a <windows.h> that comes later leaves out Winsock, which would define the type again
+#endif
 struct timeval {
 	long long tv_sec;
 	long tv_usec;
