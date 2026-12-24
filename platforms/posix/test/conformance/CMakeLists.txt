@@ -98,15 +98,18 @@ if(MINGW)
 endif()
 
 foreach(topic
+		barrier
 		clock
 		condition
 		descriptor
 		directory
 		file
+		key
 		link
 		mutex
 		pipe
 		poll
+		rwlock
 		semaphore
 		signal
 		sleep

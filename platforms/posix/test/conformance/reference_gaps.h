@@ -48,6 +48,7 @@
 
 // Functions, options and flags that are not there
 #define LACKS_ACCEPT4
+#define LACKS_BARRIERS
 #define LACKS_CLOCK_NANOSLEEP
 #define LACKS_COND_CLOCKWAIT
 #define LACKS_CONDATTR_CLOCK
@@ -66,6 +67,7 @@
 #define LACKS_SIG2STR
 #define LACKS_SO_DOMAIN
 #define LACKS_SOCK_FLAGS
+#define LACKS_SPIN_LOCKS
 #define LACKS_STATFS
 #define LACKS_TCGETWINSIZE
 #define LACKS_TCP_KEEPIDLE
