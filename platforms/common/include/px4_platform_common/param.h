@@ -267,6 +267,15 @@ struct ParameterGroupInfo {
 	} \
 	private:
 
+#define _DEFINE_PARAMETER_UPDATE_METHOD_GROUPED_CUSTOM_PARENT(parent_class, ...) \
+	protected: \
+	void updateParamsImpl() override { \
+		parent_class::updateParamsImpl(); \
+		_CHECK_PARAMETER_LAYOUT_GROUPED(__VA_ARGS__) \
+		_param_table.update(_param_table_entries, &_FIRST_GROUPED_PARAMETER(__VA_ARGS__)); \
+	} \
+	private:
+
 #define _DEFINE_PARAMETER_GROUP_MEMBERS(...) \
 	APPLY_ALL_GROUPS(_DEFINE_PARAMETER_GROUP_DECLARATIONS, __VA_ARGS__) \
 	_DEFINE_PARAMETER_TABLE_GROUPED(__VA_ARGS__) \
@@ -277,6 +286,10 @@ struct ParameterGroupInfo {
 #define DEFINE_PARAMETERS_GROUPED(...) \
 	_DEFINE_PARAMETER_GROUP_MEMBERS(__VA_ARGS__) \
 	_DEFINE_PARAMETER_UPDATE_METHOD_GROUPED(__VA_ARGS__)
+
+#define DEFINE_PARAMETERS_GROUPED_CUSTOM_PARENT(parent_class, ...) \
+	_DEFINE_PARAMETER_GROUP_MEMBERS(__VA_ARGS__) \
+	_DEFINE_PARAMETER_UPDATE_METHOD_GROUPED_CUSTOM_PARENT(parent_class, __VA_ARGS__)
 
 
 // This namespace never needs to be used directly. Use the DEFINE_PARAMETERS_CUSTOM_PARENT and

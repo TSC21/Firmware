@@ -155,10 +155,13 @@ private:
 	uORB::Publication<trajectory_setpoint_s> _trajectory_setpoint_pub{ORB_ID(trajectory_setpoint)};
 	uORB::Publication<vehicle_constraints_s> _vehicle_constraints_pub{ORB_ID(vehicle_constraints)};
 
-	DEFINE_PARAMETERS(
-#if defined(CONFIG_MODULES_VISION_TARGET_ESTIMATOR) && CONFIG_MODULES_VISION_TARGET_ESTIMATOR
-		(ParamBool<px4::params::MIS_TKO_PREC>) _param_mis_tko_prec,
-#endif // CONFIG_MODULES_VISION_TARGET_ESTIMATOR
-		(ParamInt<px4::params::MPC_POS_MODE>) _param_mpc_pos_mode
+	DEFINE_PARAMETERS_GROUPED(
+		DEFINE_PARAMETER_GROUP(position_mode, PARAMETER_GROUP_ALWAYS,
+				       (ParamInt<px4::params::MPC_POS_MODE>) _param_mpc_pos_mode
+				      ),
+		DEFINE_PARAMETER_GROUP_IF_ENABLED(CONFIG_MODULES_VISION_TARGET_ESTIMATOR, precision_takeoff,
+				PARAMETER_GROUP_FEATURE(CONFIG_MODULES_VISION_TARGET_ESTIMATOR),
+				(ParamBool<px4::params::MIS_TKO_PREC>) _param_mis_tko_prec
+						 )
 	);
 };

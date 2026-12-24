@@ -192,39 +192,42 @@ private:
 
 	GpsParamSlot _gnss_param_slots[GPS_MAX_RECEIVERS] {};
 
-	DEFINE_PARAMETERS(
-		(ParamInt<px4::params::SENS_GNSS_PRIME>) _param_sens_gnss_prime,
-		(ParamInt<px4::params::SENS_GNSS0_ID>) _param_sens_gnss0_id,
-		(ParamFloat<px4::params::SENS_GNSS0_OFFX>) _param_sens_gnss0_offx,
-		(ParamFloat<px4::params::SENS_GNSS0_OFFY>) _param_sens_gnss0_offy,
-		(ParamFloat<px4::params::SENS_GNSS0_OFFZ>) _param_sens_gnss0_offz,
-		(ParamInt<px4::params::SENS_GNSS1_ID>) _param_sens_gnss1_id,
-		(ParamFloat<px4::params::SENS_GNSS1_OFFX>) _param_sens_gnss1_offx,
-		(ParamFloat<px4::params::SENS_GNSS1_OFFY>) _param_sens_gnss1_offy,
-		(ParamFloat<px4::params::SENS_GNSS1_OFFZ>) _param_sens_gnss1_offz,
-#if defined(CONFIG_SENSORS_VEHICLE_GNSS_HEADING)
-		(ParamInt<px4::params::SENS_GNSS0_HDG>) _param_sens_gnss0_hdg,
-		(ParamFloat<px4::params::SENS_GNSS0_AUXX>) _param_sens_gnss0_auxx,
-		(ParamFloat<px4::params::SENS_GNSS0_AUXY>) _param_sens_gnss0_auxy,
-		(ParamFloat<px4::params::SENS_GNSS0_AUXZ>) _param_sens_gnss0_auxz,
-		(ParamInt<px4::params::SENS_GNSS1_HDG>) _param_sens_gnss1_hdg,
-		(ParamFloat<px4::params::SENS_GNSS1_AUXX>) _param_sens_gnss1_auxx,
-		(ParamFloat<px4::params::SENS_GNSS1_AUXY>) _param_sens_gnss1_auxy,
-		(ParamFloat<px4::params::SENS_GNSS1_AUXZ>) _param_sens_gnss1_auxz,
-#endif // CONFIG_SENSORS_VEHICLE_GNSS_HEADING
-		(ParamInt<px4::params::SENS_GNSS0_DELAY>) _param_sens_gnss0_delay,
-		(ParamInt<px4::params::SENS_GNSS1_DELAY>) _param_sens_gnss1_delay,
-		(ParamInt<px4::params::GNSS_CHECK>) _param_gnss_check,
-		(ParamInt<px4::params::GNSS_REQ_NSATS>) _param_gnss_req_nsats,
-		(ParamFloat<px4::params::GNSS_REQ_PDOP>) _param_gnss_req_pdop,
-		(ParamFloat<px4::params::GNSS_REQ_EPH>) _param_gnss_req_eph,
-		(ParamFloat<px4::params::GNSS_REQ_EPV>) _param_gnss_req_epv,
-		(ParamFloat<px4::params::GNSS_REQ_SACC>) _param_gnss_req_sacc,
-		(ParamFloat<px4::params::GNSS_REQ_HDRIFT>) _param_gnss_req_hdrift,
-		(ParamFloat<px4::params::GNSS_REQ_VDRIFT>) _param_gnss_req_vdrift,
-		(ParamFloat<px4::params::GNSS_REQ_HKIN>) _param_gnss_req_hkin,
-		(ParamInt<px4::params::GNSS_REQ_FIX>) _param_gnss_req_fix,
-		(ParamFloat<px4::params::GNSS_REQ_TIME>) _param_gnss_req_time
+	DEFINE_PARAMETERS_GROUPED(
+		DEFINE_PARAMETER_GROUP(gnss_position, PARAMETER_GROUP_ALWAYS,
+				       (ParamInt<px4::params::SENS_GNSS_PRIME>) _param_sens_gnss_prime,
+				       (ParamInt<px4::params::SENS_GNSS0_ID>) _param_sens_gnss0_id,
+				       (ParamFloat<px4::params::SENS_GNSS0_OFFX>) _param_sens_gnss0_offx,
+				       (ParamFloat<px4::params::SENS_GNSS0_OFFY>) _param_sens_gnss0_offy,
+				       (ParamFloat<px4::params::SENS_GNSS0_OFFZ>) _param_sens_gnss0_offz,
+				       (ParamInt<px4::params::SENS_GNSS1_ID>) _param_sens_gnss1_id,
+				       (ParamFloat<px4::params::SENS_GNSS1_OFFX>) _param_sens_gnss1_offx,
+				       (ParamFloat<px4::params::SENS_GNSS1_OFFY>) _param_sens_gnss1_offy,
+				       (ParamFloat<px4::params::SENS_GNSS1_OFFZ>) _param_sens_gnss1_offz,
+				       (ParamInt<px4::params::SENS_GNSS0_DELAY>) _param_sens_gnss0_delay,
+				       (ParamInt<px4::params::SENS_GNSS1_DELAY>) _param_sens_gnss1_delay,
+				       (ParamInt<px4::params::GNSS_CHECK>) _param_gnss_check,
+				       (ParamInt<px4::params::GNSS_REQ_NSATS>) _param_gnss_req_nsats,
+				       (ParamFloat<px4::params::GNSS_REQ_PDOP>) _param_gnss_req_pdop,
+				       (ParamFloat<px4::params::GNSS_REQ_EPH>) _param_gnss_req_eph,
+				       (ParamFloat<px4::params::GNSS_REQ_EPV>) _param_gnss_req_epv,
+				       (ParamFloat<px4::params::GNSS_REQ_SACC>) _param_gnss_req_sacc,
+				       (ParamFloat<px4::params::GNSS_REQ_HDRIFT>) _param_gnss_req_hdrift,
+				       (ParamFloat<px4::params::GNSS_REQ_VDRIFT>) _param_gnss_req_vdrift,
+				       (ParamFloat<px4::params::GNSS_REQ_HKIN>) _param_gnss_req_hkin,
+				       (ParamInt<px4::params::GNSS_REQ_FIX>) _param_gnss_req_fix,
+				       (ParamFloat<px4::params::GNSS_REQ_TIME>) _param_gnss_req_time
+				      ),
+		DEFINE_PARAMETER_GROUP_IF_ENABLED(CONFIG_SENSORS_VEHICLE_GNSS_HEADING, gnss_heading,
+				PARAMETER_GROUP_FEATURE(CONFIG_SENSORS_VEHICLE_GNSS_HEADING),
+				(ParamInt<px4::params::SENS_GNSS0_HDG>) _param_sens_gnss0_hdg,
+				(ParamFloat<px4::params::SENS_GNSS0_AUXX>) _param_sens_gnss0_auxx,
+				(ParamFloat<px4::params::SENS_GNSS0_AUXY>) _param_sens_gnss0_auxy,
+				(ParamFloat<px4::params::SENS_GNSS0_AUXZ>) _param_sens_gnss0_auxz,
+				(ParamInt<px4::params::SENS_GNSS1_HDG>) _param_sens_gnss1_hdg,
+				(ParamFloat<px4::params::SENS_GNSS1_AUXX>) _param_sens_gnss1_auxx,
+				(ParamFloat<px4::params::SENS_GNSS1_AUXY>) _param_sens_gnss1_auxy,
+				(ParamFloat<px4::params::SENS_GNSS1_AUXZ>) _param_sens_gnss1_auxz
+						 )
 	)
 };
 }; // namespace sensors

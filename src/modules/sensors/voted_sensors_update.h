@@ -224,14 +224,17 @@ private:
 
 	bool _parameter_update{false};
 
-	DEFINE_PARAMETERS(
-#if defined(CONFIG_SENSORS_IMU_INCONSISTENCY_CHECK)
-		(ParamFloat<px4::params::SENS_IMU_INC_RAT>) _param_sens_imu_inc_rat,
-		(ParamFloat<px4::params::SENS_IMU_INC_ANG>) _param_sens_imu_inc_ang,
-		(ParamFloat<px4::params::SENS_IMU_INC_ACC>) _param_sens_imu_inc_acc,
-		(ParamFloat<px4::params::SENS_IMU_INC_VEL>) _param_sens_imu_inc_vel,
-#endif // CONFIG_SENSORS_IMU_INCONSISTENCY_CHECK
-		(ParamInt<px4::params::SENS_IMU_MODE>) _param_sens_imu_mode
+	DEFINE_PARAMETERS_GROUPED(
+		DEFINE_PARAMETER_GROUP(imu_mode, PARAMETER_GROUP_ALWAYS,
+				       (ParamInt<px4::params::SENS_IMU_MODE>) _param_sens_imu_mode
+				      ),
+		DEFINE_PARAMETER_GROUP_IF_ENABLED(CONFIG_SENSORS_IMU_INCONSISTENCY_CHECK, imu_inconsistency_check,
+				PARAMETER_GROUP_FEATURE(CONFIG_SENSORS_IMU_INCONSISTENCY_CHECK),
+				(ParamFloat<px4::params::SENS_IMU_INC_RAT>) _param_sens_imu_inc_rat,
+				(ParamFloat<px4::params::SENS_IMU_INC_ANG>) _param_sens_imu_inc_ang,
+				(ParamFloat<px4::params::SENS_IMU_INC_ACC>) _param_sens_imu_inc_acc,
+				(ParamFloat<px4::params::SENS_IMU_INC_VEL>) _param_sens_imu_inc_vel
+						 )
 	)
 
 	// Multi-EKF builds follow sensor_selection in SENS_IMU_MODE 0 and 3.

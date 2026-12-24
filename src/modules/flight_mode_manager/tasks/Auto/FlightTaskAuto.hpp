@@ -159,36 +159,39 @@ protected:
 	hrt_abstime _emergency_braking_progress_timestamp{}; /**< last time the braking was still slowing down */
 	bool _want_takeoff{false};
 
-	DEFINE_PARAMETERS_CUSTOM_PARENT(FlightTask,
-					(ParamFloat<px4::params::MPC_XY_CRUISE>) _param_mpc_xy_cruise,
-					(ParamFloat<px4::params::NAV_MC_ALT_RAD>)
-					_param_nav_mc_alt_rad, //vertical acceptance radius at which waypoints are updated
-					(ParamInt<px4::params::MPC_YAW_MODE>) _param_mpc_yaw_mode, // defines how heading is executed,
-					(ParamFloat<px4::params::MPC_YAWRAUTO_ACC>) _param_mpc_yawrauto_acc,
-					(ParamFloat<px4::params::MPC_YAWRAUTO_MAX>) _param_mpc_yawrauto_max,
-					(ParamFloat<px4::params::MIS_YAW_ERR>) _param_mis_yaw_err, // yaw-error threshold
-					(ParamFloat<px4::params::MPC_ACC_HOR>) _param_mpc_acc_hor, // acceleration in flight
-					(ParamFloat<px4::params::MPC_ACC_UP_MAX>) _param_mpc_acc_up_max,
-					(ParamFloat<px4::params::MPC_ACC_DOWN_MAX>) _param_mpc_acc_down_max,
-					(ParamFloat<px4::params::MPC_JERK_AUTO>) _param_mpc_jerk_auto,
-					(ParamFloat<px4::params::MPC_XY_TRAJ_P>) _param_mpc_xy_traj_p,
-					(ParamFloat<px4::params::MPC_XY_ERR_MAX>) _param_mpc_xy_err_max,
-					(ParamFloat<px4::params::MPC_Z_ERR_MAX>) _param_mpc_z_err_max,
-					(ParamFloat<px4::params::MPC_LAND_SPEED>) _param_mpc_land_speed,
-					(ParamFloat<px4::params::MPC_LAND_CRWL>) _param_mpc_land_crwl,
-					(ParamInt<px4::params::MPC_AUTO_NUDGING>) _param_mpc_auto_nudging,
-					(ParamFloat<px4::params::MPC_LAND_RADIUS>) _param_mpc_land_radius,
-					(ParamFloat<px4::params::MPC_LAND_ALT1>) _param_mpc_land_alt1,
-					(ParamFloat<px4::params::MPC_LAND_ALT2>) _param_mpc_land_alt2,
-					(ParamFloat<px4::params::MPC_LAND_ALT3>) _param_mpc_land_alt3,
-					(ParamFloat<px4::params::MPC_Z_V_AUTO_UP>) _param_mpc_z_v_auto_up,
-					(ParamFloat<px4::params::MPC_Z_V_AUTO_DN>) _param_mpc_z_v_auto_dn,
-#if defined(CONFIG_MODULES_VISION_TARGET_ESTIMATOR) && CONFIG_MODULES_VISION_TARGET_ESTIMATOR
-					(ParamFloat<px4::params::MIS_TKO_PREC_DLY>) _param_mis_tko_prec_dly,
-#endif // CONFIG_MODULES_VISION_TARGET_ESTIMATOR
-					(ParamFloat<px4::params::MPC_TKO_SPEED>) _param_mpc_tko_speed,
-					(ParamFloat<px4::params::MPC_TKO_RAMP_T>) _param_mpc_tko_ramp_t
-				       );
+	DEFINE_PARAMETERS_GROUPED_CUSTOM_PARENT(FlightTask,
+						DEFINE_PARAMETER_GROUP(auto_flight, PARAMETER_GROUP_ALWAYS,
+								(ParamFloat<px4::params::MPC_XY_CRUISE>) _param_mpc_xy_cruise,
+								(ParamFloat<px4::params::NAV_MC_ALT_RAD>)
+								_param_nav_mc_alt_rad, //vertical acceptance radius at which waypoints are updated
+								(ParamInt<px4::params::MPC_YAW_MODE>) _param_mpc_yaw_mode, // defines how heading is executed,
+								(ParamFloat<px4::params::MPC_YAWRAUTO_ACC>) _param_mpc_yawrauto_acc,
+								(ParamFloat<px4::params::MPC_YAWRAUTO_MAX>) _param_mpc_yawrauto_max,
+								(ParamFloat<px4::params::MIS_YAW_ERR>) _param_mis_yaw_err, // yaw-error threshold
+								(ParamFloat<px4::params::MPC_ACC_HOR>) _param_mpc_acc_hor, // acceleration in flight
+								(ParamFloat<px4::params::MPC_ACC_UP_MAX>) _param_mpc_acc_up_max,
+								(ParamFloat<px4::params::MPC_ACC_DOWN_MAX>) _param_mpc_acc_down_max,
+								(ParamFloat<px4::params::MPC_JERK_AUTO>) _param_mpc_jerk_auto,
+								(ParamFloat<px4::params::MPC_XY_TRAJ_P>) _param_mpc_xy_traj_p,
+								(ParamFloat<px4::params::MPC_XY_ERR_MAX>) _param_mpc_xy_err_max,
+								(ParamFloat<px4::params::MPC_Z_ERR_MAX>) _param_mpc_z_err_max,
+								(ParamFloat<px4::params::MPC_LAND_SPEED>) _param_mpc_land_speed,
+								(ParamFloat<px4::params::MPC_LAND_CRWL>) _param_mpc_land_crwl,
+								(ParamInt<px4::params::MPC_AUTO_NUDGING>) _param_mpc_auto_nudging,
+								(ParamFloat<px4::params::MPC_LAND_RADIUS>) _param_mpc_land_radius,
+								(ParamFloat<px4::params::MPC_LAND_ALT1>) _param_mpc_land_alt1,
+								(ParamFloat<px4::params::MPC_LAND_ALT2>) _param_mpc_land_alt2,
+								(ParamFloat<px4::params::MPC_LAND_ALT3>) _param_mpc_land_alt3,
+								(ParamFloat<px4::params::MPC_Z_V_AUTO_UP>) _param_mpc_z_v_auto_up,
+								(ParamFloat<px4::params::MPC_Z_V_AUTO_DN>) _param_mpc_z_v_auto_dn,
+								(ParamFloat<px4::params::MPC_TKO_SPEED>) _param_mpc_tko_speed,
+								(ParamFloat<px4::params::MPC_TKO_RAMP_T>) _param_mpc_tko_ramp_t
+								      ),
+						DEFINE_PARAMETER_GROUP_IF_ENABLED(CONFIG_MODULES_VISION_TARGET_ESTIMATOR, precision_takeoff,
+								PARAMETER_GROUP_FEATURE(CONFIG_MODULES_VISION_TARGET_ESTIMATOR),
+								(ParamFloat<px4::params::MIS_TKO_PREC_DLY>) _param_mis_tko_prec_dly
+										 )
+					       );
 
 private:
 	matrix::Vector2f _lock_position_xy; /**< if no valid triplet is received, lock positition to current position */

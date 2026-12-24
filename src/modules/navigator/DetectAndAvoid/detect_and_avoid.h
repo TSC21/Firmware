@@ -235,23 +235,28 @@ private:
 	/* Parameters */
 	uORB::SubscriptionInterval _parameter_update_sub{ORB_ID(parameter_update), 1_s};
 
-	DEFINE_PARAMETERS(
-		(ParamInt<px4::params::DAA_EN>) _param_daa_en,
-		(ParamInt<px4::params::DAA_NOTIF_STATE>) _param_daa_notif_state,
-		(ParamInt<px4::params::DAA_TRAFF_TOUT>) _param_daa_traff_tout,
-#if defined(CONFIG_NAVIGATOR_ADSB_F3442) && CONFIG_NAVIGATOR_ADSB_F3442
-		(ParamFloat<px4::params::DAA_DFLT_VEL>) _param_daa_dflt_vel,
-		(ParamInt<px4::params::DAA_EN_DFLT_VEL>) _param_daa_en_dflt_vel,
-		(ParamInt<px4::params::DAA_LVL_LOW_ACT>) _param_daa_lvl_low_act,
-		(ParamInt<px4::params::DAA_LVL_MED_ACT>) _param_daa_lvl_med_act,
-		(ParamInt<px4::params::DAA_LVL_HIGH_ACT>) _param_daa_lvl_high_act,
-		(ParamInt<px4::params::DAA_LVL_CRIT_ACT>) _param_daa_lvl_crit_act,
-#else
-		(ParamInt<px4::params::NAV_TRAFF_AVOID>) _param_nav_traff_avoid,
-#endif // CONFIG_NAVIGATOR_ADSB_F3442
-		(ParamInt<px4::params::ADSB_ICAO_ID>) _param_adsb_icao_id,
-		(ParamInt<px4::params::ADSB_ICAO_ID_2>) _param_adsb_icao_id_2,
-		(ParamInt<px4::params::ADSB_CALLSIGN_1>) _param_adsb_callsign_1,
-		(ParamInt<px4::params::ADSB_CALLSIGN_2>) _param_adsb_callsign_2
+	DEFINE_PARAMETERS_GROUPED(
+		DEFINE_PARAMETER_GROUP(detect_and_avoid, PARAMETER_GROUP_ALWAYS,
+				       (ParamInt<px4::params::DAA_EN>) _param_daa_en,
+				       (ParamInt<px4::params::DAA_NOTIF_STATE>) _param_daa_notif_state,
+				       (ParamInt<px4::params::DAA_TRAFF_TOUT>) _param_daa_traff_tout,
+				       (ParamInt<px4::params::ADSB_ICAO_ID>) _param_adsb_icao_id,
+				       (ParamInt<px4::params::ADSB_ICAO_ID_2>) _param_adsb_icao_id_2,
+				       (ParamInt<px4::params::ADSB_CALLSIGN_1>) _param_adsb_callsign_1,
+				       (ParamInt<px4::params::ADSB_CALLSIGN_2>) _param_adsb_callsign_2
+				      ),
+		DEFINE_PARAMETER_GROUP_IF_ENABLED(CONFIG_NAVIGATOR_ADSB_F3442, f3442,
+				PARAMETER_GROUP_FEATURE(CONFIG_NAVIGATOR_ADSB_F3442),
+				(ParamFloat<px4::params::DAA_DFLT_VEL>) _param_daa_dflt_vel,
+				(ParamInt<px4::params::DAA_EN_DFLT_VEL>) _param_daa_en_dflt_vel,
+				(ParamInt<px4::params::DAA_LVL_LOW_ACT>) _param_daa_lvl_low_act,
+				(ParamInt<px4::params::DAA_LVL_MED_ACT>) _param_daa_lvl_med_act,
+				(ParamInt<px4::params::DAA_LVL_HIGH_ACT>) _param_daa_lvl_high_act,
+				(ParamInt<px4::params::DAA_LVL_CRIT_ACT>) _param_daa_lvl_crit_act
+						 ),
+		DEFINE_PARAMETER_GROUP_UNLESS_ENABLED(CONFIG_NAVIGATOR_ADSB_F3442, traffic_avoidance,
+				PARAMETER_GROUP_CONDITION(!defined(CONFIG_NAVIGATOR_ADSB_F3442)),
+				(ParamInt<px4::params::NAV_TRAFF_AVOID>) _param_nav_traff_avoid
+						     )
 	)
 };

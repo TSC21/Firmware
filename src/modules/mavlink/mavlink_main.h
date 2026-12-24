@@ -778,21 +778,24 @@ private:
 
 	mutable pthread_mutex_t _radio_status_mutex {};
 
-	DEFINE_PARAMETERS(
-		(ParamInt<px4::params::MAV_SYS_ID>) _param_mav_sys_id,
-		(ParamInt<px4::params::MAV_COMP_ID>) _param_mav_comp_id,
-		(ParamInt<px4::params::MAV_PROTO_VER>) _param_mav_proto_ver,
-		(ParamInt<px4::params::MAV_SIK_RADIO_ID>) _param_mav_sik_radio_id,
-		(ParamInt<px4::params::MAV_TYPE>) _param_mav_type,
-		(ParamBool<px4::params::MAV_USEHILGPS>) _param_mav_usehilgps,
-		(ParamBool<px4::params::MAV_FWDEXTSP>) _param_mav_fwdextsp,
-		(ParamBool<px4::params::MAV_HASH_CHK_EN>) _param_mav_hash_chk_en,
-		(ParamBool<px4::params::MAV_HB_FORW_EN>) _param_mav_hb_forw_en,
-		(ParamInt<px4::params::MAV_RADIO_TOUT>)      _param_mav_radio_tout,
-		(ParamInt<px4::params::SYS_HITL>) _param_sys_hitl
-#if defined(CONFIG_MODULES_FAILURE_INJECTION_MANAGER)
-		, (ParamBool<px4::params::SYS_FAILURE_EN>) _param_sys_failure_en
-#endif // CONFIG_MODULES_FAILURE_INJECTION_MANAGER
+	DEFINE_PARAMETERS_GROUPED(
+		DEFINE_PARAMETER_GROUP(mavlink, PARAMETER_GROUP_ALWAYS,
+				       (ParamInt<px4::params::MAV_SYS_ID>) _param_mav_sys_id,
+				       (ParamInt<px4::params::MAV_COMP_ID>) _param_mav_comp_id,
+				       (ParamInt<px4::params::MAV_PROTO_VER>) _param_mav_proto_ver,
+				       (ParamInt<px4::params::MAV_SIK_RADIO_ID>) _param_mav_sik_radio_id,
+				       (ParamInt<px4::params::MAV_TYPE>) _param_mav_type,
+				       (ParamBool<px4::params::MAV_USEHILGPS>) _param_mav_usehilgps,
+				       (ParamBool<px4::params::MAV_FWDEXTSP>) _param_mav_fwdextsp,
+				       (ParamBool<px4::params::MAV_HASH_CHK_EN>) _param_mav_hash_chk_en,
+				       (ParamBool<px4::params::MAV_HB_FORW_EN>) _param_mav_hb_forw_en,
+				       (ParamInt<px4::params::MAV_RADIO_TOUT>)      _param_mav_radio_tout,
+				       (ParamInt<px4::params::SYS_HITL>) _param_sys_hitl
+				      ),
+		DEFINE_PARAMETER_GROUP_IF_ENABLED(CONFIG_MODULES_FAILURE_INJECTION_MANAGER, failure_injection,
+				PARAMETER_GROUP_FEATURE(CONFIG_MODULES_FAILURE_INJECTION_MANAGER),
+				(ParamBool<px4::params::SYS_FAILURE_EN>) _param_sys_failure_en
+						 )
 	)
 
 	perf_counter_t _loop_perf{perf_alloc(PC_ELAPSED, MODULE_NAME": tx run elapsed")};                      /**< loop performance counter */

@@ -514,16 +514,19 @@ private:
 	hrt_abstime _heartbeat_component_udp_bridge{0};
 	hrt_abstime _heartbeat_component_uart_bridge{0};
 
-	DEFINE_PARAMETERS(
-#if defined(CONFIG_BOARD_HAS_RID_EEPROM)
-		(ParamInt<px4::params::ODID_BID_SRC>)      _param_odid_bid_src,
-#endif
-		(ParamFloat<px4::params::BAT_CRIT_THR>)     _param_bat_crit_thr,
-		(ParamFloat<px4::params::BAT_EMERGEN_THR>)  _param_bat_emergen_thr,
-		(ParamFloat<px4::params::BAT_LOW_THR>)      _param_bat_low_thr,
-		(ParamInt<px4::params::BAT1_N_CELLS>)       _param_bat1_n_cells,
-		(ParamFloat<px4::params::BAT1_V_CHARGED>)   _param_bat1_v_charged,
-		(ParamFloat<px4::params::BAT1_V_EMPTY>)     _param_bat1_v_empty
+	DEFINE_PARAMETERS_GROUPED(
+		DEFINE_PARAMETER_GROUP(battery, PARAMETER_GROUP_ALWAYS,
+				       (ParamFloat<px4::params::BAT_CRIT_THR>)     _param_bat_crit_thr,
+				       (ParamFloat<px4::params::BAT_EMERGEN_THR>)  _param_bat_emergen_thr,
+				       (ParamFloat<px4::params::BAT_LOW_THR>)      _param_bat_low_thr,
+				       (ParamInt<px4::params::BAT1_N_CELLS>)       _param_bat1_n_cells,
+				       (ParamFloat<px4::params::BAT1_V_CHARGED>)   _param_bat1_v_charged,
+				       (ParamFloat<px4::params::BAT1_V_EMPTY>)     _param_bat1_v_empty
+				      ),
+		DEFINE_PARAMETER_GROUP_IF_ENABLED(CONFIG_BOARD_HAS_RID_EEPROM, open_drone_id,
+				PARAMETER_GROUP_FEATURE(CONFIG_BOARD_HAS_RID_EEPROM),
+				(ParamInt<px4::params::ODID_BID_SRC>)      _param_odid_bid_src
+						 )
 	);
 
 #if defined(CONFIG_BOARD_HAS_RID_EEPROM)
