@@ -1,0 +1,61 @@
+name: POSIX layer experiments
+
+# Fork only. Runs the proof of concept of one POSIX layer for all compilers,
+# a probe of the May layer, and a set of facts that only real Windows answers.
+
+on:
+  push:
+    branches: ['ci/probe-poc']
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: ${{ matrix.cc }} on Windows
+    runs-on: windows-2022
+    timeout-minutes: 20
+    strategy: {fail-fast: false, matrix: {cc: [cl, clang-cl]}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1}
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - shell: cmd
+        run: |
+          where ${{ matrix.cc }}
+          call Tools\ci\exp\run_windows.cmd ${{ matrix.cc }} %CD%
+          exit /b 0
+  mingw:
+    name: MinGW build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1}
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends g++-mingw-w64-x86-64-posix
+      - run: |
+          mkdir -p out
+          bash Tools/ci/exp/2-architecture-poc/run_all.sh "$PWD/out"
+          bash Tools/ci/exp/1-pr27297-probe/build_mingw.sh "$PWD" "$PWD/out/probe_mingw.exe"
+          x86_64-w64-mingw32-g++-posix -std=c++17 -static Tools/ci/exp/4-windows-facts/facts.cpp -o out/facts_mingw.exe -lws2_32 -liphlpapi
+          mkdir up && cp out/*.exe up/
+      - uses: actions/upload-artifact@v7
+        with: {name: exp-mingw, path: up}
+  mingw-windows:
+    name: MinGW on Windows
+    needs: mingw
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: exp-mingw, path: up}
+      - shell: cmd
+        run: |
+          echo ===== facts (MinGW)
+          up\facts_mingw.exe
+          echo ===== architecture proof of concept (MinGW)
+          up\conf_mingw.exe
+          echo ===== probe of the May layer (MinGW)
+          up\probe_mingw.exe
+          exit /b 0
