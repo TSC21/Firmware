@@ -175,38 +175,42 @@ void discard(PendingSignals &pending, int number)
 /**
  * Sends a signal to a thread, or to the process if `id` is PTHREAD_NULL.
  *
+ * For a signal to the process POSIX leaves the choice among the threads that do not block it or that wait
+ * for it in sigwait(). This function prefers those in sigwait(), then the calling thread, whose handler
+ * then runs before kill() returns, and otherwise lets the first one take it that comes by.
+ *
  * @return 0 or an error number
  */
 int send(pthread_t id, const siginfo_t &info)
 {
 	const int number = info.si_signo;
 	const sigset_t bit = bit_of(number);
-	const Thread &self = current();
+	Thread &self = current();
 	Locked threads_guard(threads_lock);
-	Thread *const target = id ? find(id) : nullptr;
+	Locked guard(signals_lock);
+	Thread *target = id ? find(id) : nullptr;
 
-	if (id && !target) {
-		return ESRCH;
+	if (id && (!target || target->ended)) {
+		return target ? 0 : ESRCH; // the id of a thread that has ended is valid until somebody joins it
 	}
 
-	if (target && target->ended) {
-		return 0; // the id is still valid, but nobody will take the signal
-	}
-
-	const auto next = [target](const Thread * thread) { return target ? nullptr : thread->next; };
 	bool blocked = !(NEVER_BLOCKED & bit);
-	bool awaited = false;
 
-	for (const Thread *thread = target ? target : all_threads; thread; thread = next(thread)) {
+	for (Thread *thread = id ? target : all_threads; thread; thread = id ? nullptr : thread->next) {
 		if (!thread->ended && !thread->is_service) {
 			blocked &= (thread->blocked & bit) != 0;
-			awaited |= (thread->awaited & bit) != 0;
+
+			if (thread->awaited & bit) {
+				target = thread;
+			}
 		}
 	}
 
-	Locked guard(signals_lock);
+	if (!target && !(self.blocked & bit)) {
+		target = &self;
+	}
 
-	if (!blocked && !awaited) {
+	if (!blocked && !(target && (target->awaited & bit))) {
 		if (is_ignored(number)) {
 			return 0;
 		}
@@ -224,9 +228,14 @@ int send(pthread_t id, const siginfo_t &info)
 		return EAGAIN;
 	}
 
-	for (Thread *thread = target ? target : all_threads; thread; thread = next(thread)) {
-		if (thread != &self && ((thread->awaited | ~thread->blocked) & bit)) {
-			thread->bell.ring();
+	if (target) {
+		target->bell.ring();
+
+	} else {
+		for (Thread *thread = all_threads; thread; thread = thread->next) {
+			if (!(thread->blocked & bit)) {
+				thread->bell.ring();
+			}
 		}
 	}
 
@@ -388,19 +397,27 @@ int wait_for_signal(sigset_t wanted, siginfo_t *info, const Deadline &deadline, 
 	pthread_testcancel();
 	siginfo_t taken;
 	int error = 0;
-	self.awaited = wanted; // from here on, senders ring also if this thread blocks the signal
 
-	for (bool found = false; !found && !error;) {
+	for (;;) {
 		const uint32_t seen = self.bell.news();
 		{
+			// While `awaited` is set, a sender gives this thread the signal. So the last look at the
+			// pending signals and the end of the wait have to be one step
 			Locked guard(signals_lock);
-			found = take(self.pending, wanted, taken) || take(process_pending, wanted, taken);
+			const bool found = take(self.pending, wanted, taken) || take(process_pending, wanted, taken);
+			self.awaited = found || error ? 0 : wanted;
+
+			if (found) {
+				error = 0;
+				break;
+			}
 		}
 
-		if (found) {
+		if (error) {
 			break;
+		}
 
-		} else if (is_cancelled(self)) {
+		if (is_cancelled(self)) {
 			error = ECANCELED;
 
 		} else if (run_signal_handlers(self) != Handled::nothing && !ignore_handlers) {
@@ -413,8 +430,6 @@ int wait_for_signal(sigset_t wanted, siginfo_t *info, const Deadline &deadline, 
 			self.bell.wait(seen, deadline);
 		}
 	}
-
-	self.awaited = 0;
 
 	if (error == ECANCELED) {
 		exit_thread(self, PTHREAD_CANCELED);
@@ -552,48 +567,37 @@ int pthread_kill(pthread_t id, int number)
 
 int px4_posix_raise(int number)
 {
-	const int error = is_signal(number) ? pthread_kill(pthread_self(), number) : EINVAL;
+	const int error = pthread_kill(pthread_self(), number);
 	return error ? fail_with(error) : 0;
 }
 
-int sigqueue(pid_t pid, int number, union sigval value)
+namespace
+{
+
+/** What kill() and sigqueue() have in common. */
+int send_to_process(pid_t pid, int number, int code, union sigval value)
 {
 	if (number != 0 && !is_signal(number)) {
-		return fail_with(EINVAL);
-	}
-
-	if (pid != static_cast<pid_t>(GetCurrentProcessId())) {
-		return fail_with(EPERM); // a value cannot reach another process
-	}
-
-	const int error = number ? send(PTHREAD_NULL, make_info(number, SI_QUEUE, value)) : 0;
-	run_signal_handlers(current());
-	return error ? fail_with(error) : 0;
-}
-
-int kill(pid_t pid, int number)
-{
-	if (number != 0 && !is_signal(number)) {
-		return fail_with(EINVAL);
+		return EINVAL;
 	}
 
 	// Windows has no process groups: a process is alone in its group
 	const pid_t own = static_cast<pid_t>(GetCurrentProcessId());
 
 	if (pid == 0 || pid == own || pid == -own) {
-		const int error = number ? send(PTHREAD_NULL, make_info(number, SI_USER)) : 0;
-		run_signal_handlers(current()); // POSIX: before the function returns, if no other thread takes it
-		return error ? fail_with(error) : 0;
+		const int error = number ? send(PTHREAD_NULL, make_info(number, code, value)) : 0;
+		run_signal_handlers(current()); // POSIX: before the function returns, if this thread takes the signal
+		return error;
 	}
 
 	if (pid < 0) {
-		return fail_with(pid == -1 ? EPERM : ESRCH);
+		return pid == -1 ? EPERM : ESRCH;
 	}
 
-	HANDLE process = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, static_cast<DWORD>(pid));
+	const HANDLE process = OpenProcess(PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid));
 
 	if (!process) {
-		return fail_with(GetLastError() == ERROR_ACCESS_DENIED ? EPERM : ESRCH);
+		return GetLastError() == ERROR_ACCESS_DENIED ? EPERM : ESRCH;
 	}
 
 	int error = 0;
@@ -602,10 +606,24 @@ int kill(pid_t pid, int number)
 		TerminateProcess(process, EXIT_BY_SIGNAL | number);
 
 	} else if (number != 0) {
-		error = EINVAL;
+		error = EINVAL; // nothing else can reach another process
 	}
 
 	CloseHandle(process);
+	return error;
+}
+
+} // namespace
+
+int kill(pid_t pid, int number)
+{
+	const int error = send_to_process(pid, number, SI_USER, {});
+	return error ? fail_with(error) : 0;
+}
+
+int sigqueue(pid_t pid, int number, union sigval value)
+{
+	const int error = send_to_process(pid, number, SI_QUEUE, value);
 	return error ? fail_with(error) : 0;
 }
 
@@ -717,4 +735,69 @@ int sigismember(const sigset_t *set, int number)
 	}
 
 	return (*set & bit_of(number)) != 0;
+}
+
+// Names
+
+namespace
+{
+
+constexpr struct {
+	int number;
+	const char *name;
+} NAMES[] {
+	{SIGHUP, "HUP"}, {SIGINT, "INT"}, {SIGQUIT, "QUIT"}, {SIGILL, "ILL"}, {SIGTRAP, "TRAP"}, {SIGBUS, "BUS"},
+	{SIGFPE, "FPE"}, {SIGKILL, "KILL"}, {SIGUSR1, "USR1"}, {SIGSEGV, "SEGV"}, {SIGUSR2, "USR2"}, {SIGPIPE, "PIPE"},
+	{SIGALRM, "ALRM"}, {SIGTERM, "TERM"}, {SIGTTIN, "TTIN"}, {SIGCHLD, "CHLD"}, {SIGCONT, "CONT"}, {SIGSTOP, "STOP"},
+	{SIGTSTP, "TSTP"}, {SIGABRT, "ABRT"}, {SIGURG, "URG"}, {SIGXCPU, "XCPU"}, {SIGXFSZ, "XFSZ"},
+	{SIGVTALRM, "VTALRM"}, {SIGPROF, "PROF"}, {SIGWINCH, "WINCH"}, {SIGPOLL, "POLL"}, {SIGTTOU, "TTOU"},
+	{SIGSYS, "SYS"}, {SIGRTMIN, "RTMIN"}, {SIGRTMAX, "RTMAX"}
+};
+
+} // namespace
+
+int sig2str(int number, char *name)
+{
+	for (const auto &known : NAMES) {
+		if (known.number == number) {
+			snprintf(name, SIG2STR_MAX, "%s", known.name);
+			return 0;
+		}
+	}
+
+	if (number < SIGRTMIN || number > SIGRTMAX) {
+		return -1;
+	}
+
+	const bool upper_half = number > (SIGRTMIN + SIGRTMAX) / 2;
+	snprintf(name, SIG2STR_MAX, upper_half ? "RTMAX%+d" : "RTMIN%+d", number - (upper_half ? SIGRTMAX : SIGRTMIN));
+	return 0;
+}
+
+int str2sig(const char *name, int *number)
+{
+	char candidate[SIG2STR_MAX];
+
+	for (int i = 1; i < NSIG; i++) { // a name, or the number in decimal digits
+		if ((sig2str(i, candidate) == 0 && strcmp(candidate, name) == 0)
+		    || (snprintf(candidate, sizeof(candidate), "%d", i) > 0 && strcmp(candidate, name) == 0)) {
+			*number = i;
+			return 0;
+		}
+	}
+
+	return -1;
+}
+
+void psignal(int number, const char *message)
+{
+	const bool has_message = message && *message;
+	fprintf(stderr, "%s%s%s\n", has_message ? message : "", has_message ? ": " : "", strsignal(number));
+}
+
+void psiginfo(const siginfo_t *info, const char *message)
+{
+	const bool has_message = message && *message;
+	fprintf(stderr, "%s%s%s (code %d, process %d, address %p)\n", has_message ? message : "", has_message ? ": " : "",
+		strsignal(info->si_signo), info->si_code, static_cast<int>(info->si_pid), info->si_addr);
 }

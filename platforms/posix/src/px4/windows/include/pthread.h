@@ -46,8 +46,9 @@
  *    least 1 MiB of reserved address space.
  *  - A thread that asks for SCHED_FIFO or SCHED_RR gets EPERM, see sched.h.
  *
- * Not declared, because Windows has no counterpart: pthread_atfork(), pthread_attr_setstack(),
- * pthread_attr_getstack() and the functions for priority ceilings.
+ * Not declared, because Windows has no counterpart: pthread_atfork() (there is no fork()), the stack
+ * of the caller in pthread_attr_setstack(), objects that processes share (WaitOnAddress() works within
+ * one), and the priority protocols of mutexes.
  */
 
 #pragma once
@@ -65,12 +66,7 @@
 #define PTHREAD_MUTEX_STALLED 0
 #define PTHREAD_MUTEX_ROBUST  1
 
-#define PTHREAD_PRIO_NONE    0
-#define PTHREAD_PRIO_INHERIT 1
-#define PTHREAD_PRIO_PROTECT 2
-
 #define PTHREAD_PROCESS_PRIVATE 0
-#define PTHREAD_PROCESS_SHARED  1
 
 #define PTHREAD_CREATE_JOINABLE 0
 #define PTHREAD_CREATE_DETACHED 1
@@ -168,13 +164,9 @@ int pthread_mutex_trylock(pthread_mutex_t *mutex);
 int pthread_mutex_unlock(pthread_mutex_t *mutex);
 
 int pthread_mutexattr_destroy(pthread_mutexattr_t *attr);
-int pthread_mutexattr_getprotocol(const pthread_mutexattr_t *attr, int *protocol);
-int pthread_mutexattr_getpshared(const pthread_mutexattr_t *attr, int *pshared);
 int pthread_mutexattr_getrobust(const pthread_mutexattr_t *attr, int *robust);
 int pthread_mutexattr_gettype(const pthread_mutexattr_t *attr, int *type);
 int pthread_mutexattr_init(pthread_mutexattr_t *attr);
-int pthread_mutexattr_setprotocol(pthread_mutexattr_t *attr, int protocol);
-int pthread_mutexattr_setpshared(pthread_mutexattr_t *attr, int pshared);
 int pthread_mutexattr_setrobust(pthread_mutexattr_t *attr, int robust);
 int pthread_mutexattr_settype(pthread_mutexattr_t *attr, int type);
 
@@ -189,10 +181,8 @@ int pthread_cond_wait(pthread_cond_t *cond, pthread_mutex_t *mutex);
 
 int pthread_condattr_destroy(pthread_condattr_t *attr);
 int pthread_condattr_getclock(const pthread_condattr_t *attr, clockid_t *clock);
-int pthread_condattr_getpshared(const pthread_condattr_t *attr, int *pshared);
 int pthread_condattr_init(pthread_condattr_t *attr);
 int pthread_condattr_setclock(pthread_condattr_t *attr, clockid_t clock);
-int pthread_condattr_setpshared(pthread_condattr_t *attr, int pshared);
 
 // Read-write locks
 int pthread_rwlock_clockrdlock(pthread_rwlock_t *lock, clockid_t clock, const struct timespec *deadline);
@@ -208,9 +198,7 @@ int pthread_rwlock_unlock(pthread_rwlock_t *lock);
 int pthread_rwlock_wrlock(pthread_rwlock_t *lock);
 
 int pthread_rwlockattr_destroy(pthread_rwlockattr_t *attr);
-int pthread_rwlockattr_getpshared(const pthread_rwlockattr_t *attr, int *pshared);
 int pthread_rwlockattr_init(pthread_rwlockattr_t *attr);
-int pthread_rwlockattr_setpshared(pthread_rwlockattr_t *attr, int pshared);
 
 // Barriers
 int pthread_barrier_destroy(pthread_barrier_t *barrier);
@@ -218,9 +206,7 @@ int pthread_barrier_init(pthread_barrier_t *barrier, const pthread_barrierattr_t
 int pthread_barrier_wait(pthread_barrier_t *barrier);
 
 int pthread_barrierattr_destroy(pthread_barrierattr_t *attr);
-int pthread_barrierattr_getpshared(const pthread_barrierattr_t *attr, int *pshared);
 int pthread_barrierattr_init(pthread_barrierattr_t *attr);
-int pthread_barrierattr_setpshared(pthread_barrierattr_t *attr, int pshared);
 
 // Spin locks
 int pthread_spin_destroy(pthread_spinlock_t *lock);

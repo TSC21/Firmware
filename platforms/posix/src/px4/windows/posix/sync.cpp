@@ -191,8 +191,10 @@ int sleep_in(Queue &queue, Sleeper &sleeper, const Deadline &deadline, Ends ends
 		if (ends != Ends::nothing && is_cancelled(self)) {
 			result = ECANCELED;
 
-		} else if (run_signal_handlers(self) == Handled::interrupting && ends == Ends::also_signals) {
-			result = EINTR;
+		} else if (const Handled handled = run_signal_handlers(self);
+			   ends == Ends::also_signals && handled != Handled::nothing
+			   && (handled == Handled::interrupting || deadline.ns != NEVER.ns)) {
+			result = EINTR; // SA_RESTART restarts sem_wait() but not sem_timedwait(), as on Linux
 
 		} else if (has_passed(deadline)) {
 			result = ETIMEDOUT;
@@ -431,8 +433,12 @@ int pthread_mutex_trylock(pthread_mutex_t *mutex) { return lock_mutex(mutex, Loc
 
 int pthread_mutex_clocklock(pthread_mutex_t *mutex, clockid_t clock, const struct timespec *deadline)
 {
+	if (!can_wait_for(clock)) {
+		return EINVAL;
+	}
+
 	// POSIX: a time that is not valid does not matter if the mutex is free
-	const bool valid = can_wait_for(clock) && is_valid(deadline);
+	const bool valid = is_valid(deadline);
 	const int result = lock_mutex(mutex, Lock::wait, valid ? deadline_at(clock, *deadline) : PASSED);
 	return result == ETIMEDOUT && !valid ? EINVAL : result;
 }
@@ -520,21 +526,6 @@ int pthread_mutexattr_setrobust(pthread_mutexattr_t *attr, int robust)
 
 	*attr = (*attr & TYPE) | (robust == PTHREAD_MUTEX_ROBUST ? ROBUST : 0);
 	return 0;
-}
-
-int pthread_mutexattr_getprotocol(const pthread_mutexattr_t *, int *protocol)
-{
-	*protocol = PTHREAD_PRIO_NONE;
-	return 0;
-}
-
-int pthread_mutexattr_setprotocol(pthread_mutexattr_t *, int protocol)
-{
-	if (protocol == PTHREAD_PRIO_INHERIT || protocol == PTHREAD_PRIO_PROTECT) {
-		return ENOTSUP; // Windows has no priority inheritance for locks in user mode
-	}
-
-	return protocol == PTHREAD_PRIO_NONE ? 0 : EINVAL;
 }
 
 // Condition variables
@@ -796,8 +787,12 @@ int sem_wait(sem_t *semaphore) { return wait_semaphore(semaphore, NEVER); }
 
 int sem_clockwait(sem_t *semaphore, clockid_t clock, const struct timespec *deadline)
 {
+	if (!can_wait_for(clock)) {
+		return fail_with(EINVAL);
+	}
+
 	// POSIX: a time that is not valid does not matter if the semaphore is available
-	const bool valid = can_wait_for(clock) && is_valid(deadline);
+	const bool valid = is_valid(deadline);
 	const int result = wait_semaphore(semaphore, valid ? deadline_at(clock, *deadline) : PASSED);
 	return result && errno == ETIMEDOUT && !valid ? fail_with(EINVAL) : result;
 }
@@ -948,7 +943,11 @@ int lock_rwlock(pthread_rwlock_t *lock, bool writer, Lock how, const Deadline &d
 
 int lock_rwlock_until(pthread_rwlock_t *lock, bool writer, clockid_t clock, const struct timespec *deadline)
 {
-	const bool valid = can_wait_for(clock) && is_valid(deadline);
+	if (!can_wait_for(clock)) {
+		return EINVAL;
+	}
+
+	const bool valid = is_valid(deadline);
 	const int result = lock_rwlock(lock, writer, Lock::wait, valid ? deadline_at(clock, *deadline) : PASSED);
 	return result == ETIMEDOUT && !valid ? EINVAL : result;
 }
@@ -1133,7 +1132,7 @@ int pthread_barrier_wait(pthread_barrier_t *barrier)
 int pthread_spin_init(pthread_spinlock_t *lock, int pshared)
 {
 	if (pshared != PTHREAD_PROCESS_PRIVATE) {
-		return pshared == PTHREAD_PROCESS_SHARED ? ENOTSUP : EINVAL;
+		return EINVAL;
 	}
 
 	word_of(lock).store(0, std::memory_order_relaxed);
@@ -1167,39 +1166,6 @@ int pthread_spin_unlock(pthread_spinlock_t *lock)
 	word_of(lock).store(0, std::memory_order_release);
 	return 0;
 }
-
-// Objects that several processes share would need a kernel object with a name
-
-namespace px4_posix
-{
-namespace threads
-{
-namespace
-{
-
-int private_only(int pshared)
-{
-	return pshared == PTHREAD_PROCESS_PRIVATE ? 0 : pshared == PTHREAD_PROCESS_SHARED ? ENOTSUP : EINVAL;
-}
-
-int get_private(int *pshared)
-{
-	*pshared = PTHREAD_PROCESS_PRIVATE;
-	return 0;
-}
-
-} // namespace
-} // namespace threads
-} // namespace px4_posix
-
-int pthread_mutexattr_getpshared(const pthread_mutexattr_t *, int *pshared) { return get_private(pshared); }
-int pthread_mutexattr_setpshared(pthread_mutexattr_t *, int pshared) { return private_only(pshared); }
-int pthread_condattr_getpshared(const pthread_condattr_t *, int *pshared) { return get_private(pshared); }
-int pthread_condattr_setpshared(pthread_condattr_t *, int pshared) { return private_only(pshared); }
-int pthread_rwlockattr_getpshared(const pthread_rwlockattr_t *, int *pshared) { return get_private(pshared); }
-int pthread_rwlockattr_setpshared(pthread_rwlockattr_t *, int pshared) { return private_only(pshared); }
-int pthread_barrierattr_getpshared(const pthread_barrierattr_t *, int *pshared) { return get_private(pshared); }
-int pthread_barrierattr_setpshared(pthread_barrierattr_t *, int pshared) { return private_only(pshared); }
 
 int pthread_rwlockattr_init(pthread_rwlockattr_t *attr) { return *attr = 0; }
 int pthread_rwlockattr_destroy(pthread_rwlockattr_t *) { return 0; }

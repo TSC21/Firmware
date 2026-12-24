@@ -35,6 +35,9 @@
  * @file time.h
  *
  * <time.h>: calendar functions of the C runtime, and the clocks, sleeps and timers of POSIX.
+ *
+ * Limits: processor time moves in steps of about 16 ms. clock_settime() fails with EPERM for every user,
+ * because a flight simulation has no business with the clock of the computer.
  */
 
 #pragma once
@@ -53,6 +56,13 @@ struct timeval {
 
 #define WIN_PTHREADS_TIME_H // leaves out the clocks of winpthreads, which mingw-w64's <time.h> includes
 
+// The runtime declares these names for functions that do something else. While its header is read they
+// have other names, so that they are free for the functions below: its clock() is not the time of the
+// processor but the time since the start of the program, in 32 bits, and msvcrt.dll has no timespec_get()
+#define clock px4_runtime_clock
+#define clock_t px4_runtime_clock_t
+#define timespec_get px4_runtime_timespec_get
+
 #if defined(_MSC_VER) && !defined(__clang__)
 #include <../ucrt/time.h> // cl.exe has no #include_next
 #else
@@ -60,6 +70,18 @@ struct timeval {
 #pragma GCC system_header // #include_next is an extension
 #endif
 #include_next <time.h>
+#endif
+
+#undef clock
+#undef clock_t
+#undef timespec_get
+#undef CLOCKS_PER_SEC
+
+typedef long long clock_t;
+#define CLOCKS_PER_SEC ((clock_t)1000000)
+
+#ifndef TIME_UTC
+#define TIME_UTC 1
 #endif
 
 #define CLOCK_REALTIME           0
@@ -71,10 +93,24 @@ struct timeval {
 
 PX4_POSIX_C_BEGIN
 
+int clock_getcpuclockid(int pid, clockid_t *clock);
 int clock_getres(clockid_t clock, struct timespec *resolution);
 int clock_gettime(clockid_t clock, struct timespec *now);
 int clock_nanosleep(clockid_t clock, int flags, const struct timespec *request, struct timespec *remaining);
 int clock_settime(clockid_t clock, const struct timespec *now);
 int nanosleep(const struct timespec *request, struct timespec *remaining);
 
+clock_t px4_posix_clock(void);
+
 PX4_POSIX_C_END
+
+PX4_POSIX_INLINE_BEGIN
+
+PX4_POSIX_INLINE clock_t clock(void) { return px4_posix_clock(); }
+
+PX4_POSIX_INLINE int timespec_get(struct timespec *now, int base)
+{
+	return base == TIME_UTC && clock_gettime(CLOCK_REALTIME, now) == 0 ? base : 0;
+}
+
+PX4_POSIX_INLINE_END

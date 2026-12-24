@@ -155,4 +155,7 @@ int interrupted();
 /** The exit code of a process that a signal has ended is this value plus the number of the signal. */
 constexpr DWORD EXIT_BY_SIGNAL = 0xE0535000;
 
+/** For waitpid(), once for each child that has ended: times() and getrusage() report the sum. */
+void add_child_time(HANDLE process);
+
 } // namespace px4_posix
