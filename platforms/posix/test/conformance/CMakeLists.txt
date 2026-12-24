@@ -107,6 +107,7 @@ foreach(topic
 		file
 		key
 		link
+		lock
 		mutex
 		pipe
 		poll
