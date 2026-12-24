@@ -333,8 +333,10 @@ TEST(Values, FlagsOfSocketsAreSeparate)
 	ASSERT_NE(header, nullptr);
 	EXPECT_GE(CMSG_DATA(header), reinterpret_cast<unsigned char *>(control) + sizeof(cmsghdr));
 	header->cmsg_len = CMSG_LEN(sizeof(int));
-	EXPECT_NE(CMSG_NXTHDR(&message, header), nullptr);
-	EXPECT_EQ(CMSG_NXTHDR(&message, CMSG_NXTHDR(&message, header)), nullptr);
+	header = CMSG_NXTHDR(&message, header);
+	ASSERT_NE(header, nullptr);
+	header->cmsg_len = CMSG_LEN(1);
+	EXPECT_EQ(CMSG_NXTHDR(&message, header), nullptr);
 }
 
 TEST(Values, OfTerminalsAreSeparate)

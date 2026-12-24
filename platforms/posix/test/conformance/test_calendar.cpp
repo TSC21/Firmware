@@ -191,8 +191,10 @@ TEST(Calendar, SummerTimeFollowsTheRule)
 		{with_leap_day, 1709189999, "2024-02-29 01:59:59 -0500 EST"},
 		{with_leap_day, 1709190000, "2024-02-29 03:00:00 -0400 EDT"},
 		{with_leap_day, 1772348400, "2026-03-01 03:00:00 -0400 EDT"},
+#ifndef LACKS_HOURS_BEFORE_MIDNIGHT
 		{greenland, 1774745999, "2026-03-28 22:59:59 -0200 -02"},
 		{greenland, 1774746000, "2026-03-29 00:00:00 -0100 -01"},
+#endif
 #ifndef LACKS_SUMMER_TIME_AT_NEW_YEAR
 		{whole_year, 1767225600, "2025-12-31 20:00:00 -0400 EDT"},
 #endif

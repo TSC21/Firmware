@@ -40,6 +40,7 @@
 #include "blocking.h"
 #include "clocks.h"
 #include "known_limits.h"
+#include "processes.h"
 #include "reference_gaps.h"
 #include "signals.h"
 #include "sockets.h"
@@ -56,6 +57,7 @@
 
 using conformance::Blocked;
 using conformance::BlockingCall;
+using conformance::exit_code;
 using conformance::Fd;
 using conformance::from_nanoseconds;
 using conformance::Handler;
@@ -63,6 +65,8 @@ using conformance::in_ms;
 using conformance::Pipe;
 using conformance::Silence;
 using conformance::set_of;
+using conformance::spawn;
+using conformance::status_of_child;
 using conformance::Stopwatch;
 using conformance::Thread;
 
@@ -258,28 +262,62 @@ TEST(Signal, ABlockedOneWaits)
 	EXPECT_FALSE(is_blocked(SIGUSR1));
 }
 
+namespace
+{
+
+/** Extends, reduces and sets the mask. Returns the number of the first step that fails, or 0. */
+int change_mask(int (*change)(int, const sigset_t *, sigset_t *))
+{
+	const sigset_t first = set_of({SIGUSR1}), second = set_of({SIGUSR2});
+	const auto blocks = [](bool one, bool two) { return is_blocked(SIGUSR1) == one && is_blocked(SIGUSR2) == two; };
+	sigset_t saved;
+
+	if (change(SIG_BLOCK, &first, &saved) != 0 || !blocks(true, false)) {
+		return 1;
+	}
+
+	if (change(SIG_BLOCK, &second, nullptr) != 0 || !blocks(true, true)) {
+		return 2;
+	}
+
+	if (change(SIG_UNBLOCK, &first, nullptr) != 0 || !blocks(false, true)) {
+		return 3;
+	}
+
+	if (change(SIG_SETMASK, &first, nullptr) != 0 || !blocks(true, false)) {
+		return 4;
+	}
+
+	return change(SIG_SETMASK, &saved, nullptr) != 0 || !blocks(false, false) ? 5 : 0;
+}
+
+} // namespace
+
+/** sigprocmask() is for programs with one thread. macOS changes the masks of all threads with it. */
+CHILD(changes_its_mask)
+{
+	const int failed = change_mask(sigprocmask);
+	const sigset_t set = set_of({SIGUSR1});
+	return failed ? failed : sigprocmask(77, &set, nullptr) == -1 && errno == EINVAL && !is_blocked(SIGUSR1) ? 0 : 6;
+}
+
 TEST(Signal, TheMaskCanBeExtendedReducedAndSet)
 {
-	sigset_t saved;
-	const sigset_t first = set_of({SIGUSR1}), second = set_of({SIGUSR2});
-	EXPECT_EQ(sigprocmask(SIG_BLOCK, &first, &saved), 0);
-	EXPECT_EQ(sigprocmask(SIG_BLOCK, &second, nullptr), 0);
-	EXPECT_TRUE(is_blocked(SIGUSR1) && is_blocked(SIGUSR2));
-	EXPECT_EQ(sigprocmask(SIG_UNBLOCK, &first, nullptr), 0);
-	EXPECT_TRUE(!is_blocked(SIGUSR1) && is_blocked(SIGUSR2));
-	EXPECT_EQ(sigprocmask(SIG_SETMASK, &first, nullptr), 0);
-	EXPECT_TRUE(is_blocked(SIGUSR1) && !is_blocked(SIGUSR2));
+	EXPECT_EQ(change_mask(pthread_sigmask), 0);
+	EXPECT_EQ(exit_code(status_of_child(spawn("changes_its_mask"))), 0);
 
-	// THEN: a new thread starts with the mask of its creator
-	Thread([] { EXPECT_TRUE(is_blocked(SIGUSR1)); }).join();
-	EXPECT_EQ(sigprocmask(SIG_SETMASK, &saved, nullptr), 0);
-
-	// THEN: one of the functions sets errno, the other returns the error
-	EXPECT_ERRNO(sigprocmask(77, &first, nullptr), EINVAL);
+	// THEN: an unknown request changes nothing
+	const sigset_t first = set_of({SIGUSR1});
 	EXPECT_EQ(pthread_sigmask(77, &first, nullptr), EINVAL);
 	EXPECT_FALSE(is_blocked(SIGUSR1));
+	{
+		// THEN: a new thread starts with the mask of its creator
+		const Blocked blocked{SIGUSR1};
+		Thread([] { EXPECT_TRUE(is_blocked(SIGUSR1)); }).join();
+	}
 
 	// THEN: two signals cannot be blocked, and asking for it is no error
+	sigset_t saved;
 	const sigset_t impossible = set_of({SIGKILL, SIGSTOP});
 	EXPECT_EQ(pthread_sigmask(SIG_BLOCK, &impossible, &saved), 0);
 	EXPECT_FALSE(is_blocked(SIGKILL) || is_blocked(SIGSTOP));

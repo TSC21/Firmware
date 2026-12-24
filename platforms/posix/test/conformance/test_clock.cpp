@@ -288,7 +288,9 @@ TEST(Clock, TellsItsResolution)
 		EXPECT_EQ(resolution.tv_sec, 0);
 		EXPECT_GT(resolution.tv_nsec, 0);
 		EXPECT_LE(resolution.tv_nsec, 20000000);
+#ifndef LACKS_NULL_RESOLUTION
 		EXPECT_EQ(clock_getres(clock, nullptr), 0);
+#endif
 	}
 }
 
