@@ -1,6 +1,9 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#ifdef _MSC_VER
+#include <../ucrt/sys/types.h> /* _dev_t, _ino_t and _off_t for <sys/stat.h>; the POSIX names stay ours */
+#endif
 typedef long long off_t;
 #ifndef _SSIZE_T_DEFINED
 #define _SSIZE_T_DEFINED
