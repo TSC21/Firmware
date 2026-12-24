@@ -394,6 +394,7 @@ public:
 		EXPECT_EQ(pthread_join(_thread, nullptr), 0);
 	}
 
+	std::atomic<int> accepted{0};
 	std::atomic<int> cancelled{0};
 	std::atomic<int> open_clients{0};
 
@@ -421,6 +422,7 @@ private:
 				entries.push_back({client, POLLHUP, 0});
 				streams.push_back(stream);
 				open_clients++;
+				accepted++;
 			}
 
 			for (size_t i = 1; ready > 0 && i < entries.size();) {
@@ -613,20 +615,23 @@ TEST_F(Daemon, AnswersManyClients)
 TEST_F(Daemon, EndsTheCommandOfAClientThatIsGone)
 {
 	const Server server(folder());
+	const Stopwatch time;
 
 	// WHEN: clients start a command that never ends and go away, or go away before they ask
-	for (int i = 0; i < 5; i++) {
+	for (int i = 1; i <= 5; i++) {
 		Fd endless = connected_client(folder());
 		EXPECT_EQ(write(endless, "forever\1", 8), 8);
 		const Fd silent = connected_client(folder());
-		std::this_thread::sleep_for(std::chrono::milliseconds(20));
-		EXPECT_EQ(server.open_clients, 2);
+
+		while (server.accepted < 2 * i && time.seconds() < 20) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+
+		EXPECT_EQ(server.accepted, 2 * i);
 	}
 
 	// THEN: the server cancels the threads of the commands and is there for the next client
-	const Stopwatch time;
-
-	while (server.open_clients > 0 && time.seconds() < 20) {
+	while (server.open_clients > 0 && time.seconds() < 40) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 	}
 

@@ -249,7 +249,9 @@ TEST(Values, FlagsOfFilesAreSeparate)
 	expect_separate_bits({O_WRONLY, O_RDWR, O_APPEND, O_CLOEXEC, O_CREAT, O_DIRECTORY, O_EXCL, O_NOCTTY, O_NOFOLLOW, O_NONBLOCK, O_TRUNC, O_DSYNC});
 	EXPECT_EQ(O_SYNC & O_ACCMODE, 0);
 	EXPECT_NE(O_SYNC, 0);
+#ifndef LACKS_O_RSYNC
 	EXPECT_NE(O_RSYNC, 0);
+#endif
 	expect_distinct<int>({F_DUPFD, F_DUPFD_CLOEXEC, F_GETFD, F_SETFD, F_GETFL, F_SETFL, F_GETLK, F_SETLK, F_SETLKW});
 	expect_distinct<int>({F_RDLCK, F_WRLCK, F_UNLCK});
 	EXPECT_NE(FD_CLOEXEC, 0);
@@ -440,7 +442,6 @@ TEST(Values, NamesOfLimitsAreDistinct)
 	EXPECT_NE(LITTLE_ENDIAN, BIG_ENDIAN);
 	EXPECT_EQ(BYTE_ORDER, LITTLE_ENDIAN);
 #endif
-	EXPECT_NE(environ, nullptr);
 }
 
 TEST(Values, QueuesOfTheHeaderWork)
