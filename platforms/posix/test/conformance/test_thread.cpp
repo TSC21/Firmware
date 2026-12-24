@@ -114,8 +114,12 @@ TEST(Thread, JoinWaitsForTheEnd)
 
 TEST(Thread, JoinAndDetachNeedAJoinableThread)
 {
-	// WHEN: a thread joins itself
-	Thread([] { EXPECT_EQ(pthread_join(pthread_self(), nullptr), EDEADLK); }).join();
+	// WHEN: a thread joins itself while nobody else does
+	std::atomic<int> result{-1};
+	Thread self([&] { result = pthread_join(pthread_self(), nullptr); });
+	EXPECT_TRUE(eventually([&] { return result != -1; }));
+	EXPECT_EQ(result, EDEADLK);
+	self.join();
 
 	// WHEN: a thread that still runs is detached
 	static std::atomic<int> state;
@@ -384,12 +388,19 @@ TEST(ThreadAttribute, KeepsWhatIsSetAndRefusesTheRest)
 	EXPECT_EQ(pthread_attr_setscope(attr, 77), EINVAL);
 
 	size_t size = 0;
+	const size_t page = sysconf(_SC_PAGESIZE);
 
-	for (size_t guard : {size_t(0), size_t(4096), size_t(65536)}) {
+	for (size_t guard : {size_t(0), page, 4 * page}) {
 		EXPECT_EQ(pthread_attr_setguardsize(attr, guard), 0);
 		EXPECT_EQ(pthread_attr_getguardsize(attr, &size), 0);
 		EXPECT_EQ(size, guard);
 	}
+
+#ifndef LACKS_EXACT_GUARD_SIZE
+	EXPECT_EQ(pthread_attr_setguardsize(attr, 1000), 0);
+	EXPECT_EQ(pthread_attr_getguardsize(attr, &size), 0);
+	EXPECT_EQ(size, 1000u);
+#endif
 
 	EXPECT_EQ(pthread_attr_setstacksize(attr, 1), EINVAL);
 	EXPECT_EQ(pthread_attr_setstacksize(attr, PTHREAD_STACK_MIN), 0);
@@ -420,9 +431,11 @@ TEST(ThreadAttribute, TakesPoliciesAndPriorities)
 	}
 
 	EXPECT_EQ(pthread_attr_setschedpolicy(attr, 77), EINVAL);
-	sched_param out_of_range{};
+#ifndef LACKS_SCHEDULING_CHECKS
+	sched_param out_of_range {};
 	out_of_range.sched_priority = sched_get_priority_max(SCHED_RR) + 1;
 	EXPECT_EQ(pthread_attr_setschedparam(attr, &out_of_range), EINVAL);
+#endif
 }
 
 TEST(ThreadAttribute, TheStackHasTheSizeThatWasAskedFor)
@@ -468,8 +481,10 @@ TEST(Scheduling, PrioritiesHaveARange)
 	}
 
 	EXPECT_LE(sched_get_priority_min(SCHED_OTHER), sched_get_priority_max(SCHED_OTHER));
+#ifndef LACKS_SCHEDULING_CHECKS
 	EXPECT_ERRNO(sched_get_priority_max(77), EINVAL);
 	EXPECT_ERRNO(sched_get_priority_min(77), EINVAL);
+#endif
 	EXPECT_EQ(sched_yield(), 0);
 }
 

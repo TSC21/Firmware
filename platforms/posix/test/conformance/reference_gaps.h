@@ -53,6 +53,7 @@
 #define LACKS_DUP3
 #define LACKS_PIPE2
 #define LACKS_POSIX_FALLOCATE
+#define LACKS_POSIX_GETDENTS
 #define LACKS_PPOLL
 #define LACKS_PTHREAD_GETCPUCLOCKID
 #define LACKS_PTHREAD_SETSCHEDPRIO
@@ -65,13 +66,20 @@
 #define LACKS_THREAD_NAMES
 #define LACKS_TIMED_LOCKS
 #define LACKS_UNNAMED_SEMAPHORES
+#define LACKS_VERSIONSORT
 
 #define LACKS_COND_WAIT_EPERM     // waiting without the mutex fails with EINVAL
+#define LACKS_EXACT_GUARD_SIZE    // pthread_attr_getguardsize() returns the size rounded to pages
 #define LACKS_FCNTL_EINVAL        // an unknown command for a pipe fails with EBADF
 #define LACKS_POLL_WITHOUT_EVENTS // an entry with no events gets no POLLHUP or POLLNVAL either
+#define LACKS_POLLPRI             // urgent data of a TCP socket is not reported
 #define LACKS_PSELECT_EINVAL      // a thousand million nanoseconds are taken as a second
+#define LACKS_SCHEDULING_CHECKS   // any number is a policy and a priority
+#define LACKS_SO_ACCEPTCONN       // the option is defined, but asking for it fails
 #endif
 
 #if defined(__linux__)
+#define LACKS_POSIX_GETDENTS
+
 #define LACKS_PWRITE_BESIDE_APPEND // a file with O_APPEND is written at its end, "BUGS" in pwrite(2)
 #endif

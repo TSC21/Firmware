@@ -295,7 +295,8 @@ TEST(Datagram, PeekLeavesTheData)
 	EXPECT_EQ(receive(pair.second, 4, MSG_PEEK), "0123");
 	EXPECT_EQ(receive(pair.second, 16, MSG_PEEK), "0123456789");
 	EXPECT_EQ(receive(pair.second, 16), "0123456789");
-	EXPECT_ERRNO(recv(pair.second, nullptr, 0, MSG_DONTWAIT), {EAGAIN, EWOULDBLOCK});
+	char data;
+	EXPECT_ERRNO(recv(pair.second, &data, 1, MSG_DONTWAIT), {EAGAIN, EWOULDBLOCK});
 }
 
 TEST(Datagram, NothingToReceiveIsAnErrorForNonBlockingCalls)
@@ -394,8 +395,8 @@ TEST(Datagram, BroadcastNeedsPermission)
 	sockaddr_in everybody = loopback(closed_port(SOCK_DGRAM).sin_port);
 	everybody.sin_addr.s_addr = htonl(INADDR_BROADCAST);
 
-	// A machine without a network answers with ENETUNREACH before it looks at the permission
-	EXPECT_ERRNO(send_to(fd, "x", everybody), {EACCES, ENETUNREACH});
+	// A machine without a network finds no way before it looks at the permission
+	EXPECT_ERRNO(send_to(fd, "x", everybody), {EACCES, ENETUNREACH, EHOSTUNREACH});
 
 	EXPECT_EQ(set_option(fd, SOL_SOCKET, SO_BROADCAST, 1), 0);
 	EXPECT_NE(option(fd, SOL_SOCKET, SO_BROADCAST), 0);
@@ -533,9 +534,7 @@ TEST(Stream, ConnectsTwoSocketsThatKnowEachOther)
 {
 	// GIVEN: a listening socket
 	const Fd listener = listening_socket();
-	EXPECT_NE(option(listener, SOL_SOCKET, SO_ACCEPTCONN), 0);
 	const Fd client{socket(AF_INET, SOCK_STREAM, 0)};
-	EXPECT_EQ(option(client, SOL_SOCKET, SO_ACCEPTCONN), 0);
 
 	// WHEN: a client connects
 	EXPECT_EQ(connect_to(client, address_of(listener)), 0);
@@ -556,7 +555,6 @@ TEST(Stream, ConnectsTwoSocketsThatKnowEachOther)
 
 	// THEN: the new socket is an ordinary one, and the listening one goes on
 	EXPECT_EQ(fcntl(server, F_GETFD), 0);
-	EXPECT_EQ(option(server, SOL_SOCKET, SO_ACCEPTCONN), 0);
 	EXPECT_ERRNO(connect_to(client, address_of(listener)), EISCONN);
 	const Fd second{socket(AF_INET, SOCK_STREAM, 0)};
 	EXPECT_EQ(connect_to(second, address_of(listener)), 0);
@@ -898,7 +896,9 @@ TEST(Stream, UrgentDataLeavesAMark)
 	EXPECT_EQ(send(pair.first, "cd", 2, 0), 2);
 
 	// THEN: reading stops at the mark, and the byte is read separately
+#ifndef LACKS_POLLPRI
 	EXPECT_TRUE(wait_for(pair.second, POLLPRI) & POLLPRI);
+#endif
 	EXPECT_EQ(receive(pair.second, 2, MSG_WAITALL), "ab");
 	EXPECT_EQ(sockatmark(pair.second), 1);
 	EXPECT_EQ(receive(pair.second, 1, MSG_OOB), "!");
@@ -921,6 +921,10 @@ TEST(SocketOption, CanBeSetAndReadBack)
 	EXPECT_EQ(option(fd, SOL_SOCKET, SO_TYPE), SOCK_STREAM);
 	EXPECT_EQ(option(bound_socket(SOCK_DGRAM), SOL_SOCKET, SO_TYPE), SOCK_DGRAM);
 	EXPECT_EQ(option(fd, SOL_SOCKET, SO_ERROR), 0);
+#ifndef LACKS_SO_ACCEPTCONN
+	EXPECT_EQ(option(fd, SOL_SOCKET, SO_ACCEPTCONN), 0);
+	EXPECT_NE(option(listening_socket(), SOL_SOCKET, SO_ACCEPTCONN), 0);
+#endif
 #ifndef LACKS_SO_DOMAIN
 	EXPECT_EQ(option(fd, SOL_SOCKET, SO_DOMAIN), AF_INET);
 	EXPECT_EQ(option(fd, SOL_SOCKET, SO_PROTOCOL), IPPROTO_TCP);
