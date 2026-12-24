@@ -280,6 +280,14 @@ endif()
 #
 project(px4 CXX C ASM)
 
+# Zenoh does not build for Windows: zenoh-pico and cdrstream need headers that
+# do not exist there, and msg/CMakeLists.txt builds idlc with /usr/bin/gcc.
+if(WIN32)
+	list(REMOVE_ITEM config_module_list modules/zenoh)
+	set(CONFIG_MODULES_ZENOH "")
+	set(CONFIG_LIB_CDRSTREAM "")
+endif()
+
 # Silence Apple ranlib "has no symbols" warnings. Several PX4 sources are
 # wrapped in #if defined(CONFIG_*) guards (e.g. platforms/common/i2c.cpp,
 # spi.cpp, board_common.c, pab_manifest.c, px4_log_history.cpp) and some
