@@ -139,10 +139,10 @@ struct Change {
 };
 
 struct Zone {
-	bool of_windows;    ///< ask Windows for each time
+	bool of_windows;    ///< with other rules in other years, see zone_at()
 	bool has_daylight;
-	char names[2][64];  ///< without and with daylight saving time
-	int64_t offsets[2]; ///< seconds east of Greenwich
+	char names[2][128]; ///< without and with daylight saving time
+	int64_t offsets[2]; ///< seconds east of Greenwich, without daylight saving time twice the same
 	Change changes[2];  ///< begin and end of daylight saving time
 };
 
@@ -166,38 +166,17 @@ int64_t time_of_change(const Change &change, int64_t year)
 	return day * DAY + change.seconds;
 }
 
-/** Seconds east of Greenwich at a time, and whether that is daylight saving time. */
-int64_t offset_at(const Zone &zone, int64_t utc, bool &is_daylight)
+bool is_daylight_time(const Zone &zone, int64_t utc)
 {
-	is_daylight = false;
-
-	if (zone.of_windows) {
-		// Windows knows the years from 1601 to 30827. Others get the rules of the nearest one
-		constexpr int64_t EPOCH_100NS = 116444736000000000;
-		const int64_t known = std::min<int64_t>(std::max<int64_t>(utc, DAY - EPOCH_100NS / 10000000), 900000000000);
-		const int64_t since_1601 = known * 10000000 + EPOCH_100NS;
-		const FILETIME file_time = {static_cast<DWORD>(since_1601), static_cast<DWORD>(since_1601 >> 32)};
-		SYSTEMTIME in_utc;
-		SYSTEMTIME local;
-		TIME_ZONE_INFORMATION rules;
-
-		if (FileTimeToSystemTime(&file_time, &in_utc) && SystemTimeToTzSpecificLocalTimeEx(nullptr, &in_utc, &local)
-		    && GetTimeZoneInformationForYear(local.wYear, nullptr, &rules)) {
-			const int64_t offset = days_from_date(local.wYear, local.wMonth - 1, local.wDay) * DAY + local.wHour * 3600
-					       + local.wMinute * 60 + local.wSecond - known;
-			is_daylight = rules.StandardDate.wMonth != 0 && offset != -(rules.Bias + rules.StandardBias) * 60LL;
-			return offset;
-		}
-
-	} else if (zone.has_daylight) {
-		// Each change is given in the local time before it. In the south the year begins in summer
-		const int64_t year = year_of(floor_divide(utc + zone.offsets[0], DAY));
-		const int64_t begin = time_of_change(zone.changes[0], year) - zone.offsets[0];
-		const int64_t end = time_of_change(zone.changes[1], year) - zone.offsets[1];
-		is_daylight = begin < end ? utc >= begin && utc < end : utc >= begin || utc < end;
+	if (!zone.has_daylight) {
+		return false;
 	}
 
-	return zone.offsets[is_daylight];
+	// Each change is given in the local time before it. In the south the year begins in summer
+	const int64_t year = year_of(floor_divide(utc + zone.offsets[0], DAY));
+	const int64_t begin = time_of_change(zone.changes[0], year) - zone.offsets[0];
+	const int64_t end = time_of_change(zone.changes[1], year) - zone.offsets[1];
+	return begin < end ? utc >= begin && utc < end : utc >= begin || utc < end;
 }
 
 /** Reads hours, minutes and seconds, such as -3:30, and moves on behind them. */
@@ -277,6 +256,7 @@ bool read_zone(const char *text, Zone &zone)
 	}
 
 	zone.offsets[0] = -west;
+	zone.offsets[1] = -west;
 
 	if (!*text) {
 		strcpy(zone.names[1], zone.names[0]);
@@ -284,7 +264,7 @@ bool read_zone(const char *text, Zone &zone)
 	}
 
 	zone.has_daylight = true;
-	zone.offsets[1] = zone.offsets[0] + 3600;
+	zone.offsets[1] += 3600;
 
 	if (!read_name(text, zone.names[1], sizeof(zone.names[1]))) {
 		return false;
@@ -305,6 +285,32 @@ bool read_zone(const char *text, Zone &zone)
 	return read_change(text, zone.changes[0]) && read_change(text, zone.changes[1]) && !*text;
 }
 
+Change change_of(const SYSTEMTIME &date)
+{
+	const int64_t seconds = date.wHour * 3600 + date.wMinute * 60 + date.wSecond + (date.wMilliseconds > 0); // 23:59:59.999
+
+	if (date.wYear) { // a fixed day, otherwise wDay is the number of the week
+		const int64_t day = days_from_date(date.wYear, date.wMonth - 1, date.wDay) - days_from_date(date.wYear, 0, 1);
+		return {'D', 0, 0, static_cast<int>(day), seconds};
+	}
+
+	return {'M', date.wMonth, date.wDay, date.wDayOfWeek, seconds};
+}
+
+/** `Rules` is TIME_ZONE_INFORMATION or DYNAMIC_TIME_ZONE_INFORMATION. */
+template<typename Rules>
+void read_rules(const Rules &rules, Zone &zone)
+{
+	zone.has_daylight = rules.DaylightDate.wMonth != 0 && rules.StandardDate.wMonth != 0;
+	zone.offsets[0] = -(rules.Bias + rules.StandardBias) * 60LL;
+	zone.offsets[1] = zone.has_daylight ? -(rules.Bias + rules.DaylightBias) * 60LL : zone.offsets[0];
+
+	if (zone.has_daylight) {
+		zone.changes[0] = change_of(rules.DaylightDate);
+		zone.changes[1] = change_of(rules.StandardDate);
+	}
+}
+
 void read_zone_of_windows(Zone &zone)
 {
 	DYNAMIC_TIME_ZONE_INFORMATION information;
@@ -312,9 +318,7 @@ void read_zone_of_windows(Zone &zone)
 	zone.of_windows = true;
 
 	if (GetDynamicTimeZoneInformation(&information) != TIME_ZONE_ID_INVALID) {
-		zone.offsets[0] = -(information.Bias + information.StandardBias) * 60LL;
-		zone.offsets[1] = -(information.Bias + information.DaylightBias) * 60LL;
-		zone.has_daylight = information.DaylightDate.wMonth != 0;
+		read_rules(information, zone);
 		WideCharToMultiByte(CP_UTF8, 0, information.StandardName, -1, zone.names[0], sizeof(zone.names[0]), nullptr, nullptr);
 		WideCharToMultiByte(CP_UTF8, 0, information.DaylightName, -1, zone.names[1], sizeof(zone.names[1]), nullptr, nullptr);
 	}
@@ -351,6 +355,22 @@ Zone current_zone()
 		tzname[1] = zone.names[1];
 		timezone = static_cast<long>(-zone.offsets[0]);
 		daylight = zone.has_daylight;
+	}
+
+	return zone;
+}
+
+/** The zone with the rules for the year of a time, which may be local or not: the year changes in winter or in summer. */
+Zone zone_at(int64_t seconds)
+{
+	Zone zone = current_zone();
+	TIME_ZONE_INFORMATION rules;
+
+	// Windows knows the years from 1601 to 30827. Others get the rules of the nearest one
+	const int64_t year = std::min<int64_t>(std::max<int64_t>(year_of(floor_divide(seconds, DAY)), 1601), 30827);
+
+	if (zone.of_windows && GetTimeZoneInformationForYear(static_cast<USHORT>(year), nullptr, &rules)) {
+		read_rules(rules, zone);
 	}
 
 	return zone;
@@ -539,7 +559,7 @@ void format_time(Text &text, const char *format, const struct tm &time)
 
 		case 'z':
 			if (time.tm_isdst >= 0) {
-				const int64_t offset = current_zone().offsets[time.tm_isdst > 0] / 60;
+				const int64_t offset = zone_at(put_together(time)).offsets[time.tm_isdst > 0] / 60;
 				const int64_t minutes = offset < 0 ? -offset : offset;
 				text.add(offset < 0 ? "-" : "+");
 				text.add_number("%04lld", minutes / 60 * 100 + minutes % 60);
@@ -820,10 +840,10 @@ struct tm *px4_posix_gmtime_r(const time_t *time, struct tm *result)
 
 struct tm *px4_posix_localtime_r(const time_t *time, struct tm *result)
 {
-	bool is_daylight;
-	const int64_t offset = offset_at(current_zone(), *time, is_daylight);
+	const Zone zone = zone_at(*time);
+	const bool is_daylight = is_daylight_time(zone, *time);
 
-	if (!break_down(*time + offset, *result)) {
+	if (!break_down(*time + zone.offsets[is_daylight], *result)) {
 		errno = EOVERFLOW;
 		return nullptr;
 	}
@@ -850,32 +870,14 @@ time_t timegm(struct tm *time)
 
 time_t px4_posix_mktime(struct tm *time)
 {
-	const Zone zone = current_zone();
 	const int64_t local = put_together(*time);
-	int64_t result = 0;
+	const Zone zone = zone_at(local);
+	int64_t result = local - zone.offsets[time->tm_isdst > 0]; // the caller is taken at his word
 
-	// Without daylight saving time first if the caller does not know, or the other way around if he says so.
-	// The first guess whose offset is in effect at that time is right. In the hour that is left out in
-	// spring none is, and the guess that the caller asked for counts
-	for (int i = 0; i < 2; i++) {
-		const bool guess = (i == 1) != (time->tm_isdst > 0);
-		bool is_daylight;
-		int64_t offset = zone.offsets[guess];
-
-		if (zone.of_windows) { // whose rules for that year may have another offset
-			offset = offset_at(zone, local - offset, is_daylight);
-		}
-
-		const int64_t candidate = local - offset;
-
-		if (i == 0) {
-			result = candidate;
-		}
-
-		if (offset_at(zone, candidate, is_daylight) == offset && (is_daylight == guess || time->tm_isdst < 0)) {
-			result = candidate;
-			break;
-		}
+	if (time->tm_isdst < 0 && is_daylight_time(zone, result)) {
+		// In the last hour of daylight saving time both are right, and in the hour that is left out in spring none is
+		const int64_t daylight_result = local - zone.offsets[1];
+		result = is_daylight_time(zone, daylight_result) ? daylight_result : result;
 	}
 
 	return px4_posix_localtime_r(&result, time) ? result : -1;
