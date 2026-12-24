@@ -41,13 +41,16 @@
 
 #include "wait.h"
 
-#define __USE_MINGW_SETJMP_NON_SEH // longjmp() of mingw-w64 only restores registers, see leave_stack()
-
 #include <errno.h>
 #include <pthread.h>
-#include <setjmp.h>
 #include <signal.h>
 #include <time.h>
+
+#ifdef _MSC_VER
+#include <setjmp.h>
+#else
+#include <unwind.h>
+#endif
 
 #include <atomic>
 
@@ -141,8 +144,13 @@ struct ThreadState {
 	void *(*start)(void *) {nullptr}; ///< null for threads that pthread_create() did not make
 	void *argument{nullptr};
 	void *result{nullptr};
-	jmp_buf base;                ///< where pthread_exit() goes
-	void *base_frame{nullptr};
+
+	// How pthread_exit() leaves the functions of the thread
+#ifdef _MSC_VER
+	jmp_buf base;
+#else
+	struct _Unwind_Exception unwinding {};
+#endif
 
 	// Guarded by threads_lock
 	bool detached{false};

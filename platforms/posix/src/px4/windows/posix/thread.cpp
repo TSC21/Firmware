@@ -53,8 +53,10 @@
  * The end of a thread
  *
  *  1. pthread_exit() and a cancellation run the cleanup handlers, then the destructors of the objects
- *     on the stack, as glibc does. Microsoft's longjmp() unwinds like an exception. With MinGW it does
- *     not, so there the unwinder of the compiler walks the frames.
+ *     on the stack, as glibc does. Microsoft's longjmp() does that. With MinGW an exception of the
+ *     layer runs through the functions of the thread. A forced unwinding, which glibc uses, does not
+ *     work there: it is lost after the first destructor, because _Unwind_Resume() of libgcc does not
+ *     know it on Windows.
  *  2. The destructors of thread_local objects run, with no lock held: ~TimedWait() of the lockstep
  *     scheduler sleeps until another thread has done something, and that thread may want to start or
  *     end a third one. Microsoft's compilers run these destructors later, from a callback of Windows
@@ -74,7 +76,7 @@
 #include <new>
 
 #ifndef _MSC_VER
-#include <unwind.h>
+#include <cxxabi.h>
 #endif
 
 extern "C" BOOLEAN NTAPI RtlDllShutdownInProgress(void); // no header has it
@@ -308,30 +310,33 @@ Thread &adopt_calling_thread()
 
 [[noreturn]] void leave_stack(Thread &self) { longjmp(self.base, 1); }
 
-#pragma warning(disable: 4611) // setjmp() and destructors: run() has no object that needs one
+#pragma warning(disable: 4611) // setjmp() and destructors: this function has no object that needs one
+
+void call_start(Thread &self)
+{
+	if (setjmp(self.base) == 0) {
+		self.result = self.start(self.argument);
+	}
+}
 
 #else
 
-/** Called by the unwinder before each frame. At the frame of run() all others are done. */
-_Unwind_Reason_Code unwind_step(int, _Unwind_Action actions, _Unwind_Exception_Class, struct _Unwind_Exception *,
-				struct _Unwind_Context *context, void *record)
-{
-	Thread &self = *static_cast<Thread *>(record);
-
-	if ((actions & _UA_END_OF_STACK) || reinterpret_cast<void *>(_Unwind_GetCFA(context)) > self.base_frame) {
-		longjmp(self.base, 1);
-	}
-
-	return _URC_NO_REASON;
-}
-
 [[noreturn]] void leave_stack(Thread &self)
 {
-	struct _Unwind_Exception unwinding = {};
-	// a catch (...) that does not throw again swallows the exception and cannot keep the thread alive
-	unwinding.exception_cleanup = [](_Unwind_Reason_Code, struct _Unwind_Exception *) { longjmp(current().base, 1); };
-	_Unwind_ForcedUnwind(&unwinding, unwind_step, &self);
-	longjmp(self.base, 1);
+	// A catch (...) that does not throw it again destroys the exception at its closing brace. It goes on from there
+	self.unwinding.exception_cleanup = [](_Unwind_Reason_Code, struct _Unwind_Exception *) { leave_stack(current()); };
+	_Unwind_RaiseException(&self.unwinding);
+	abort(); // there is a frame without a way out
+}
+
+void call_start(Thread &self)
+{
+	try {
+		self.result = self.start(self.argument);
+
+	} catch (abi::__foreign_exception &) { // one of C++ is not caught here and ends the program where it is thrown
+		self.unwinding.exception_cleanup = nullptr;
+	}
 }
 
 #endif
@@ -340,15 +345,7 @@ unsigned __stdcall run(void *record)
 {
 	Thread &self = *static_cast<Thread *>(record);
 	TlsSetValue(record_index(), &self);
-
-#ifndef _MSC_VER
-	self.base_frame = __builtin_frame_address(0);
-#endif
-
-	if (setjmp(self.base) == 0) {
-		self.result = self.start(self.argument);
-	}
-
+	call_start(self);
 	finish(self);
 
 	if (alive.fetch_sub(1) == 1) {
