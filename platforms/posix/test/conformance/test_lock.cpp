@@ -47,6 +47,7 @@
 
 #include <sys/file.h>
 
+using conformance::exit_code;
 using conformance::Fd;
 using conformance::PipedChild;
 using conformance::Stopwatch;
@@ -110,7 +111,7 @@ namespace
 /** What another process gets when it tries to lock. */
 int elsewhere(const std::vector<std::string> &arguments)
 {
-	return WEXITSTATUS(conformance::status_of_child(conformance::spawn("try_lock", arguments)));
+	return exit_code(conformance::status_of_child(conformance::spawn("try_lock", arguments)));
 }
 
 bool is_refused(int error)
@@ -402,7 +403,7 @@ TEST_F(FileLock, LockfStartsAtThePosition)
 	write_file(name, "0123456789");
 	const Fd fd{open(name.c_str(), O_RDWR)};
 	const auto test = [&](const char *start, const char *length) {
-		return WEXITSTATUS(conformance::status_of_child(conformance::spawn("test_section", {name, start, length})));
+		return exit_code(conformance::status_of_child(conformance::spawn("test_section", {name, start, length})));
 	};
 
 	// WHEN: four bytes from the position on are locked

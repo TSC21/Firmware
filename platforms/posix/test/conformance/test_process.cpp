@@ -50,6 +50,7 @@
 #include <atomic>
 #include <thread>
 
+using conformance::exit_code;
 using conformance::Fd;
 using conformance::Pipe;
 using conformance::PipedChild;
@@ -208,7 +209,7 @@ TEST_F(Process, TheExitStatusArrives)
 	}
 
 	// THEN: only the lower eight bits count
-	EXPECT_EQ(WEXITSTATUS(status_of_child(spawn("exit_with", {"258"}))), 2);
+	EXPECT_EQ(exit_code(status_of_child(spawn("exit_with", {"258"}))), 2);
 }
 
 TEST_F(Process, ArgumentsArriveAsTheyAre)
@@ -329,7 +330,7 @@ TEST_F(Process, SpawnpSearchesThePath)
 	pid_t pid = -1;
 	EXPECT_EQ(posix_spawnp(&pid, name.c_str(), nullptr, nullptr, argv, environ), 0);
 	EXPECT_EQ(setenv("PATH", old.c_str(), 1), 0);
-	EXPECT_EQ(WEXITSTATUS(status_of_child(pid)), 9);
+	EXPECT_EQ(exit_code(status_of_child(pid)), 9);
 }
 
 TEST_F(Process, AttributesCanBeGiven)
@@ -343,7 +344,7 @@ TEST_F(Process, AttributesCanBeGiven)
 	char *argv[] {&name[0], &child[0], &function[0], &code[0], nullptr};
 	pid_t pid = -1;
 	EXPECT_EQ(posix_spawn(&pid, name.c_str(), nullptr, &attributes, argv, environ), 0);
-	EXPECT_EQ(WEXITSTATUS(status_of_child(pid)), 4);
+	EXPECT_EQ(exit_code(status_of_child(pid)), 4);
 	EXPECT_EQ(posix_spawnattr_destroy(&attributes), 0);
 }
 
@@ -438,7 +439,7 @@ TEST_F(Process, TheWayOfEndingDecidesWhatIsStillDone)
 #endif
 
 	for (const char *how : {"exit", "return", "_exit", "_Exit"}) {
-		EXPECT_EQ(WEXITSTATUS(output_of(path("output"), "ends_early", {how}).second), 3) << how;
+		EXPECT_EQ(exit_code(output_of(path("output"), "ends_early", {how}).second), 3) << how;
 	}
 
 	// THEN: abort() counts as a signal
@@ -510,11 +511,11 @@ TEST_F(Process, TheShellRunsCommands)
 	int status = system("exit 3");
 	EXPECT_TRUE(WIFEXITED(status));
 	EXPECT_EQ(WEXITSTATUS(status), 3);
-	EXPECT_EQ(WEXITSTATUS(system("exit 0")), 0);
+	EXPECT_EQ(exit_code(system("exit 0")), 0);
 
 	// THEN: a command that nobody knows is an error of the shell
 	const std::string to_file = " > \"" + path("output") + "\"";
-	EXPECT_NE(WEXITSTATUS(system(("conformance-no-such-program" + to_file + " 2>&1").c_str())), 0);
+	EXPECT_NE(exit_code(system(("conformance-no-such-program" + to_file + " 2>&1").c_str())), 0);
 
 	// THEN: it can be read from and written to
 	FILE *stream = popen("echo hello", "r");
@@ -525,7 +526,7 @@ TEST_F(Process, TheShellRunsCommands)
 	EXPECT_EQ(pclose(stream), 0);
 	stream = popen("exit 3", "r");
 	ASSERT_NE(stream, nullptr);
-	EXPECT_EQ(WEXITSTATUS(pclose(stream)), 3);
+	EXPECT_EQ(exit_code(pclose(stream)), 3);
 	stream = popen(("\"" + conformance::program() + "\" --child echo" + to_file).c_str(), "w");
 	ASSERT_NE(stream, nullptr);
 	EXPECT_GE(fputs("written", stream), 0);

@@ -121,6 +121,7 @@ foreach(topic
 		signal
 		sleep
 		socket
+		stream
 		terminal
 		thread
 		timer

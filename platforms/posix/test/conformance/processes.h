@@ -78,6 +78,12 @@ inline int status_of_child(pid_t pid)
 	return status;
 }
 
+/** The exit code in a status, or -1 if the process did not end by itself. */
+inline int exit_code(int status)
+{
+	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
 /** A child whose input and output are pipes of the test. */
 class PipedChild
 {

@@ -47,6 +47,7 @@
 
 #include <atomic>
 
+using conformance::exit_code;
 using conformance::Fd;
 using conformance::Pipe;
 using conformance::read_file;
@@ -275,7 +276,7 @@ TEST_F(Mapping, ProtectionCanChange)
 	const int status = status_of_child(spawn("write_to_read_only_page", {"default"}));
 	EXPECT_TRUE(WIFSIGNALED(status)) << status;
 	EXPECT_TRUE(WTERMSIG(status) == SIGSEGV || WTERMSIG(status) == SIGBUS) << status;
-	EXPECT_EQ(WEXITSTATUS(status_of_child(spawn("write_to_read_only_page", {"handler"}))), 5);
+	EXPECT_EQ(exit_code(status_of_child(spawn("write_to_read_only_page", {"handler"}))), 5);
 }
 
 TEST_F(Mapping, CanBeLockedAndAdvised)
