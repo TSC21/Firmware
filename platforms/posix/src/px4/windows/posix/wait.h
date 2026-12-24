@@ -134,10 +134,13 @@ constexpr DWORD WAIT_OBJECTS_MAX = MAXIMUM_WAIT_OBJECTS - 1;
  *
  * @param objects handles with SYNCHRONIZE access: events, processes, threads, semaphores, timers
  * @param count 0 to WAIT_OBJECTS_MAX. With 0 this is a sleep that signals interrupt
+ * @param mask signals that the thread blocks during the wait instead of those of pthread_sigmask(), for
+ *        ppoll(), pselect() and sigsuspend(). A signal that is pending and not in this mask ends the wait
  *
  * @return the lowest index of a signalled object, or WAIT_TIMED_OUT, WAIT_INTERRUPTED or WAIT_BROKEN
  */
-int wait_for(const HANDLE *objects, DWORD count, const Deadline &deadline, Restart restart);
+int wait_for(const HANDLE *objects, DWORD count, const Deadline &deadline, Restart restart,
+	     const sigset_t *mask = nullptr);
 
 /**
  * Ends a function whose wait was interrupted, as in `return interrupted();`.
@@ -148,5 +151,8 @@ int wait_for(const HANDLE *objects, DWORD count, const Deadline &deadline, Resta
  * @return -1
  */
 int interrupted();
+
+/** The exit code of a process that a signal has ended is this value plus the number of the signal. */
+constexpr DWORD EXIT_BY_SIGNAL = 0xE0535000;
 
 } // namespace px4_posix

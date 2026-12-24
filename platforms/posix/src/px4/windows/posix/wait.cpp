@@ -34,11 +34,10 @@
 /**
  * @file wait.cpp
  *
- * Every thread that waits has one high-resolution timer. It carries the timeout, and it is what an
- * interruption signals, so one more object in WaitForMultipleObjects() is enough for both.
+ * How a thread blocks and how others end that, see wait.h and Bell in thread.h.
  */
 
-#include "wait.h"
+#include "thread.h"
 
 #include <errno.h>
 #include <time.h>
@@ -46,74 +45,144 @@
 #include <algorithm>
 
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
-#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002 // Windows 10 1803. Wine accepts and ignores it
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002 // Windows 10 1803
 #endif
 
 namespace px4_posix
 {
 
+namespace threads
+{
+
+void Bell::ring()
+{
+	_news.fetch_add(1);
+
+	if (_on_timer.load()) {
+		// A time in the past, so the timer expires at once. A relative time would wait for the next tick
+		LARGE_INTEGER past;
+		past.QuadPart = 0;
+		SetWaitableTimer(_timer, &past, 0, nullptr, nullptr, FALSE);
+
+	} else {
+		WakeByAddressSingle(&_news);
+	}
+}
+
+DWORD Bell::wait(uint32_t seen, const Deadline &deadline, const HANDLE *objects, DWORD count)
+{
+	if (count == 0 && deadline.ns == NEVER.ns) {
+		WaitOnAddress(&_news, &seen, sizeof(seen), INFINITE);
+		return count;
+	}
+
+	if (!_timer) {
+		// Wine accepts the flag and ignores it, its timers are precise anyway
+		_timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+
+		if (!_timer) { // Windows is out of memory: look again every millisecond
+			Sleep(1);
+			const DWORD result = count ? WaitForMultipleObjects(count, objects, FALSE, 0) : WAIT_TIMEOUT;
+			return result == WAIT_TIMEOUT ? count : result;
+		}
+	}
+
+	if (deadline.ns != NEVER.ns) {
+		const int64_t left = deadline.ns - clock_ns(deadline.clock);
+
+		if (left <= 0) {
+			return count;
+		}
+
+		// Nobody tells a waiting thread that the system time was set: look again every second
+		const int64_t limit = deadline.clock == CLOCK_REALTIME ? 1000000000 : INT64_MAX - 100;
+		LARGE_INTEGER due;
+		due.QuadPart = -((std::min(left, limit) + 99) / 100);
+		SetWaitableTimer(_timer, &due, 0, nullptr, nullptr, FALSE);
+	}
+
+	HANDLE all[MAXIMUM_WAIT_OBJECTS];
+	std::copy(objects, objects + count, all);
+	all[count] = _timer;
+	DWORD result = count;
+	_on_timer.store(true);
+
+	if (_news.load() == seen) {
+		result = WaitForMultipleObjects(count + 1, all, FALSE, INFINITE);
+	}
+
+	_on_timer.store(false);
+	return result;
+}
+
+} // namespace threads
+
+using namespace threads;
+
 namespace
 {
 
-void WINAPI close_timer(void *timer) { CloseHandle(timer); }
-
-HANDLE this_threads_timer()
+/** Blocks other signals than usual until the end of the scope. */
+class Mask
 {
-	static const DWORD slot = FlsAlloc(close_timer);
-	HANDLE timer = FlsGetValue(slot);
-
-	if (!timer) {
-		timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
-		FlsSetValue(slot, timer);
+public:
+	Mask(Thread &self, const sigset_t *mask) : _self(self), _blocked(self.blocked)
+	{
+		if (mask) {
+			_self.blocked = *mask;
+		}
 	}
 
-	return timer;
-}
+	~Mask() { _self.blocked = _blocked; }
+
+	Mask(const Mask &) = delete;
+	Mask &operator=(const Mask &) = delete;
+
+private:
+	Thread &_self;
+	const sigset_t _blocked;
+};
 
 } // namespace
 
-int wait_for(const HANDLE *objects, DWORD count, const Deadline &deadline, Restart)
+int wait_for(const HANDLE *objects, DWORD count, const Deadline &deadline, Restart restart, const sigset_t *mask)
 {
-	HANDLE all[MAXIMUM_WAIT_OBJECTS];
-	std::copy(objects, objects + count, all);
-	all[count] = this_threads_timer();
+	Thread &self = current();
+	const Mask during_the_wait(self, mask);
 
 	for (;;) {
-		int64_t left = INT64_MAX;
+		const uint32_t seen = self.bell.news();
+		const Handled handled = is_cancelled(self) ? Handled::interrupting : run_signal_handlers(self);
+		int end = 0;
 
-		if (deadline.ns != INT64_MAX) {
-			left = deadline.ns - clock_ns(deadline.clock);
+		if (handled == Handled::interrupting || (handled == Handled::restartable && restart == Restart::never)) {
+			end = WAIT_INTERRUPTED;
 
-			if (left > 0) {
-				// nobody tells a waiting thread that the system time was set: look again every second
-				const int64_t limit = deadline.clock == CLOCK_REALTIME ? 1000000000 : left;
-				LARGE_INTEGER due;
-				due.QuadPart = -(((left < limit ? left : limit) + 99) / 100);
-				SetWaitableTimer(all[count], &due, 0, nullptr, nullptr, FALSE);
-			}
+		} else if (has_passed(deadline)) {
+			end = WAIT_TIMED_OUT;
 		}
 
-		const DWORD objects_waited_for = left > 0 ? count + 1 : count;
-		const DWORD result = objects_waited_for
-				     ? WaitForMultipleObjects(objects_waited_for, all, FALSE, left > 0 ? INFINITE : 0)
-				     : WAIT_TIMEOUT;
+		// The objects come first: they are looked at once more before the wait ends for another reason
+		const DWORD result = !end ? self.bell.wait(seen, deadline, objects, count)
+				     : count ? WaitForMultipleObjects(count, objects, FALSE, 0) : WAIT_TIMEOUT;
 
-		if (result < WAIT_OBJECT_0 + count) {
-			return static_cast<int>(result - WAIT_OBJECT_0);
+		if (result < count) {
+			return static_cast<int>(result);
 		}
 
 		if (result == WAIT_FAILED) {
 			return WAIT_BROKEN;
 		}
 
-		if (left <= 0) {
-			return WAIT_TIMED_OUT;
+		if (end) {
+			return end;
 		}
 	}
 }
 
 int interrupted()
 {
+	pthread_testcancel();
 	errno = EINTR;
 	return -1;
 }

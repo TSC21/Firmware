@@ -1,0 +1,920 @@
+/****************************************************************************
+ *
+ *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ *
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in
+ *    the documentation and/or other materials provided with the
+ *    distribution.
+ * 3. Neither the name PX4 nor the names of its contributors may be
+ *    used to endorse or promote products derived from this software
+ *    without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+ * FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+ * COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+ * INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+ * BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
+ * OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
+ * AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ * ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ *
+ ****************************************************************************/
+
+/**
+ * @file thread.cpp
+ *
+ * Threads: their records, start and end, cancellation, attributes, names, and data by key.
+ *
+ *
+ * Records
+ *
+ * Every thread that uses the layer has a record. TlsAlloc() keeps the pointer to it and not
+ * thread_local, because MinGW GCC emulates thread_local with pthread keys, whose memory is gone before
+ * the last destructor of a thread has run.
+ *
+ * A pthread_t is a number that is given out once. Calls look it up in the list of records, so the id of
+ * a thread whose lifetime has ended gives ESRCH and never reaches another thread.
+ *
+ * A record lives until pthread_join() or, for a detached thread, until Windows reports that the thread
+ * is gone. Its memory is then kept for the next thread and never freed, see Bell.
+ *
+ *
+ * The end of a thread
+ *
+ *  1. pthread_exit() and a cancellation run the cleanup handlers, then the destructors of the objects
+ *     on the stack, as glibc does. Microsoft's longjmp() unwinds like an exception. With MinGW it does
+ *     not, so there the unwinder of the compiler walks the frames.
+ *  2. The destructors of thread_local objects run, with no lock held: ~TimedWait() of the lockstep
+ *     scheduler sleeps until another thread has done something, and that thread may want to start or
+ *     end a third one. Microsoft's compilers run these destructors later, from a callback of Windows
+ *     that holds the loader lock, and offer no documented way to do it earlier.
+ *  3. The destructors of pthread_key_create() run.
+ */
+
+#include "thread.h"
+
+#include <errno.h>
+#include <limits.h>
+#include <process.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <algorithm>
+#include <new>
+
+#ifndef _MSC_VER
+#include <unwind.h>
+#endif
+
+extern "C" BOOLEAN NTAPI RtlDllShutdownInProgress(void); // no header has it
+
+#ifdef __MINGW32__
+extern "C" WINBASEAPI HRESULT WINAPI SetThreadDescription(HANDLE thread, PCWSTR description); // since mingw-w64 12
+#endif
+
+namespace px4_posix
+{
+namespace threads
+{
+
+SRWLOCK threads_lock = SRWLOCK_INIT;
+Thread *all_threads = nullptr;
+
+namespace
+{
+
+Thread *unused = nullptr;     ///< records of threads that are gone
+pthread_t last_id = 0;
+std::atomic<int> alive{1};    ///< threads of the program: the main thread and those of pthread_create()
+
+DWORD main_thread_id()
+{
+	static std::atomic<DWORD> id{0};
+	DWORD known = id.load();
+
+	if (!known && id.compare_exchange_strong(known, GetCurrentThreadId())) {
+		known = GetCurrentThreadId();
+	}
+
+	return known;
+}
+
+const DWORD known_before_main = main_thread_id(); // while constructors run, there is only the main thread
+
+struct Key {
+	std::atomic<unsigned int> version{0}; ///< odd while the key exists. Goes up with every create and delete
+	unsigned int age{0};                  ///< a later key has a higher number
+	void (*destructor)(void *) {nullptr};
+};
+
+SRWLOCK keys_lock = SRWLOCK_INIT;
+Key keys[PTHREAD_KEYS_MAX];
+unsigned int last_age = 0;
+
+void destroy_thread_local_objects(Thread &self)
+{
+	while (ObjectDestructor *entry = self.objects) { // a destructor may make another object
+		self.objects = entry->next;
+		entry->destroy(entry->object);
+		free(entry);
+	}
+}
+
+/**
+ * Runs the destructors for the data of a thread, the newest key first.
+ *
+ * GCC emulates thread_local for MinGW up to version 15 and keeps the memory under a key of its own. It
+ * creates this key early, so the memory outlives most other data.
+ */
+void destroy_specific(Thread &self)
+{
+	for (int pass = 0; pass < PTHREAD_DESTRUCTOR_ITERATIONS; pass++) {
+		bool found = false;
+		destroy_thread_local_objects(self);
+
+		for (unsigned int below = UINT_MAX;;) {
+			void *value = nullptr;
+			void (*destructor)(void *) = nullptr;
+			{
+				Locked guard(keys_lock);
+				unsigned int newest = 0;
+
+				for (int i = 0; i < PTHREAD_KEYS_MAX; i++) {
+					if (self.specific[i].value && self.specific[i].version == keys[i].version && keys[i].destructor
+					    && keys[i].age < below && keys[i].age > newest) {
+						newest = keys[i].age;
+						value = self.specific[i].value;
+						destructor = keys[i].destructor;
+					}
+				}
+
+				for (int i = 0; destructor && i < PTHREAD_KEYS_MAX; i++) {
+					if (keys[i].age == newest) {
+						self.specific[i].value = nullptr;
+					}
+				}
+
+				below = newest;
+			}
+
+			if (!destructor) {
+				break;
+			}
+
+			destructor(value);
+			found = true;
+		}
+
+		if (!found) {
+			return;
+		}
+	}
+}
+
+/** Everything that has to happen before the thread is gone, see "The end of a thread" above. */
+void finish(Thread &self)
+{
+	self.exiting = true;
+	destroy_specific(self);
+	abandon_robust_mutexes(self);
+
+	Locked guard(threads_lock);
+	self.ended = true;
+}
+
+/** Windows calls this in a thread that has a record and that pthread_create() did not make. */
+void WINAPI foreign_thread_ends(void *record)
+{
+	// exit() does not run the destructors of pthread_key_create(). It has stopped all other threads
+	// at any point of their work, so nothing may be locked here
+	Thread &self = *static_cast<Thread *>(record);
+
+	if (!RtlDllShutdownInProgress() && !self.ended) {
+		finish(self);
+	}
+}
+
+/** An index of TlsAlloc() or FlsAlloc(), which the first caller creates. It works before any constructor has run. */
+template<typename Allocate, typename Free>
+DWORD index_of(std::atomic<DWORD> &index, Allocate allocate, Free free_index)
+{
+	DWORD current_index = index.load();
+
+	if (current_index == TLS_OUT_OF_INDEXES) {
+		const DWORD created = allocate();
+
+		if (index.compare_exchange_strong(current_index, created)) {
+			return created;
+		}
+
+		free_index(created); // another thread was faster
+	}
+
+	return current_index;
+}
+
+DWORD record_index()
+{
+	static std::atomic<DWORD> index{TLS_OUT_OF_INDEXES};
+	return index_of(index, TlsAlloc, TlsFree);
+}
+
+DWORD exit_hook()
+{
+	static std::atomic<DWORD> index{FLS_OUT_OF_INDEXES};
+	return index_of(index, [] { return FlsAlloc(foreign_thread_ends); }, FlsFree);
+}
+
+/** Takes a record out of the list and keeps it for another thread. The caller holds threads_lock. */
+void recycle(Thread *thread)
+{
+	for (Thread **link = &all_threads; *link; link = &(*link)->next) {
+		if (*link == thread) {
+			*link = thread->next;
+			break;
+		}
+	}
+
+	CloseHandle(thread->handle);
+	thread->next = unused;
+	unused = thread;
+}
+
+/** A record for a new thread, not yet in the list. Null if there is no memory. */
+Thread *new_record()
+{
+	Locked guard(threads_lock);
+
+	// Detached threads that are gone by now
+	for (Thread *thread = all_threads; thread;) {
+		Thread *next = thread->next;
+
+		if (thread->detached && thread->ended && WaitForSingleObject(thread->handle, 0) == WAIT_OBJECT_0) {
+			recycle(thread);
+		}
+
+		thread = next;
+	}
+
+	Thread *thread = unused;
+
+	if (!thread) {
+		return new (std::nothrow) Thread;
+	}
+
+	unused = thread->next;
+	new (static_cast<ThreadState *>(thread)) ThreadState; // all but the bell
+	return thread;
+}
+
+void add_to_list(Thread &thread)
+{
+	Locked guard(threads_lock);
+	thread.id = ++last_id;
+	thread.next = all_threads;
+	all_threads = &thread;
+}
+
+/** A thread that has just called the layer for the first time: the main thread or one of a library. */
+Thread &adopt_calling_thread()
+{
+	Thread *self = new_record();
+
+	if (!self) {
+		abort();
+	}
+
+	self->system_id = GetCurrentThreadId();
+	self->detached = self->system_id != main_thread_id();
+	DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &self->handle, 0, FALSE, DUPLICATE_SAME_ACCESS);
+	add_to_list(*self);
+	TlsSetValue(record_index(), self);
+	FlsSetValue(exit_hook(), self);
+	return *self;
+}
+
+#ifdef _MSC_VER
+
+[[noreturn]] void leave_stack(Thread &self) { longjmp(self.base, 1); }
+
+#pragma warning(disable: 4611) // setjmp() and destructors: run() has no object that needs one
+
+#else
+
+_Unwind_Reason_Code unwind_step(int, _Unwind_Action actions, _Unwind_Exception_Class, struct _Unwind_Exception *,
+				struct _Unwind_Context *context, void *record)
+{
+	Thread &self = *static_cast<Thread *>(record);
+
+	if ((actions & _UA_END_OF_STACK) || reinterpret_cast<void *>(_Unwind_GetCFA(context)) > self.base_frame) {
+		longjmp(self.base, 1);
+	}
+
+	return _URC_NO_REASON;
+}
+
+[[noreturn]] void leave_stack(Thread &self)
+{
+	struct _Unwind_Exception unwinding = {};
+	// a catch (...) that does not throw again swallows the exception and cannot keep the thread alive
+	unwinding.exception_cleanup = [](_Unwind_Reason_Code, struct _Unwind_Exception *) { longjmp(current().base, 1); };
+	_Unwind_ForcedUnwind(&unwinding, unwind_step, &self);
+	longjmp(self.base, 1);
+}
+
+#endif
+
+unsigned __stdcall run(void *record)
+{
+	Thread &self = *static_cast<Thread *>(record);
+	TlsSetValue(record_index(), &self);
+
+#ifndef _MSC_VER
+	self.base_frame = __builtin_frame_address(0);
+#endif
+
+	if (setjmp(self.base) == 0) {
+		self.result = self.start(self.argument);
+	}
+
+	finish(self);
+
+	if (alive.fetch_sub(1) == 1) {
+		exit(0); // the main thread has called pthread_exit(), and this was the last one
+	}
+
+	return 0;
+}
+
+} // namespace
+
+Thread &current()
+{
+	Thread *self = static_cast<Thread *>(TlsGetValue(record_index()));
+	return self ? *self : adopt_calling_thread();
+}
+
+Thread *find(pthread_t id)
+{
+	for (Thread *thread = all_threads; thread; thread = thread->next) {
+		if (thread->id == id) {
+			return thread->detached && thread->ended ? nullptr : thread;
+		}
+	}
+
+	return nullptr;
+}
+
+void exit_thread(Thread &self, void *result)
+{
+	self.exiting = true;
+	self.result = result;
+
+	while (px4_posix_cleanup_t *entry = self.cleanup) {
+		self.cleanup = entry->next;
+		entry->routine(entry->argument);
+	}
+
+	if (self.start) {
+		leave_stack(self);
+	}
+
+	finish(self);
+
+	if (self.system_id == main_thread_id() && alive.fetch_sub(1) == 1) {
+		exit(0);
+	}
+
+	ExitThread(0);
+}
+
+} // namespace threads
+} // namespace px4_posix
+
+using namespace px4_posix;
+using namespace px4_posix::threads;
+
+// Threads
+
+int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)(void *), void *argument)
+{
+	pthread_attr_t defaults;
+	pthread_attr_init(&defaults);
+	const pthread_attr_t &wanted = attr ? *attr : defaults;
+
+	if (wanted.inherit_sched == PTHREAD_EXPLICIT_SCHED && wanted.policy != SCHED_OTHER) {
+		return EPERM; // px4_task_spawn_cmd() tries again without attributes, as on Linux without the privilege
+	}
+
+	Thread &self = current();
+	Thread *created = new_record();
+
+	if (!created) {
+		return EAGAIN;
+	}
+
+	created->start = start;
+	created->argument = argument;
+	created->detached = wanted.detach_state == PTHREAD_CREATE_DETACHED;
+	created->blocked = self.blocked.load();
+
+	// The sizes that PX4 asks for are those of NuttX. The libraries of Windows need more. Address space
+	// is only reserved here, memory is used as far as the stack grows
+	constexpr size_t MINIMUM = 1024 * 1024;
+	constexpr size_t OWN_USE = 64 * 1024; // guard page and what Windows puts on the stack itself
+	const size_t reserved = std::max(MINIMUM, wanted.stack_size + OWN_USE);
+	uintptr_t handle = 0;
+	unsigned int system_id = 0;
+
+	if (reserved <= UINT_MAX) {
+		handle = _beginthreadex(nullptr, static_cast<unsigned int>(reserved), run, created,
+					CREATE_SUSPENDED | STACK_SIZE_PARAM_IS_A_RESERVATION, &system_id);
+	}
+
+	if (!handle) {
+		Locked guard(threads_lock);
+		created->next = unused;
+		unused = created;
+		return EAGAIN;
+	}
+
+	created->handle = reinterpret_cast<HANDLE>(handle);
+	created->system_id = system_id;
+	add_to_list(*created);
+	*thread = created->id; // before the thread runs: px4_task_exit() looks for its id in this variable
+	alive.fetch_add(1);
+	ResumeThread(created->handle);
+	return 0;
+}
+
+int pthread_join(pthread_t id, void **result)
+{
+	Thread &self = current();
+	pthread_testcancel();
+	Thread *thread;
+	{
+		Locked guard(threads_lock);
+		thread = find(id);
+
+		if (!thread) {
+			return ESRCH;
+		}
+
+		if (thread == &self || thread->joins == &self) {
+			return EDEADLK;
+		}
+
+		if (thread->detached || thread->joined) {
+			return EINVAL;
+		}
+
+		thread->joined = true;
+		self.joins = thread;
+	}
+
+	int waited;
+
+	do { // POSIX: pthread_join() does not return EINTR
+		waited = wait_for(&thread->handle, 1, NEVER, Restart::allowed);
+	} while (waited != 0 && !is_cancelled(self));
+
+	{
+		Locked guard(threads_lock);
+		self.joins = nullptr;
+		thread->joined = false;
+
+		if (waited == 0) {
+			if (result) {
+				*result = thread->result;
+			}
+
+			recycle(thread);
+			return 0;
+		}
+	}
+
+	exit_thread(self, PTHREAD_CANCELED); // the other thread can still be joined
+}
+
+int pthread_detach(pthread_t id)
+{
+	Locked guard(threads_lock);
+	Thread *thread = find(id);
+
+	if (!thread) {
+		return ESRCH;
+	}
+
+	if (thread->detached || thread->joined) {
+		return EINVAL;
+	}
+
+	thread->detached = true; // new_record() looks for it
+	return 0;
+}
+
+void pthread_exit(void *result) { exit_thread(current(), result); }
+
+pthread_t pthread_self(void) { return current().id; }
+
+int pthread_equal(pthread_t a, pthread_t b) { return a == b; }
+
+int pthread_num_processors_np(void) { return static_cast<int>(GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)); }
+
+int pthread_setname_np(pthread_t id, const char *name)
+{
+	Locked guard(threads_lock);
+	Thread *thread = find(id);
+
+	if (!thread) {
+		return ESRCH;
+	}
+
+	const size_t length = strlen(name);
+
+	if (length >= sizeof(thread->name)) {
+		return ERANGE;
+	}
+
+	memcpy(thread->name, name, length + 1);
+
+	// for debuggers
+	wchar_t wide[sizeof(thread->name)];
+	MultiByteToWideChar(CP_UTF8, 0, name, -1, wide, sizeof(thread->name));
+	SetThreadDescription(thread->handle, wide);
+	return 0;
+}
+
+int pthread_getname_np(pthread_t id, char *name, size_t size)
+{
+	Locked guard(threads_lock);
+	const Thread *thread = find(id);
+
+	if (!thread) {
+		return ESRCH;
+	}
+
+	const size_t length = strlen(thread->name);
+
+	if (length >= size) {
+		return ERANGE;
+	}
+
+	memcpy(name, thread->name, length + 1);
+	return 0;
+}
+
+// Cancellation
+
+int pthread_cancel(pthread_t id)
+{
+	Locked guard(threads_lock);
+	Thread *thread = find(id);
+
+	if (!thread) {
+		return ESRCH;
+	}
+
+	thread->cancelled.store(true);
+	thread->bell.ring();
+	return 0;
+}
+
+int pthread_setcancelstate(int state, int *old_state)
+{
+	if (state != PTHREAD_CANCEL_ENABLE && state != PTHREAD_CANCEL_DISABLE) {
+		return EINVAL;
+	}
+
+	Thread &self = current();
+
+	if (old_state) {
+		*old_state = self.cancel_enabled ? PTHREAD_CANCEL_ENABLE : PTHREAD_CANCEL_DISABLE;
+	}
+
+	self.cancel_enabled = state == PTHREAD_CANCEL_ENABLE;
+	return 0;
+}
+
+int pthread_setcanceltype(int type, int *old_type)
+{
+	if (type != PTHREAD_CANCEL_DEFERRED) {
+		return EINVAL;
+	}
+
+	if (old_type) {
+		*old_type = PTHREAD_CANCEL_DEFERRED;
+	}
+
+	return 0;
+}
+
+void pthread_testcancel(void)
+{
+	Thread &self = current();
+
+	if (is_cancelled(self)) {
+		exit_thread(self, PTHREAD_CANCELED);
+	}
+}
+
+void px4_posix_cleanup_push(px4_posix_cleanup_t *entry, void (*routine)(void *), void *argument)
+{
+	Thread &self = current();
+	entry->routine = routine;
+	entry->argument = argument;
+	entry->next = self.cleanup;
+	self.cleanup = entry;
+}
+
+void px4_posix_cleanup_pop(px4_posix_cleanup_t *entry, int execute)
+{
+	current().cleanup = entry->next;
+
+	if (execute) {
+		entry->routine(entry->argument);
+	}
+}
+
+// Attributes
+
+int pthread_attr_init(pthread_attr_t *attr)
+{
+	*attr = pthread_attr_t{};
+	attr->stack_size = 1024 * 1024;
+	attr->guard_size = 4096;
+	return 0;
+}
+
+int pthread_attr_destroy(pthread_attr_t *) { return 0; }
+
+int pthread_attr_getdetachstate(const pthread_attr_t *attr, int *state)
+{
+	*state = attr->detach_state;
+	return 0;
+}
+
+int pthread_attr_setdetachstate(pthread_attr_t *attr, int state)
+{
+	if (state != PTHREAD_CREATE_JOINABLE && state != PTHREAD_CREATE_DETACHED) {
+		return EINVAL;
+	}
+
+	attr->detach_state = static_cast<unsigned char>(state);
+	return 0;
+}
+
+int pthread_attr_getguardsize(const pthread_attr_t *attr, size_t *size)
+{
+	*size = attr->guard_size;
+	return 0;
+}
+
+int pthread_attr_setguardsize(pthread_attr_t *attr, size_t size)
+{
+	attr->guard_size = size;
+	return 0;
+}
+
+int pthread_attr_getinheritsched(const pthread_attr_t *attr, int *inherit)
+{
+	*inherit = attr->inherit_sched;
+	return 0;
+}
+
+int pthread_attr_setinheritsched(pthread_attr_t *attr, int inherit)
+{
+	if (inherit != PTHREAD_INHERIT_SCHED && inherit != PTHREAD_EXPLICIT_SCHED) {
+		return EINVAL;
+	}
+
+	attr->inherit_sched = static_cast<unsigned char>(inherit);
+	return 0;
+}
+
+int pthread_attr_getschedparam(const pthread_attr_t *attr, struct sched_param *param)
+{
+	param->sched_priority = attr->priority;
+	return 0;
+}
+
+int pthread_attr_setschedparam(pthread_attr_t *attr, const struct sched_param *param)
+{
+	if (param->sched_priority < sched_get_priority_min(attr->policy)
+	    || param->sched_priority > sched_get_priority_max(attr->policy)) {
+		return EINVAL;
+	}
+
+	attr->priority = param->sched_priority;
+	return 0;
+}
+
+int pthread_attr_getschedpolicy(const pthread_attr_t *attr, int *policy)
+{
+	*policy = attr->policy;
+	return 0;
+}
+
+int pthread_attr_setschedpolicy(pthread_attr_t *attr, int policy)
+{
+	if (policy != SCHED_OTHER && policy != SCHED_FIFO && policy != SCHED_RR) {
+		return EINVAL;
+	}
+
+	attr->policy = static_cast<unsigned char>(policy);
+	return 0;
+}
+
+int pthread_attr_getscope(const pthread_attr_t *attr, int *scope)
+{
+	*scope = attr->scope;
+	return 0;
+}
+
+int pthread_attr_setscope(pthread_attr_t *attr, int scope)
+{
+	if (scope != PTHREAD_SCOPE_SYSTEM) {
+		return scope == PTHREAD_SCOPE_PROCESS ? ENOTSUP : EINVAL;
+	}
+
+	attr->scope = static_cast<unsigned char>(scope);
+	return 0;
+}
+
+int pthread_attr_getstacksize(const pthread_attr_t *attr, size_t *size)
+{
+	*size = attr->stack_size;
+	return 0;
+}
+
+int pthread_attr_setstacksize(pthread_attr_t *attr, size_t size)
+{
+	if (size < PTHREAD_STACK_MIN) {
+		return EINVAL;
+	}
+
+	attr->stack_size = size;
+	return 0;
+}
+
+// Scheduling
+
+int pthread_getschedparam(pthread_t id, int *policy, struct sched_param *param)
+{
+	Locked guard(threads_lock);
+	const Thread *thread = find(id);
+
+	if (!thread) {
+		return ESRCH;
+	}
+
+	*policy = SCHED_OTHER;
+	param->sched_priority = 0;
+	return 0;
+}
+
+int pthread_setschedparam(pthread_t id, int policy, const struct sched_param *param)
+{
+	const int lowest = sched_get_priority_min(policy); // -1 for an unknown policy
+
+	if (lowest < 0 || param->sched_priority < lowest || param->sched_priority > sched_get_priority_max(policy)) {
+		return EINVAL;
+	}
+
+	Locked guard(threads_lock);
+
+	if (!find(id)) {
+		return ESRCH;
+	}
+
+	return policy == SCHED_OTHER ? 0 : EPERM;
+}
+
+int pthread_setschedprio(pthread_t id, int priority)
+{
+	struct sched_param param;
+	param.sched_priority = priority;
+	return pthread_setschedparam(id, SCHED_OTHER, &param);
+}
+
+int sched_get_priority_max(int policy)
+{
+	if (policy != SCHED_OTHER && policy != SCHED_FIFO && policy != SCHED_RR) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	return policy == SCHED_OTHER ? 0 : 99; // Linux has these numbers, and PX4 computes with them
+}
+
+int sched_get_priority_min(int policy)
+{
+	const int highest = sched_get_priority_max(policy);
+	return highest > 0 ? 1 : highest;
+}
+
+int sched_yield(void)
+{
+	run_signal_handlers(current());
+	SwitchToThread();
+	return 0;
+}
+
+// Data by key
+
+int pthread_key_create(pthread_key_t *key, void (*destructor)(void *))
+{
+	Locked guard(keys_lock);
+
+	for (unsigned int i = 0; i < PTHREAD_KEYS_MAX; i++) {
+		if (keys[i].version % 2 == 0) {
+			keys[i].destructor = destructor;
+			keys[i].age = ++last_age;
+			keys[i].version++;
+			*key = i;
+			return 0;
+		}
+	}
+
+	return EAGAIN;
+}
+
+int pthread_key_delete(pthread_key_t key)
+{
+	Locked guard(keys_lock);
+
+	if (key >= PTHREAD_KEYS_MAX || keys[key].version % 2 == 0) {
+		return EINVAL;
+	}
+
+	keys[key].version++; // makes the values of all threads invalid
+	return 0;
+}
+
+void *pthread_getspecific(pthread_key_t key)
+{
+	// Emulated TLS calls this for every access to a thread_local variable, also in code that wants to
+	// call GetLastError() next
+	const DWORD last_error = GetLastError();
+	const Thread &self = current();
+	SetLastError(last_error);
+
+	return key < PTHREAD_KEYS_MAX && self.specific[key].version == keys[key].version.load() ? self.specific[key].value : nullptr;
+}
+
+int pthread_setspecific(pthread_key_t key, const void *value)
+{
+	const DWORD last_error = GetLastError();
+	Thread &self = current();
+	SetLastError(last_error);
+
+	const unsigned int version = key < PTHREAD_KEYS_MAX ? keys[key].version.load() : 0;
+
+	if (version % 2 == 0) {
+		return EINVAL;
+	}
+
+	self.specific[key].value = const_cast<void *>(value);
+	self.specific[key].version = version;
+	return 0;
+}
+
+#ifdef __MINGW32__
+
+// GCC calls this for every thread_local object that has a destructor. libstdc++ and mingw-w64 have it
+// as well, each in a library member of its own, so this definition comes first
+
+static void destroy_objects_of_exiting_thread() { destroy_thread_local_objects(current()); }
+
+extern "C" int __cxa_thread_atexit(void (*destroy)(void *), void *object, void *) noexcept
+{
+	static std::atomic<bool> is_registered{false};
+
+	if (!is_registered.exchange(true)) {
+		atexit(destroy_objects_of_exiting_thread); // the thread that calls exit() does not come to finish()
+	}
+
+	ObjectDestructor *entry = static_cast<ObjectDestructor *>(malloc(sizeof(ObjectDestructor)));
+
+	if (!entry) {
+		return -1;
+	}
+
+	Thread &self = current();
+	*entry = {destroy, object, self.objects};
+	self.objects = entry;
+	return 0;
+}
+
+#endif

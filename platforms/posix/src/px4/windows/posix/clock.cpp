@@ -34,21 +34,19 @@
 /**
  * @file clock.cpp
  *
- * Clocks, and the points in time that a wait ends at.
+ * Clocks and sleeps.
  *
  * CLOCK_MONOTONIC is the performance counter and CLOCK_REALTIME the precise system time. Windows
  * moves its other clocks once per tick, every 15.6 ms unless a program asks for less.
  */
 
-#include "wait.h"
+#include "thread.h"
 
 #include <errno.h>
 #include <time.h>
 
+#include <algorithm>
 #include <atomic>
-
-namespace px4_posix
-{
 
 namespace
 {
@@ -61,6 +59,9 @@ int64_t filetime_100ns(const FILETIME &time)
 }
 
 } // namespace
+
+namespace px4_posix
+{
 
 int64_t clock_ns(clockid_t clock)
 {
@@ -114,20 +115,150 @@ Deadline deadline_at(clockid_t clock, const struct timespec &time)
 		return Deadline{clock, 0}; // has passed
 	}
 
-	return Deadline{clock, time.tv_sec < INT64_MAX / NS_PER_S ? time.tv_sec *NS_PER_S + time.tv_nsec : INT64_MAX};
+	return Deadline{clock, time.tv_sec < INT64_MAX / NS_PER_S ? NS_PER_S *time.tv_sec + time.tv_nsec : INT64_MAX};
 }
 
 } // namespace px4_posix
 
+using namespace px4_posix;
+using namespace px4_posix::threads;
+
+namespace
+{
+
+struct timespec to_timespec(int64_t ns)
+{
+	struct timespec time;
+	time.tv_sec = ns / NS_PER_S;
+	time.tv_nsec = static_cast<long>(ns % NS_PER_S);
+	return time;
+}
+
+bool is_clock(clockid_t clock) { return clock >= CLOCK_REALTIME && clock <= CLOCK_THREAD_CPUTIME_ID; }
+
+} // namespace
+
+// Clocks
+
 int clock_gettime(clockid_t clock, struct timespec *now)
 {
-	if (clock < CLOCK_REALTIME || clock > CLOCK_THREAD_CPUTIME_ID) {
-		errno = EINVAL;
-		return -1;
+	if (!is_clock(clock)) {
+		return fail_with(EINVAL);
 	}
 
-	const int64_t ns = px4_posix::clock_ns(clock);
-	now->tv_sec = ns / px4_posix::NS_PER_S;
-	now->tv_nsec = static_cast<long>(ns % px4_posix::NS_PER_S);
+	*now = to_timespec(clock_ns(clock));
 	return 0;
 }
+
+int clock_getres(clockid_t clock, struct timespec *resolution)
+{
+	if (!is_clock(clock)) {
+		return fail_with(EINVAL);
+	}
+
+	int64_t ns = 100;
+
+	if (clock == CLOCK_MONOTONIC) {
+		LARGE_INTEGER frequency;
+		QueryPerformanceFrequency(&frequency);
+		ns = std::max<int64_t>(1, NS_PER_S / frequency.QuadPart);
+
+	} else if (clock != CLOCK_REALTIME) {
+		// Windows charges processor time in ticks
+		DWORD adjustment;
+		DWORD increment;
+		BOOL disabled;
+		GetSystemTimeAdjustment(&adjustment, &increment, &disabled);
+		ns = static_cast<int64_t>(increment) * 100;
+	}
+
+	if (resolution) {
+		*resolution = to_timespec(ns);
+	}
+
+	return 0;
+}
+
+int clock_settime(clockid_t clock, const struct timespec *now)
+{
+	// A flight simulation does not set the clock of the computer, whatever its privileges are
+	return fail_with(clock == CLOCK_REALTIME && is_valid(now) ? EPERM : EINVAL);
+}
+
+// Sleeps
+
+int clock_nanosleep(clockid_t clock, int flags, const struct timespec *request, struct timespec *remaining)
+{
+	if (clock == CLOCK_PROCESS_CPUTIME_ID) {
+		return ENOTSUP;
+	}
+
+	const bool absolute = flags & TIMER_ABSTIME;
+
+	if (!can_wait_for(clock) || !is_valid(request) || (request->tv_sec < 0 && !absolute)) {
+		return EINVAL;
+	}
+
+	// How long a relative sleep takes does not depend on somebody setting the clock
+	const Deadline time = deadline_at(clock, *request);
+	const Deadline deadline = absolute ? time : deadline_after(time.ns);
+	pthread_testcancel();
+
+	if (wait_for(nullptr, 0, deadline, Restart::never) == WAIT_TIMED_OUT) {
+		return 0;
+	}
+
+	pthread_testcancel();
+
+	if (!absolute && remaining) {
+		*remaining = to_timespec(std::max<int64_t>(0, deadline.ns - clock_ns(CLOCK_MONOTONIC)));
+	}
+
+	return EINTR;
+}
+
+int nanosleep(const struct timespec *request, struct timespec *remaining)
+{
+	const int error = clock_nanosleep(CLOCK_MONOTONIC, 0, request, remaining);
+	return error ? fail_with(error) : 0;
+}
+
+int usleep(unsigned int microseconds)
+{
+	const struct timespec request = to_timespec(microseconds * static_cast<int64_t>(1000));
+	return nanosleep(&request, nullptr);
+}
+
+unsigned int sleep(unsigned int seconds)
+{
+	const struct timespec request = to_timespec(seconds * NS_PER_S);
+	struct timespec remaining {};
+
+	if (nanosleep(&request, &remaining) == 0) {
+		return 0;
+	}
+
+	return static_cast<unsigned int>(remaining.tv_sec + (remaining.tv_nsec > 0));
+}
+
+#ifdef __MINGW32__
+
+// winpthreads has these names since mingw-w64 14, and libstdc++ of GCC 16 calls them. struct _timespec64
+// is struct timespec
+
+extern "C" int clock_gettime64(clockid_t clock, struct _timespec64 *now)
+{
+	return clock_gettime(clock, reinterpret_cast<struct timespec *>(now));
+}
+
+extern "C" int nanosleep64(const struct _timespec64 *request, struct _timespec64 *remaining)
+{
+	return nanosleep(reinterpret_cast<const struct timespec *>(request), reinterpret_cast<struct timespec *>(remaining));
+}
+
+extern "C" int pthread_cond_timedwait64(pthread_cond_t *cond, pthread_mutex_t *mutex, const struct _timespec64 *deadline)
+{
+	return pthread_cond_timedwait(cond, mutex, reinterpret_cast<const struct timespec *>(deadline));
+}
+
+#endif

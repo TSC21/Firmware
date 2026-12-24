@@ -77,6 +77,17 @@ typedef struct pthread_attr_t {
 	unsigned char scope;
 } pthread_attr_t;
 
+// <limits.h>, except what the machine alone limits
+#define PTHREAD_DESTRUCTOR_ITERATIONS 4
+#define PTHREAD_KEYS_MAX              128
+#define PTHREAD_STACK_MIN             16384
+#define SEM_VALUE_MAX                 0x7fffffff
+#define DELAYTIMER_MAX                0x7fffffff
+#define TIMER_MAX                     64
+#define NSIG_MAX                      65
+#define RTSIG_MAX                     31
+#define SIGQUEUE_MAX                  128
+
 PX4_POSIX_C_BEGIN
 
 // <unistd.h>
