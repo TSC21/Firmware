@@ -1,0 +1,42 @@
+name: MAVSDK suite control
+
+# Runs on a fork only: PX4's MAVSDK flight tests on Linux with the portable
+# runner, as the reference for the Windows lanes.
+
+on:
+  push:
+    branches: ['ci/probe-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux ${{ matrix.model }}
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0', options: --privileged}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {model: quadx, lat: "59.617693", lon: "-151.145316", alt: "48"}
+          - {model: standard_vtol, lat: "47.397742", lon: "8.545594", alt: "488"}
+    env: {PX4_SBOM_DISABLE: 1, PIP_BREAK_SYSTEM_PACKAGES: 1}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1, submodules: recursive}
+      - run: git config --system --add safe.directory '*'
+      - run: git fetch --depth=1 https://github.com/PX4/PX4-Autopilot.git tag v1.18.0 || true
+      - run: make px4_sitl_default
+      - run: pip3 install -r Tools/setup/test-requirements.txt
+      - name: Fly
+        env: {PX4_HOME_LAT: "${{ matrix.lat }}", PX4_HOME_LON: "${{ matrix.lon }}", PX4_HOME_ALT: "${{ matrix.alt }}"}
+        run: test/mavsdk_tests/mavsdk_test_runner.py --speed-factor 5 --model ${{ matrix.model }} --build-dir build/px4_sitl_default/ test/mavsdk_tests/configs/sih-sitl.json --force-color
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: "logs-linux-${{ matrix.model }}", path: logs}
