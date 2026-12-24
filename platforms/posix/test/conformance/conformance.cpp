@@ -67,11 +67,6 @@ std::atomic<int> running_for{0};
 /** Ends the program when a test is stuck, so that the output names the test. */
 void watch()
 {
-	// Signals for the process belong to the tests
-	sigset_t all;
-	sigfillset(&all);
-	pthread_sigmask(SIG_BLOCK, &all, nullptr);
-
 	while (true) {
 		std::this_thread::sleep_for(std::chrono::seconds(1));
 		const testing::TestInfo *test = running_test;
@@ -185,6 +180,13 @@ int main(int argc, char **argv)
 
 	testing::InitGoogleTest(&argc, argv);
 	testing::UnitTest::GetInstance()->listeners().Append(new conformance::Listener);
+
+	// Signals for the process belong to the tests. A new thread starts with the mask of its creator
+	sigset_t all, saved;
+	sigfillset(&all);
+	pthread_sigmask(SIG_SETMASK, &all, &saved);
 	std::thread(conformance::watch).detach();
+	pthread_sigmask(SIG_SETMASK, &saved, nullptr);
+
 	return RUN_ALL_TESTS();
 }

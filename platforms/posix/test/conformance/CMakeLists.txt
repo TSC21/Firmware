@@ -117,6 +117,7 @@ foreach(topic
 		socket
 		terminal
 		thread
+		timer
 	)
 	px4_add_unit_gtest(SRC test_${topic}.cpp LINKLIBS posix_conformance)
 endforeach()

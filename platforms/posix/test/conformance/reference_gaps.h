@@ -73,6 +73,7 @@
 #define LACKS_TCP_KEEPIDLE
 #define LACKS_THREAD_NAMES
 #define LACKS_TIMED_LOCKS
+#define LACKS_TIMERS
 #define LACKS_UNNAMED_SEMAPHORES
 #define LACKS_VERSIONSORT
 
@@ -95,7 +96,9 @@
 #define LACKS_PSELECT_EINVAL      // a thousand million nanoseconds are taken as a second
 #define LACKS_PSIGNAL_TEXT        // psignal() and strsignal() use different texts
 #define LACKS_REALPATH_ENOTDIR    // a slash behind the name of a file is ignored
+#define LACKS_RWLOCK_EBUSY        // a writer that tries its own lock gets EDEADLK
 #define LACKS_SCHEDULING_CHECKS   // any number is a policy and a priority
+#define LACKS_SIGNAL_AFTER_CANCEL // a cancelled waiter takes a signal away from the others
 #define LACKS_SIGNAL_SET_CHECKS   // any number is a signal for sigaddset(), sigdelset() and sigismember()
 #define LACKS_SO_ACCEPTCONN       // the option is defined, but asking for it fails
 #define LACKS_UTIMENS_EINVAL      // a thousand million nanoseconds are accepted

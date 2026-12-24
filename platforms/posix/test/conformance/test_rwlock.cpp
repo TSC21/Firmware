@@ -120,8 +120,10 @@ TEST(RwLock, TellsAWriterThatItWaitsForItself)
 	EXPECT_EQ(pthread_rwlock_wrlock(&lock), 0);
 	EXPECT_EQ(pthread_rwlock_wrlock(&lock), EDEADLK);
 	EXPECT_EQ(pthread_rwlock_rdlock(&lock), EDEADLK);
+#ifndef LACKS_RWLOCK_EBUSY
 	EXPECT_EQ(pthread_rwlock_trywrlock(&lock), EBUSY);
 	EXPECT_EQ(pthread_rwlock_tryrdlock(&lock), EBUSY);
+#endif
 	EXPECT_EQ(pthread_rwlock_unlock(&lock), 0);
 }
 

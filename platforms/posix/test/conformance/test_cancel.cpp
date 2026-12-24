@@ -353,6 +353,7 @@ TEST(Cancel, TheMutexIsLockedAgainWhenAWaitIsCancelled)
 	EXPECT_EQ(pthread_mutexattr_destroy(&attributes), 0);
 }
 
+#ifndef LACKS_SIGNAL_AFTER_CANCEL
 TEST(Cancel, ACancelledWaiterTakesNoSignalFromOthers)
 {
 	static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -404,6 +405,7 @@ TEST(Cancel, ACancelledWaiterTakesNoSignalFromOthers)
 		EXPECT_EQ(tokens, 0);
 	}
 }
+#endif
 
 TEST(Cancel, AJoinCanBeCancelled)
 {
