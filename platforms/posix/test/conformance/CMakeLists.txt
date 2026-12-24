@@ -136,6 +136,30 @@ endforeach()
 
 target_sources(unit-test_values PRIVATE c_code.c)
 
+# Each header works alone, twice, and in both languages
+set(headers
+	arpa/inet.h dirent.h dlfcn.h endian.h errno.h fcntl.h fnmatch.h getopt.h glob.h grp.h ifaddrs.h inttypes.h libgen.h
+	limits.h locale.h math.h net/if.h netdb.h netinet/in.h netinet/tcp.h poll.h pthread.h pwd.h sched.h semaphore.h
+	signal.h spawn.h stdio.h stdlib.h string.h strings.h sys/file.h sys/ioctl.h sys/mman.h sys/mount.h sys/param.h
+	sys/poll.h sys/queue.h sys/random.h sys/resource.h sys/select.h sys/socket.h sys/stat.h sys/statfs.h sys/statvfs.h
+	sys/syscall.h sys/time.h sys/times.h sys/types.h sys/uio.h sys/un.h sys/utsname.h sys/vfs.h sys/wait.h syslog.h
+	termios.h time.h unistd.h wchar.h
+)
+
+if(APPLE)
+	list(REMOVE_ITEM headers endian.h sys/statfs.h sys/vfs.h)
+endif()
+
+foreach(header ${headers})
+	string(MAKE_C_IDENTIFIER ${header} name)
+
+	foreach(language c cpp)
+		set(source ${CMAKE_CURRENT_BINARY_DIR}/headers/${name}.${language})
+		file(GENERATE OUTPUT ${source} CONTENT "#include <${header}>\n#include <${header}>\nextern int not_empty;\n")
+		target_sources(unit-test_values PRIVATE ${source})
+	endforeach()
+endforeach()
+
 if(NOT MSVC)
 	# The compiler knows many of these functions and would compute the results itself
 	foreach(topic libc math stream)

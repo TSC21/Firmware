@@ -35,7 +35,7 @@
  * @file test_values.cpp
  *
  * What the headers define: constants, types and structures. The headers of POSIX come first here, in alphabetical
- * order, so that none of them can rely on another one.
+ * order. CMakeLists.txt also compiles each of them alone.
  */
 
 #include "reference_gaps.h"

@@ -38,6 +38,12 @@
  * first check that fails, or 0.
  */
 
+#include <sys/time.h>
+
+/* Older code expects select() here, so this comes before the other headers */
+typedef int select_function(int, fd_set *, fd_set *, fd_set *, struct timeval *);
+static select_function *const select_of_time_h = select;
+
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -53,7 +59,6 @@
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
-#include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -96,7 +101,7 @@ int c_code(const char *path)
 	fd_set set;
 	FD_ZERO(&set);
 	FD_SET(fds[0], &set);
-	CHECK(select(fds[0] + 1, &set, NULL, NULL, NULL) == 1 && FD_ISSET(fds[0], &set));
+	CHECK(select_of_time_h(fds[0] + 1, &set, NULL, NULL, NULL) == 1 && FD_ISSET(fds[0], &set));
 	close(fds[0]);
 	close(fds[1]);
 
