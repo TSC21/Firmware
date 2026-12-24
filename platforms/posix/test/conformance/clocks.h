@@ -46,6 +46,9 @@
 namespace conformance
 {
 
+/** A number that names no clock on any system. macOS has an enumeration of 32 values here. */
+constexpr clockid_t kNoClock = static_cast<clockid_t>(29);
+
 inline timespec now(clockid_t clock)
 {
 	timespec time{};

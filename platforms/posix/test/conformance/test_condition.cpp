@@ -58,7 +58,7 @@ namespace
 
 /** A state that threads change and wait for. */
 struct Monitor {
-	explicit Monitor(clockid_t clock = CLOCK_REALTIME)
+	explicit Monitor([[maybe_unused]] clockid_t clock = CLOCK_REALTIME)
 	{
 		pthread_condattr_t attributes;
 		EXPECT_EQ(pthread_condattr_init(&attributes), 0);
@@ -472,7 +472,7 @@ TEST(Condition, ClockwaitRefusesOtherClocks)
 	monitor.lock();
 	const timespec deadline = in_ms(CLOCK_MONOTONIC, 1000);
 	EXPECT_EQ(pthread_cond_clockwait(&monitor.changed, &monitor.mutex, CLOCK_PROCESS_CPUTIME_ID, &deadline), EINVAL);
-	EXPECT_EQ(pthread_cond_clockwait(&monitor.changed, &monitor.mutex, 77, &deadline), EINVAL);
+	EXPECT_EQ(pthread_cond_clockwait(&monitor.changed, &monitor.mutex, conformance::kNoClock, &deadline), EINVAL);
 	monitor.unlock();
 }
 #endif
@@ -482,7 +482,7 @@ TEST(ConditionAttribute, KeepsTheClock)
 {
 	pthread_condattr_t attributes;
 	ASSERT_EQ(pthread_condattr_init(&attributes), 0);
-	clockid_t clock = 77;
+	clockid_t clock = conformance::kNoClock;
 	EXPECT_EQ(pthread_condattr_getclock(&attributes, &clock), 0);
 	EXPECT_EQ(clock, CLOCK_REALTIME);
 	EXPECT_EQ(pthread_condattr_setclock(&attributes, CLOCK_MONOTONIC), 0);
@@ -492,7 +492,7 @@ TEST(ConditionAttribute, KeepsTheClock)
 	// THEN: the time of a processor is no clock to wait on
 	EXPECT_EQ(pthread_condattr_setclock(&attributes, CLOCK_PROCESS_CPUTIME_ID), EINVAL);
 	EXPECT_EQ(pthread_condattr_setclock(&attributes, CLOCK_THREAD_CPUTIME_ID), EINVAL);
-	EXPECT_EQ(pthread_condattr_setclock(&attributes, 77), EINVAL);
+	EXPECT_EQ(pthread_condattr_setclock(&attributes, conformance::kNoClock), EINVAL);
 	EXPECT_EQ(pthread_condattr_getclock(&attributes, &clock), 0);
 	EXPECT_EQ(clock, CLOCK_MONOTONIC);
 	EXPECT_EQ(pthread_condattr_destroy(&attributes), 0);

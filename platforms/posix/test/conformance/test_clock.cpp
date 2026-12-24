@@ -265,9 +265,9 @@ TEST(Clock, TellsItsResolution)
 TEST(Clock, UnknownClocksAreRefused)
 {
 	timespec time{};
-	EXPECT_ERRNO(clock_gettime(77, &time), EINVAL);
-	EXPECT_ERRNO(clock_getres(77, &time), EINVAL);
-	EXPECT_ERRNO(clock_settime(77, &time), EINVAL);
+	EXPECT_ERRNO(clock_gettime(conformance::kNoClock, &time), EINVAL);
+	EXPECT_ERRNO(clock_getres(conformance::kNoClock, &time), EINVAL);
+	EXPECT_ERRNO(clock_settime(conformance::kNoClock, &time), EINVAL);
 }
 
 TEST(Clock, SettingItNeedsPermissionAndAValidTime)

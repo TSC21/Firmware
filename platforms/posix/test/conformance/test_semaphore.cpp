@@ -291,7 +291,7 @@ TEST(Semaphore, ClockwaitRefusesOtherClocks)
 	Semaphore semaphore(0);
 	const timespec deadline = in_ms(CLOCK_MONOTONIC, 1000);
 	EXPECT_ERRNO(sem_clockwait(&semaphore, CLOCK_PROCESS_CPUTIME_ID, &deadline), EINVAL);
-	EXPECT_ERRNO(sem_clockwait(&semaphore, 77, &deadline), EINVAL);
+	EXPECT_ERRNO(sem_clockwait(&semaphore, conformance::kNoClock, &deadline), EINVAL);
 }
 #endif
 
