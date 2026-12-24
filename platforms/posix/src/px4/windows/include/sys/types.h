@@ -77,7 +77,6 @@ typedef uint64_t fsfilcnt_t;
 typedef intptr_t ssize_t;
 #endif
 
-typedef int clockid_t;
 typedef long suseconds_t;
 typedef unsigned int useconds_t;
 
@@ -87,4 +86,4 @@ typedef unsigned short u_short;
 typedef unsigned int u_int;
 typedef unsigned long u_long;
 
-#include <px4_posix/threads.h> // timer_t and the pthread types
+#include <px4_posix/threads.h> // clockid_t, timer_t and the pthread types

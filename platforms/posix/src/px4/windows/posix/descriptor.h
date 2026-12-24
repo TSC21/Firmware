@@ -83,10 +83,12 @@
 #pragma once
 
 #include "error.h"
+#include "wait.h"
 
 #include <sys/types.h>
 
 #include <atomic>
+#include <utility>
 
 #include <windows.h>
 
@@ -95,13 +97,28 @@ namespace px4_posix
 
 enum class Kind : unsigned char { file, directory, pipe, socket, serial, console };
 
-/** A thread that waits for an object. Lives in the frame of the function that waits. */
-struct Waiter {
-	HANDLE event;           ///< manual-reset event of the thread, one for everything it waits for
-	short events;           ///< what the thread waits for: POLLIN, POLLOUT, ...
-	OVERLAPPED operation{}; ///< for a request that Object::watch() starts
-	Waiter *next{nullptr};
+/**
+ * Conditions that a thread can wait for. They are the values of POLLIN, POLLPRI, ... of <poll.h>,
+ * whose names have other values in Winsock's header.
+ */
+enum : short {
+	READABLE = 0x0001,
+	URGENT   = 0x0002,
+	WRITABLE = 0x0004,
+	BROKEN   = 0x0008,
+	HUNG_UP  = 0x0010,
+	CLOSED   = 0x0020,
 };
+
+/** A thread that waits for an object. */
+struct Waiter {
+	HANDLE event;         ///< manual-reset event of the thread, one for everything it waits for
+	short events;         ///< conditions that the thread waits for
+	OVERLAPPED operation; ///< for a request that Object::watch() starts
+	Waiter *next;
+};
+
+template<class T> class Reference;
 
 class Object
 {
@@ -125,18 +142,21 @@ public:
 	virtual ssize_t read(void *buffer, size_t count) = 0;
 	virtual ssize_t write(const void *buffer, size_t count) = 0;
 
+	/** How long an operation that needs `events` may block, in nanoseconds: SO_RCVTIMEO. -1 is no limit. */
+	virtual int64_t patience(short events) const;
+
 	/** The requests of ioctl() that this kind of object knows. Fails with ENOTTY for the others. */
 	virtual int ioctl(unsigned long request, void *argument);
 
-	/** The conditions that hold now: those of `events`, and always POLLERR and POLLHUP. */
+	/** The conditions that hold now: those of `events`, and always BROKEN and HUNG_UP. */
 	virtual short poll(short events) = 0;
 
 	/**
-	 * Has Windows set waiter.event as soon as one of `events` may have come true.
+	 * Has Windows set waiter.event as soon as one of `events`, BROKEN or HUNG_UP may have come true.
 	 *
 	 * The caller asks poll() before and once more after this call, so a change in between is not
-	 * lost. One waiter at a time is watched for, with the events of all waiters. When it leaves,
-	 * the others wake up and one of them takes its place.
+	 * lost. Only one waiter is watched for at a time, with the events of all that wait for the
+	 * object. unwatch() follows before the next watch().
 	 *
 	 * @return milliseconds after which the caller has to look again because Windows does not
 	 *         report the change, INFINITE if it always does
@@ -148,6 +168,9 @@ public:
 
 	/** Wakes the threads that wait for this object, after a change that Windows does not report. */
 	void wake();
+
+	/** One more reference. */
+	Reference<Object> reference();
 
 	/** The last descriptor is gone. A function that is called later must fail with EBADF. */
 	virtual void close() {}
@@ -162,18 +185,23 @@ protected:
 	virtual ~Object() = default;
 
 private:
-	friend class Table;
-	friend class Wait;
+	friend class Table; // descriptor.cpp
+	friend class Watch; // poll.cpp
 	template<class T> friend class Reference;
 
 	void release();
+	void leave_descriptor();
 
+	// A new object has one descriptor, which it gets from install()
 	std::atomic<int> _references{1};
-	int _descriptors{0}; ///< guarded by the lock of the table
+	std::atomic<int> _descriptors{1};
+	std::atomic<bool> _closed{false};
 
-	SRWLOCK _lock = SRWLOCK_INIT; ///< guards the members below
+	SRWLOCK _waiters_lock = SRWLOCK_INIT; ///< guards the members below, also while watch() and unwatch() run
 	Waiter *_waiters{nullptr};
-	bool _closed{false};
+	Waiter *_watched{nullptr};            ///< the one of them that Windows wakes
+	short _watched_events{0};
+	DWORD _look_again{INFINITE};          ///< what watch() returned
 };
 
 /** Keeps an object alive. Empty if there is none. */
@@ -185,7 +213,7 @@ public:
 	explicit Reference(T *object = nullptr) : _object(object) {}
 
 	Reference(Reference &&other) : _object(other.take()) {}
-	Reference &operator=(Reference &&) = delete;
+	Reference &operator=(Reference &&other) { std::swap(_object, other._object); return *this; }
 
 	~Reference()
 	{
@@ -211,6 +239,12 @@ public:
 private:
 	T *_object;
 };
+
+inline Reference<Object> Object::reference()
+{
+	_references.fetch_add(1, std::memory_order_relaxed);
+	return Reference<Object>(this);
+}
 
 /** The object of a descriptor. Empty with errno EBADF if the number is not open. */
 Reference<Object> find(int fd);
@@ -253,6 +287,50 @@ void forget(int fd);
 bool is_inherited(int fd);
 
 /**
+ * Waits until one of the conditions holds, or BROKEN or HUNG_UP. In poll.cpp.
+ *
+ * @return 1 if one does, 0 after the deadline, -1 with errno, or INTERRUPTED
+ */
+int wait_until_ready(Object &object, short events, const Deadline &deadline, Restart restart);
+
+/** What functions return in place of -1 if a signal or a cancellation ended their wait. The function
+ * that the program called then ends with interrupted() of wait.h, after its references are gone. */
+constexpr int INTERRUPTED = -2;
+
+/**
+ * Tries an operation of an object until it no longer fails with EAGAIN, and waits in between.
+ *
+ * @param events what the operation needs, READABLE or WRITABLE
+ * @param blocking false returns the EAGAIN of the first attempt
+ * @return the result of the last attempt, -1 with errno EAGAIN after object.patience(), or INTERRUPTED
+ */
+template<class Attempt>
+ssize_t retry(Object &object, short events, bool blocking, Attempt attempt)
+{
+	ssize_t result = attempt();
+
+	if (!blocking || result != -1 || errno != EAGAIN) {
+		return result;
+	}
+
+	const int64_t patience = object.patience(events);
+	const Deadline deadline = patience < 0 ? NEVER : deadline_after(patience);
+	const Restart restart = patience < 0 ? Restart::allowed : Restart::never;
+
+	do {
+		const int ready = wait_until_ready(object, events, deadline, restart);
+
+		if (ready <= 0) {
+			return ready == 0 ? fail(EAGAIN) : ready;
+		}
+
+		result = attempt();
+	} while (result == -1 && errno == EAGAIN);
+
+	return result;
+}
+
+/**
  * Opens a serial port (COM3, /dev/ttyS2, ...) or the console (/dev/tty).
  *
  * open() calls this first. The result is -1 with errno 0 if `path` is not the name of a device. Then
@@ -264,13 +342,24 @@ int open_device(const char *path, int flags);
 bool is_device(const char *path);
 
 /**
+ * True if a file is the name of an AF_UNIX socket. In unix_socket.cpp.
+ *
+ * bind() gives such a file the attribute FILE_ATTRIBUTE_SYSTEM, so stat() has to call this only for
+ * the few files that have it.
+ */
+bool is_socket_file(HANDLE file);
+
+/**
  * Makes an object for a file, a pipe or the null device that the layer has not opened, for example
- * a redirected standard stream. Defined in file.cpp.
+ * a redirected standard stream. In file.cpp.
  *
  * @param handle stays the caller's, the object has a duplicate
  * @param flags the access mode
  * @return null with errno if that fails
  */
 Object *adopt(HANDLE handle, int flags);
+
+/** The same for a handle of the console, or null with errno 0 if it is none. In console.cpp. */
+Object *adopt_console(HANDLE handle, int flags);
 
 } // namespace px4_posix

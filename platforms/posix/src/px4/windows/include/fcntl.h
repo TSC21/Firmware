@@ -39,10 +39,20 @@
 
 #pragma once
 
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <../ucrt/fcntl.h> // cl.exe has no #include_next
+#else
+#ifdef __GNUC__
+#pragma GCC system_header // #include_next is an extension
+#endif
+#include_next <fcntl.h>
+#endif
+
 #include <px4_posix/descriptors.h>
 #include <px4_posix/files.h>
 
 #include <stdarg.h>
+#include <stdio.h> // SEEK_SET, SEEK_CUR and SEEK_END for l_whence
 #include <sys/types.h>
 
 // Access mode

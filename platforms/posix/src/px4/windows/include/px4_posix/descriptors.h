@@ -43,15 +43,41 @@
 #include <px4_posix/linkage.h>
 #include <sys/types.h>
 
+struct iovec;
+struct pollfd;
+struct termios;
+struct timespec;
+struct winsize;
+
 PX4_POSIX_C_BEGIN
 
-// <unistd.h>, <fcntl.h>
+// <unistd.h>, <fcntl.h>, <sys/ioctl.h>, <sys/uio.h>
 int px4_posix_close(int fd);
 int px4_posix_dup(int fd);
-int px4_posix_dup2(int fd, int wanted, int flags);
-ssize_t px4_posix_read(int fd, void *buffer, size_t count);
-ssize_t px4_posix_write(int fd, const void *buffer, size_t count);
+int px4_posix_dup2(int fd, int wanted);
+int px4_posix_dup3(int fd, int wanted, int flags);
 int px4_posix_fcntl(int fd, int command, int argument);
+int px4_posix_ioctl(int fd, unsigned long request, void *argument);
 int px4_posix_isatty(int fd);
+ssize_t px4_posix_read(int fd, void *buffer, size_t count);
+ssize_t px4_posix_readv(int fd, const struct iovec *parts, int count);
+ssize_t px4_posix_write(int fd, const void *buffer, size_t count);
+ssize_t px4_posix_writev(int fd, const struct iovec *parts, int count);
+
+// <poll.h>, <sys/select.h>
+int px4_posix_poll(struct pollfd *entries, unsigned long count, int timeout_ms);
+int px4_posix_ppoll(struct pollfd *entries, unsigned long count, const struct timespec *timeout, const sigset_t *mask);
+int px4_posix_select(int count, uint64_t *readable, uint64_t *writable, uint64_t *exceptional,
+		     const struct timespec *timeout, const sigset_t *mask);
+
+// <termios.h>
+int px4_posix_tcdrain(int fd);
+int px4_posix_tcflow(int fd, int action);
+int px4_posix_tcflush(int fd, int queue);
+int px4_posix_tcgetattr(int fd, struct termios *attributes);
+int px4_posix_tcgetwinsize(int fd, struct winsize *size);
+int px4_posix_tcsendbreak(int fd, int duration);
+int px4_posix_tcsetattr(int fd, int action, const struct termios *attributes);
+int px4_posix_tcsetwinsize(int fd, const struct winsize *size);
 
 PX4_POSIX_C_END
