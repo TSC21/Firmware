@@ -128,9 +128,12 @@ foreach(topic
 		terminal
 		thread
 		timer
+		values
 	)
 	px4_add_unit_gtest(SRC test_${topic}.cpp LINKLIBS posix_conformance)
 endforeach()
+
+target_sources(unit-test_values PRIVATE c_code.c)
 
 # What test_libc.cpp loads while it runs, with the ending of PX4's own modules
 add_library(conformance_module MODULE EXCLUDE_FROM_ALL conformance_module.cpp)
