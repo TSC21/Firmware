@@ -104,7 +104,7 @@
 // PX4 uses these names for itself. A header of POSIX that brings the Windows API along would take them away
 #if defined(ERROR) || defined(DELETE) || defined(IN) || defined(OUT) || defined(OPTIONAL) || defined(min) || defined(max) || defined(near) \
 || defined(far) || defined(small) || defined(interface) || defined(BOOL) || defined(CreateFile) || defined(GetMessage) || defined(Yield) \
-|| defined(_WINDOWS_) || defined(_WINSOCK2API_) || defined(_WINSOCKAPI_)
+|| defined(_WINDOWS_) || defined(WSADESCRIPTION_LEN)
 #error "a POSIX header includes a header of Windows"
 #endif
 

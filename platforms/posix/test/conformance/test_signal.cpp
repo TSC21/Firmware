@@ -334,6 +334,7 @@ TEST(Signal, ReachesAThreadThatOnlyComputes)
 		{
 			while (time.ms() < 100) {}
 
+			EXPECT_EQ(Handler::calls, 0);
 			usleep(1);
 
 		} else

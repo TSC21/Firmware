@@ -48,7 +48,6 @@
 #include <fcntl.h>
 #include <grp.h>
 #include <locale.h>
-#include <netdb.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <pwd.h>
@@ -226,20 +225,6 @@ ABSENT(inet_makeaddr, (0u, 0u), NO_CALLER);
 ABSENT(inet_lnaof, (in_addr{}), NO_CALLER);
 ABSENT(inet_netof, (in_addr{}), NO_CALLER);
 ABSENT(inet_ntoa_r, (in_addr{}, text, 0), NO_CALLER);
-ABSENT(sethostent, (0), NO_CALLER);
-ABSENT(gethostent, (), NO_CALLER);
-ABSENT(endhostent, (), NO_CALLER);
-ABSENT(setnetent, (0), NO_CALLER);
-ABSENT(getnetent, (), NO_CALLER);
-ABSENT(endnetent, (), NO_CALLER);
-ABSENT(getnetbyname, (constant), NO_CALLER);
-ABSENT(getnetbyaddr, (0u, 0), NO_CALLER);
-ABSENT(setprotoent, (0), NO_CALLER);
-ABSENT(getprotoent, (), NO_CALLER);
-ABSENT(endprotoent, (), NO_CALLER);
-ABSENT(setservent, (0), NO_CALLER);
-ABSENT(getservent, (), NO_CALLER);
-ABSENT(endservent, (), NO_CALLER);
 ABSENT(getpwent, (), NO_CALLER);
 ABSENT(setpwent, (), NO_CALLER);
 ABSENT(endpwent, (), NO_CALLER);

@@ -65,12 +65,7 @@ namespace limits
 constexpr Limit unix_datagram{
 	"socket() with AF_UNIX and SOCK_DGRAM",
 	"fails with EPROTOTYPE; SOCK_STREAM works, and so does socketpair() with both types",
-	"Windows has stream sockets only in this family"};
-
-constexpr Limit socketpair_address{
-	"getsockname() on a socket of socketpair()",
-	"reports AF_INET",
-	"Windows has no socketpair(); the layer connects two loopback sockets"};
+	"The layer uses the named pipes of Windows, which carry nothing to a name without a connection"};
 
 constexpr Limit process_shared{
 	"sem_init() with pshared",
@@ -103,10 +98,10 @@ constexpr Limit alignment{
 	"fail with EINVAL and ENOMEM",
 	"The C runtime of Windows has no such memory that free() could take back"};
 
-constexpr Limit time_zones{
-	"tzset(), localtime() and mktime() with a rule for summer time or a name such as Europe/Paris in TZ",
-	"use the offset of the rule, but not its dates for the change",
-	"The C runtime of Windows reads the offset only and applies the rules of the United States"};
+constexpr Limit time_zone_names{
+	"tzset() with the name of a place such as Europe/Paris in TZ",
+	"means UTC; rules such as CET-1CEST,M3.5.0,M10.5.0/3 work",
+	"Windows has other names for its time zones"};
 
 constexpr Limit priority_steps{
 	"nice(), getpriority() and setpriority()",

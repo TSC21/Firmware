@@ -1116,7 +1116,7 @@ TEST(SocketPair, IsPrivateAndHasTheFamilyItWasAskedFor)
 	sockaddr_storage address{};
 	socklen_t length = sizeof(address);
 	EXPECT_EQ(getsockname(pair.first, reinterpret_cast<sockaddr *>(&address), &length), 0);
-	EXPECT_EQ(address.ss_family, applies(conformance::limits::socketpair_address) ? AF_INET : AF_UNIX);
+	EXPECT_EQ(address.ss_family, AF_UNIX);
 }
 
 /** Sockets with a name in the file system, which connect px4 and its px4-MODULE clients. */

@@ -489,12 +489,16 @@ TEST_F(Process, CanBeAskedToStop)
 
 TEST_F(Process, AnEndSendsASignalToTheParent)
 {
+	const conformance::Handler handler(SIGCHLD);
+	const pid_t pid = spawn("exit_with", {"0"});
+
 	if (applies(conformance::limits::signals_of_the_system)) {
+		EXPECT_EQ(status_of_child(pid), 0);
+		usleep(20000);
+		EXPECT_EQ(conformance::Handler::calls, 0);
 		return;
 	}
 
-	const conformance::Handler handler(SIGCHLD);
-	const pid_t pid = spawn("exit_with", {"0"});
 	const Stopwatch time;
 
 	while (conformance::Handler::calls == 0 && time.seconds() < 20) {

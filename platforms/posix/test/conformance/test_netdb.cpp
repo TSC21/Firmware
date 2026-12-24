@@ -327,6 +327,57 @@ TEST(HostDatabase, FindsNamesWithTheOlderFunction)
 	EXPECT_EQ(memcmp(number->h_addr_list[0], "\xc0\x00\x02\x01", 4), 0);
 }
 
+TEST(HostDatabase, CanBeReadFromTheStart)
+{
+	// THEN: two passes give the same number of entries
+	int counts[2] {};
+
+	for (int &count : counts) {
+		sethostent(1);
+
+		while (const hostent *host = gethostent()) {
+			EXPECT_STRNE(host->h_name, "");
+			count++;
+		}
+
+		endhostent();
+	}
+
+	EXPECT_EQ(counts[0], counts[1]);
+
+	for (int &count : counts) {
+		count = 0;
+		setnetent(1);
+
+		while (const netent *network = getnetent()) {
+			EXPECT_STRNE(network->n_name, "");
+			count++;
+		}
+
+		endnetent();
+	}
+
+	EXPECT_EQ(counts[0], counts[1]);
+	EXPECT_EQ(getnetbyname("conformance-no-network"), nullptr);
+
+	// THEN: an entry can be found by its name and its number
+	setnetent(1);
+	const netent *const first = getnetent();
+
+	if (first) {
+		const std::string name = first->n_name;
+		const uint32_t number = first->n_net;
+		const netent *found = getnetbyname(name.c_str());
+		ASSERT_NE(found, nullptr);
+		EXPECT_EQ(found->n_net, number);
+		found = getnetbyaddr(number, AF_INET);
+		ASSERT_NE(found, nullptr);
+		EXPECT_EQ(found->n_net, number);
+	}
+
+	endnetent();
+}
+
 TEST(ProtocolDatabase, KnowsUdpAndTcp)
 {
 	if (is_left_out("/etc/protocols")) {
@@ -341,6 +392,16 @@ TEST(ProtocolDatabase, KnowsUdpAndTcp)
 	EXPECT_STREQ(entry->p_name, "tcp");
 	EXPECT_EQ(getprotobyname("conformance"), nullptr);
 	EXPECT_EQ(getprotobynumber(54321), nullptr);
+
+	setprotoent(1);
+	bool found = false;
+
+	while ((entry = getprotoent())) {
+		found |= entry->p_proto == IPPROTO_TCP;
+	}
+
+	endprotoent();
+	EXPECT_TRUE(found);
 }
 
 TEST(ServiceDatabase, KnowsHttp)
@@ -359,6 +420,16 @@ TEST(ServiceDatabase, KnowsHttp)
 	EXPECT_NE(getservbyname("http", nullptr), nullptr);
 	EXPECT_EQ(getservbyname("conformance", "tcp"), nullptr);
 	EXPECT_EQ(getservbyport(htons(80), "conformance"), nullptr);
+
+	setservent(1);
+	bool found = false;
+
+	while ((entry = getservent())) {
+		found |= entry->s_port == htons(80);
+	}
+
+	endservent();
+	EXPECT_TRUE(found);
 
 	const Lookup lookup("127.0.0.1", "http", 0, AF_INET, SOCK_STREAM);
 	ASSERT_EQ(lookup.error, 0);

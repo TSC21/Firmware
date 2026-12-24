@@ -39,6 +39,7 @@
 
 #include "conformance.h"
 #include "known_limits.h"
+#include "reference_gaps.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -157,17 +158,82 @@ TEST(Calendar, LocalTimeFollowsTheZone)
 		EXPECT_EQ(formatted("%F %H:%M", value), "2026-01-01 01:00");
 		EXPECT_EQ(value.tm_isdst, 0);
 		EXPECT_EQ(localtime_r(&summer, &value), &value);
-
-		if (applies(conformance::limits::time_zones)) {
-			return;
-		}
-
 		EXPECT_EQ(formatted("%F %H:%M %Z", value), "2026-07-01 02:00 CEST");
 		EXPECT_GT(value.tm_isdst, 0);
 		EXPECT_EQ(mktime(&value), summer);
 		EXPECT_NE(daylight, 0);
 		EXPECT_STREQ(tzname[0], "CET");
 		EXPECT_STREQ(tzname[1], "CEST");
+	}
+}
+
+TEST(Calendar, SummerTimeFollowsTheRule)
+{
+	// GIVEN: rules with weeks, with days counted in two ways, for the south, for the whole year and before midnight
+	const char *const europe = "CET-1CEST,M3.5.0,M10.5.0/3", *const australia = "AEST-10AEDT,M10.1.0,M4.1.0/3";
+	const char *const without_leap_day = "EST5EDT,J60/2,J300/2", *const with_leap_day = "EST5EDT,59/2,299/2";
+	const char *const greenland = "<-02>2<-01>,M3.5.0/-1,M10.5.0/0", *const whole_year = "EST5EDT,0/0,J365/25";
+	const struct {
+		const char *rule;
+		time_t time;
+		const char *local;
+	} samples[] {
+		{europe, 1774745999, "2026-03-29 01:59:59 +0100 CET"},
+		{europe, 1774746000, "2026-03-29 03:00:00 +0200 CEST"},
+		{europe, 1792889999, "2026-10-25 02:59:59 +0200 CEST"},
+		{europe, 1792890000, "2026-10-25 02:00:00 +0100 CET"},
+		{australia, 1767225600, "2026-01-01 11:00:00 +1100 AEDT"},
+		{australia, 1775318399, "2026-04-05 02:59:59 +1100 AEDT"},
+		{australia, 1775318400, "2026-04-05 02:00:00 +1000 AEST"},
+		{australia, 1791043200, "2026-10-04 03:00:00 +1100 AEDT"},
+		{without_leap_day, 1709276399, "2024-03-01 01:59:59 -0500 EST"},
+		{without_leap_day, 1709276400, "2024-03-01 03:00:00 -0400 EDT"},
+		{with_leap_day, 1709189999, "2024-02-29 01:59:59 -0500 EST"},
+		{with_leap_day, 1709190000, "2024-02-29 03:00:00 -0400 EDT"},
+		{with_leap_day, 1772348400, "2026-03-01 03:00:00 -0400 EDT"},
+		{greenland, 1774745999, "2026-03-28 22:59:59 -0200 -02"},
+		{greenland, 1774746000, "2026-03-29 00:00:00 -0100 -01"},
+#ifndef LACKS_SUMMER_TIME_AT_NEW_YEAR
+		{whole_year, 1767225600, "2025-12-31 20:00:00 -0400 EDT"},
+#endif
+		{whole_year, 1768435200, "2026-01-14 20:00:00 -0400 EDT"},
+		{whole_year, 1782864000, "2026-06-30 20:00:00 -0400 EDT"},
+		{"<+0330>-3:30", 1782864000, "2026-07-01 03:30:00 +0330 +0330"},
+	};
+
+	for (const auto &sample : samples) {
+		SCOPED_TRACE(sample.rule);
+		const TimeZone zone(sample.rule);
+		tm value{};
+		EXPECT_EQ(localtime_r(&sample.time, &value), &value);
+		EXPECT_EQ(formatted("%F %T %z %Z", value), sample.local);
+
+		// THEN: the way back is unique, because the date says whether summer time is in effect
+		EXPECT_EQ(mktime(&value), sample.time);
+	}
+
+	// WHEN: a date in July claims to be in winter time
+	// THEN: it is taken at its word, and then put right
+	const TimeZone zone(europe);
+	tm value = date(2026, 7, 1, 2);
+	value.tm_isdst = 0;
+	EXPECT_EQ(mktime(&value), 1782867600);
+	EXPECT_EQ(value.tm_hour, 3);
+	EXPECT_GT(value.tm_isdst, 0);
+}
+
+TEST(Calendar, AZoneCanHaveTheNameOfAPlace)
+{
+	const TimeZone zone("Europe/Paris");
+	const time_t summer = 1782864000;
+	tm value{};
+	EXPECT_EQ(localtime_r(&summer, &value), &value);
+
+	if (applies(conformance::limits::time_zone_names)) {
+		EXPECT_EQ(formatted("%F %H:%M %z", value), "2026-07-01 00:00 +0000");
+
+	} else if (access("/usr/share/zoneinfo/Europe/Paris", R_OK) == 0) {
+		EXPECT_EQ(formatted("%F %H:%M %z", value), "2026-07-01 02:00 +0200");
 	}
 }
 

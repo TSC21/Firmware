@@ -137,7 +137,8 @@
 #define LACKS_STRLCPY
 #endif
 
-#define LACKS_FORMER_POLICY        // sched_setscheduler() returns 0, "BUGS" in sched_setscheduler(2)
-#define LACKS_PWRITE_BESIDE_APPEND // a file with O_APPEND is written at its end, "BUGS" in pwrite(2)
+#define LACKS_FORMER_POLICY           // sched_setscheduler() returns 0, "BUGS" in sched_setscheduler(2)
+#define LACKS_PWRITE_BESIDE_APPEND    // a file with O_APPEND is written at its end, "BUGS" in pwrite(2)
+#define LACKS_SUMMER_TIME_AT_NEW_YEAR // the rule for the year in UTC decides, not that for the local year
 
 #endif

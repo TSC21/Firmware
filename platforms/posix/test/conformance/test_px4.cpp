@@ -910,7 +910,10 @@ TEST(Lockstep, OthersCanStartAndEndDuringAThreadLocalDestructor)
 	leaving.join();
 
 	// THEN: it does not have to wait for the one that is leaving
-	if (!applies(conformance::limits::thread_ends)) {
+	if (applies(conformance::limits::thread_ends)) {
+		EXPECT_GE(seconds, 1.5);
+
+	} else {
 		EXPECT_LT(seconds, 1.5);
 	}
 }

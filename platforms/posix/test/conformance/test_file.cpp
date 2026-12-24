@@ -633,8 +633,9 @@ TEST_F(File, ANameIsUsedAsItIsOrRefused)
 		errno = 0;
 		const Fd fd{open(path(name).c_str(), O_CREAT | O_EXCL | O_RDWR, 0644)};
 
-		if (fd < 0 && applies(conformance::limits::file_names)) {
+		if (name.find_first_of(":?*<>|\"") != std::string::npos && applies(conformance::limits::file_names)) {
 			// THEN: a name that cannot be used creates nothing
+			EXPECT_EQ(fd, -1);
 			EXPECT_EQ(errno, EILSEQ) << strerror(errno);
 			EXPECT_TRUE(conformance::names_in(folder()).empty());
 
@@ -703,12 +704,17 @@ TEST_F(File, PermissionsDecideWhatCanBeOpened)
 		EXPECT_EQ(access(name.c_str(), R_OK | W_OK), 0);
 		EXPECT_GE(Fd{open(name.c_str(), O_WRONLY)}, 0);
 
-		if (!applies(conformance::limits::permission_bits)) {
-			for (mode_t mode : {0600, 0755, 0421, 0644}) {
-				EXPECT_EQ(change(name.c_str(), mode), 0);
-				EXPECT_EQ(status_of(name).st_mode & 0777, mode);
-			}
+		// THEN: every bit is kept, or at least the one that lets the owner write
+		int kept = 0;
+
+		for (mode_t mode : {0421, 0600, 0755, 0644}) {
+			EXPECT_EQ(change(name.c_str(), mode), 0);
+			const mode_t seen = status_of(name).st_mode & 0777;
+			EXPECT_EQ(seen & 0200, mode & 0200);
+			kept += seen == mode;
 		}
+
+		EXPECT_EQ(kept == 4, !applies(conformance::limits::permission_bits));
 	}
 
 	EXPECT_ERRNO(fchmod(-1, 0644), EBADF);
