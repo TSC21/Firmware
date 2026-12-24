@@ -201,7 +201,7 @@ TEST(Sleep, UntilAPointInThePastReturnsAtOnce)
 TEST(Sleep, OnlySomeClocksCanBeSleptOn)
 {
 	const timespec time{0, 1000};
-	EXPECT_EQ(clock_nanosleep(77, 0, &time, nullptr), EINVAL);
+	EXPECT_EQ(clock_nanosleep(conformance::kNoClock, 0, &time, nullptr), EINVAL);
 	EXPECT_EQ(clock_nanosleep(CLOCK_THREAD_CPUTIME_ID, 0, &time, nullptr), EINVAL);
 }
 
