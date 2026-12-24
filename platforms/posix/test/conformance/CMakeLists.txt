@@ -108,6 +108,7 @@ foreach(topic
 		pipe
 		poll
 		semaphore
+		signal
 		sleep
 		socket
 		terminal

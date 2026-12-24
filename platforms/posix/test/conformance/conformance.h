@@ -172,4 +172,7 @@ struct Child {
 /** The path of this program, to start it again. */
 const std::string &program();
 
+/** Writes to a pipe or socket until nothing more fits, and leaves it in non-blocking mode. */
+size_t fill(int fd);
+
 } // namespace conformance

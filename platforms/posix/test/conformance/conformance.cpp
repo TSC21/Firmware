@@ -34,6 +34,8 @@
 #include "conformance.h"
 #include "known_limits.h"
 
+#include <fcntl.h>
+#include <signal.h>
 #include <string.h>
 
 #include <atomic>
@@ -65,6 +67,11 @@ std::atomic<int> running_for{0};
 /** Ends the program when a test is stuck, so that the output names the test. */
 void watch()
 {
+	// Signals for the process belong to the tests
+	sigset_t all;
+	sigfillset(&all);
+	pthread_sigmask(SIG_BLOCK, &all, nullptr);
+
 	while (true) {
 		std::this_thread::sleep_for(std::chrono::seconds(1));
 		const testing::TestInfo *test = running_test;
@@ -138,6 +145,32 @@ Child::Child(const char *name, ChildFunction function)
 const std::string &program()
 {
 	return program_path;
+}
+
+size_t fill(int fd)
+{
+	EXPECT_EQ(fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK), 0);
+	size_t total = 0, before;
+
+	// A connection takes more after a moment, when the other side has taken data over
+	do {
+		before = total;
+
+		for (size_t size : {size_t(4096), size_t(1)}) {
+			const std::string block(size, 'x');
+			ssize_t length;
+
+			while ((length = write(fd, block.data(), block.size())) > 0) {
+				total += length;
+			}
+
+			EXPECT_TRUE(errno == EAGAIN || errno == EWOULDBLOCK) << strerror(errno);
+		}
+
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	} while (total > before);
+
+	return total;
 }
 
 } // namespace conformance

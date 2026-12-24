@@ -50,6 +50,7 @@
 #include <thread>
 
 using conformance::Fd;
+using conformance::fill;
 using conformance::Pipe;
 using conformance::Stopwatch;
 
@@ -65,16 +66,6 @@ short events_of(int fd, short events, int timeout_ms = 0)
 	const int result = poll(&entry, 1, timeout_ms);
 	EXPECT_EQ(result, entry.revents != 0 ? 1 : 0);
 	return entry.revents;
-}
-
-void fill(int fd)
-{
-	EXPECT_EQ(fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK), 0);
-	const std::string block(4096, 'x');
-
-	while (write(fd, block.data(), block.size()) > 0) {}
-
-	while (write(fd, "x", 1) > 0) {}
 }
 
 /** Runs a function in another thread after some time. */

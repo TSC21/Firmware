@@ -52,35 +52,9 @@
 #include <thread>
 
 using conformance::Fd;
+using conformance::fill;
 using conformance::Pipe;
 using conformance::Stopwatch;
-
-namespace
-{
-
-/** What a pipe takes until a write would block. */
-size_t fill(int fd)
-{
-	EXPECT_EQ(fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK), 0);
-	const std::string block(1000, 'x');
-	size_t total = 0;
-	ssize_t length;
-
-	while ((length = write(fd, block.data(), block.size())) > 0) {
-		total += length;
-	}
-
-	EXPECT_TRUE(errno == EAGAIN) << strerror(errno);
-
-	while (write(fd, "x", 1) == 1) {
-		total++;
-	}
-
-	EXPECT_TRUE(errno == EAGAIN) << strerror(errno);
-	return total;
-}
-
-} // namespace
 
 TEST(Pipe, HasAReadingAndAWritingEnd)
 {
