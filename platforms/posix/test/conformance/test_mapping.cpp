@@ -62,28 +62,31 @@ namespace
 
 const size_t kPage = sysconf(_SC_PAGESIZE);
 
-/** A mapping that is taken away at the end of the scope. */
+/** A mapping that is taken away at the end of the scope. If it fails there is other memory, so that the test goes on. */
 class Map
 {
 public:
-	Map(size_t length, int protection, int flags, int fd = -1, off_t offset = 0) : _length(length)
+	Map(size_t length, int protection, int flags, int fd = -1, off_t offset = 0)
+		: _address(mmap(nullptr, length, protection, flags, fd, offset)), _length(length)
 	{
-		void *const address = mmap(nullptr, length, protection, flags, fd, offset);
-		EXPECT_NE(address, MAP_FAILED) << strerror(errno);
-		data = address == MAP_FAILED ? nullptr : static_cast<char *>(address);
+		EXPECT_NE(_address, MAP_FAILED) << strerror(errno);
+		_substitute.resize(_address == MAP_FAILED ? length : 0);
+		data = _address == MAP_FAILED ? _substitute.data() : static_cast<char *>(_address);
 	}
 
 	~Map()
 	{
-		if (data) {
-			EXPECT_EQ(munmap(data, _length), 0);
+		if (_address != MAP_FAILED) {
+			EXPECT_EQ(munmap(_address, _length), 0);
 		}
 	}
 
 	char *data;
 
 private:
+	void *const _address;
 	const size_t _length;
+	std::vector<char> _substitute;
 };
 
 long long failure(void *address)
@@ -123,17 +126,19 @@ TEST_F(Mapping, APrivateOneIsACopy)
 {
 	write_pages(path("data"));
 
-	// WHEN: a file that is only open for reading is mapped for writing
-	const Fd fd{open(path("data").c_str(), O_RDONLY)};
-	const Map map(3 * kPage, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd);
-	map.data[0] = 'X';
+	for (int mode : {O_RDONLY, O_RDWR}) {
+		// WHEN: a file is mapped for writing, even one that is open for reading only
+		const Fd fd{open(path("data").c_str(), mode)};
+		const Map map(3 * kPage, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd);
+		map.data[0] = 'X';
 
-	// THEN: the change stays here
-	EXPECT_EQ(map.data[0], 'X');
-	EXPECT_EQ(map.data[1], 'a');
-	EXPECT_EQ(read_file(path("data"))[0], 'a');
-	const Map other(kPage, PROT_READ, MAP_PRIVATE, fd);
-	EXPECT_EQ(other.data[0], 'a');
+		// THEN: the change stays here
+		EXPECT_EQ(map.data[0], 'X');
+		EXPECT_EQ(map.data[1], 'a');
+		EXPECT_EQ(read_file(path("data"))[0], 'a');
+		const Map other(kPage, PROT_READ, MAP_PRIVATE, fd);
+		EXPECT_EQ(other.data[0], 'a');
+	}
 }
 
 TEST_F(Mapping, CanStartAtAnyPage)

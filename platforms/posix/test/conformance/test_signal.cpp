@@ -461,10 +461,13 @@ TEST(Signal, WaitCanHaveATimeLimit)
 
 	const timespec wrong{0, 1000000000}, long_time{10, 0};
 	EXPECT_ERRNO(sigtimedwait(&set, nullptr, &wrong), EINVAL);
-	EXPECT_EQ(raise(SIGUSR1), 0);
+	sigval value{};
+	value.sival_int = 42;
+	EXPECT_EQ(sigqueue(getpid(), SIGUSR1, value), 0);
 	siginfo_t info{};
 	EXPECT_EQ(sigtimedwait(&set, &info, &long_time), SIGUSR1);
 	EXPECT_EQ(info.si_signo, SIGUSR1);
+	EXPECT_EQ(info.si_value.sival_int, 42);
 }
 
 TEST(Signal, RealTimeSignalsAreQueuedWithTheirValues)
