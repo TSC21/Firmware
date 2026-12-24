@@ -14,7 +14,7 @@ echo ===== architecture proof of concept (%CC%)
 set B=/nologo /std:c++20 /EHsc /MD /permissive- /Zc:preprocessor /utf-8 /W3 /D_WIN32_WINNT=0x0A00 /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS /c
 set P=%H%2-architecture-poc
 %CC% %B% /I"%P%\abi" "%P%\src\descriptors.cpp"
-%CC% %B% /I"%P%\abi" /I"%P%\include" "%P%\src\threads.cpp"
+%CC% %B% /D_CRT_DECLARE_NONSTDC_NAMES=0 /I"%P%\abi" /I"%P%\include" "%P%\src\threads.cpp"
 %CC% %B% /D_CRT_DECLARE_NONSTDC_NAMES=0 /I"%P%\abi" /I"%P%\include" "%P%\test\conformance.cpp"
 %CC% %B% "%P%\test\third_party_winsock.cpp"
 %CC% /nologo /MD conformance.obj third_party_winsock.obj descriptors.obj threads.obj /Fe:poc.exe ws2_32.lib synchronization.lib && poc.exe
