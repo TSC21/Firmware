@@ -54,9 +54,10 @@
 #include <algorithm>
 #include <optional>
 
-char *tzname[2];
-long timezone;
-int daylight;
+static char utc[] = "UTC";
+char *tzname[2] = {utc, utc};
+long timezone = 0;
+int daylight = 0;
 
 using namespace px4_posix::threads;
 
@@ -442,14 +443,16 @@ public:
 		add(digits);
 	}
 
-	/** Ends the text and returns its length, 0 if it did not fit. */
+	/** Ends the text and returns its length. Returns 0 with ERANGE if it did not fit. */
 	size_t end(const char *buffer)
 	{
-		if (_left > 0) {
-			*_position = 0;
+		if (!_fits || _left == 0) {
+			errno = ERANGE;
+			return 0;
 		}
 
-		return _fits ? static_cast<size_t>(_position - buffer) : 0;
+		*_position = 0;
+		return static_cast<size_t>(_position - buffer);
 	}
 
 private:
