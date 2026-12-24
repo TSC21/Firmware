@@ -79,8 +79,6 @@
 #include <cxxabi.h>
 #endif
 
-extern "C" BOOLEAN NTAPI RtlDllShutdownInProgress(void); // no header has it
-
 #ifdef __MINGW32__
 extern "C" WINBASEAPI HRESULT WINAPI SetThreadDescription(HANDLE thread, PCWSTR description); // since mingw-w64 12
 #endif

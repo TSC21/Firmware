@@ -54,6 +54,8 @@
 
 #include <atomic>
 
+extern "C" BOOLEAN NTAPI RtlDllShutdownInProgress(void); // no header has it
+
 namespace px4_posix
 {
 namespace threads
@@ -61,18 +63,37 @@ namespace threads
 
 struct Thread;
 
-/** Owns an SRWLOCK for a section that only moves memory. */
+/**
+ * Owns an SRWLOCK for a section that only moves memory.
+ *
+ * When a process ends, Windows first stops all other threads, wherever they are, and then runs the
+ * destructors of the static objects in its DLLs. PX4 can be in one of them. A lock whose owner has been
+ * stopped is never free again, and as there is only one thread left, it needs none.
+ */
 class Locked
 {
 public:
-	explicit Locked(SRWLOCK &lock) : _lock(lock) { AcquireSRWLockExclusive(&_lock); }
-	~Locked() { ReleaseSRWLockExclusive(&_lock); }
+	explicit Locked(SRWLOCK &lock) : _lock(lock), _owned(TryAcquireSRWLockExclusive(&lock))
+	{
+		if (!_owned && !RtlDllShutdownInProgress()) {
+			AcquireSRWLockExclusive(&_lock);
+			_owned = true;
+		}
+	}
+
+	~Locked()
+	{
+		if (_owned) {
+			ReleaseSRWLockExclusive(&_lock);
+		}
+	}
 
 	Locked(const Locked &) = delete;
 	Locked &operator=(const Locked &) = delete;
 
 private:
 	SRWLOCK &_lock;
+	bool _owned;
 };
 
 /**
