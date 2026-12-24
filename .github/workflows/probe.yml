@@ -1,0 +1,145 @@
+name: Windows SITL probe
+
+# Runs on a fork only: builds px4 SITL for Windows with each toolchain, then
+# flies it on Windows and under Wine with the same script. The Linux job is
+# the control that proves the script itself.
+
+on:
+  push:
+    branches: ['ci/probe-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-control:
+    name: Linux control
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with: {submodules: recursive, fetch-depth: 0}
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build bc
+          python3 -m pip install --user --break-system-packages -r Tools/setup/requirements.txt
+      - run: make px4_sitl_default
+      - name: Fly
+        run: python3 Tools/ci/probe/flight_probe.py --lane linux --px4 "$PWD/build/px4_sitl_default/bin/px4" --etc "$PWD/build/px4_sitl_default/etc" --rundir run1 --out linux-1x.json
+      - name: Fly at 5x
+        if: always()
+        run: python3 Tools/ci/probe/flight_probe.py --lane linux --speed 5 --px4 "$PWD/build/px4_sitl_default/bin/px4" --etc "$PWD/build/px4_sitl_default/etc" --rundir run5 --out linux-5x.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: results-linux, path: "*.json"}
+
+  mingw:
+    name: MinGW cross build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with: {submodules: recursive, fetch-depth: 0}
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix
+          python3 -m pip install --user --break-system-packages -r Tools/setup/requirements.txt
+      - name: Build
+        env: {CMAKE_ARGS: -DCMAKE_TOOLCHAIN_FILE=Toolchain-mingw-w64-x86_64}
+        run: make px4_sitl_default
+      - name: Collect
+        run: |
+          mkdir -p stage/bin
+          cd build/px4_sitl_default
+          ls bin | wc -l; ls -la bin | head -20
+          for n in px4 px4-commander px4-listener px4-param px4-mavlink px4-shutdown; do cp -L "bin/$n.exe" "$GITHUB_WORKSPACE/stage/bin/" || echo "missing $n.exe"; done
+          cp -L bin/*.dll "$GITHUB_WORKSPACE/stage/bin/" 2>/dev/null || true
+          cp -rL etc "$GITHUB_WORKSPACE/stage/etc"
+          cp "$GITHUB_WORKSPACE/Tools/ci/probe/flight_probe.py" "$GITHUB_WORKSPACE/stage/"
+      - uses: actions/upload-artifact@v7
+        with: {name: px4-mingw, path: stage, retention-days: 14}
+
+  mingw-windows:
+    name: MinGW on Windows
+    needs: mingw
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: px4-mingw, path: stage}
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.11'}
+      - run: python -m pip install pymavlink
+      - name: Fly
+        shell: pwsh
+        run: python stage/flight_probe.py --lane mingw-windows --px4 "$PWD/stage/bin/px4.exe" --etc "$PWD/stage/etc" --rundir run1 --out mingw-windows-1x.json
+      - name: Fly at 5x
+        if: always()
+        shell: pwsh
+        run: python stage/flight_probe.py --lane mingw-windows --speed 5 --px4 "$PWD/stage/bin/px4.exe" --etc "$PWD/stage/etc" --rundir run5 --out mingw-windows-5x.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: results-mingw-windows, path: "*.json"}
+
+  mingw-wine:
+    name: MinGW under Wine
+    needs: mingw
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: px4-mingw, path: stage}
+      - name: Wine
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends wine wine64
+          python3 -m pip install --user --break-system-packages pymavlink
+          wine --version
+          WINEDEBUG=-all wineboot -i
+      - name: Fly
+        env: {WINEDEBUG: -all}
+        run: python3 stage/flight_probe.py --lane mingw-wine --wrapper wine --px4 "$PWD/stage/bin/px4.exe" --etc "$PWD/stage/etc" --rundir run1 --out mingw-wine-1x.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: results-mingw-wine, path: "*.json"}
+
+  msvc:
+    name: MSVC on Windows
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with: {submodules: recursive, fetch-depth: 0}
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.11'}
+      - name: Python packages
+        shell: pwsh
+        run: |
+          python -m pip install jinja2 pyyaml toml numpy packaging jsonschema future "empy>=3.3,<4" pyros-genmsg kconfiglib pymavlink
+      - uses: seanmiddleditch/gha-setup-ninja@v5
+      - name: GNU make
+        shell: pwsh
+        run: choco install -y make --no-progress
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: Build
+        shell: bash
+        env:
+          CMAKE_ARGS: -DPython3_ROOT_DIR=${{ env.pythonLocation }} -DPython3_FIND_STRATEGY=LOCATION
+        run: make px4_sitl_default
+      - name: Fly
+        shell: pwsh
+        run: python Tools/ci/probe/flight_probe.py --lane msvc --px4 "$PWD/build/px4_sitl_default/bin/px4.exe" --etc "$PWD/build/px4_sitl_default/etc" --rundir run1 --out msvc-1x.json
+      - name: Fly at 5x
+        if: always()
+        shell: pwsh
+        run: python Tools/ci/probe/flight_probe.py --lane msvc --speed 5 --px4 "$PWD/build/px4_sitl_default/bin/px4.exe" --etc "$PWD/build/px4_sitl_default/etc" --rundir run5 --out msvc-5x.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: results-msvc, path: "*.json"}
