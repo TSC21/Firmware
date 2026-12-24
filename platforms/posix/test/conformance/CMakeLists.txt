@@ -101,7 +101,9 @@ foreach(topic
 		clock
 		condition
 		descriptor
+		directory
 		file
+		link
 		mutex
 		poll
 		semaphore
