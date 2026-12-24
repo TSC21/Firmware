@@ -37,6 +37,10 @@
  * <sched.h>. Every thread runs with SCHED_OTHER. The other policies exist by name, and asking for one
  * fails with EPERM, as on Linux without the privilege. PX4 expects that (tasks.cpp). The priorities of
  * Windows are no substitute: they starve threads that PX4 needs in every step of the simulation.
+ *
+ * Limit: Windows does not tell how long a thread may run before others get their turn.
+ * sched_rr_get_interval() gives two ticks of its scheduler, which is the time for programs in the
+ * background of a desktop. A program in the foreground and all programs on a server get more.
  */
 
 #pragma once
@@ -60,7 +64,7 @@ int sched_get_priority_max(int policy);
 int sched_get_priority_min(int policy);
 int sched_yield(void);
 
-// For the own process, named by 0 or its id
+// Every process of Windows counts as one with SCHED_OTHER
 int sched_getparam(pid_t pid, struct sched_param *param);
 int sched_getscheduler(pid_t pid);
 int sched_rr_get_interval(pid_t pid, struct timespec *interval);

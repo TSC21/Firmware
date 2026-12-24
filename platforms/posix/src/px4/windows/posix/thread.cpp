@@ -809,7 +809,11 @@ int pthread_getschedparam(pthread_t id, int *policy, struct sched_param *param)
 	return 0;
 }
 
-int pthread_setschedparam(pthread_t id, int policy, const struct sched_param *param)
+namespace
+{
+
+/** Whether a policy and its priority may be set: 0, EINVAL or EPERM. */
+int check_policy(int policy, const struct sched_param *param)
 {
 	const int lowest = sched_get_priority_min(policy); // -1 for an unknown policy
 
@@ -817,13 +821,26 @@ int pthread_setschedparam(pthread_t id, int policy, const struct sched_param *pa
 		return EINVAL;
 	}
 
-	Locked guard(threads_lock);
+	return policy == SCHED_OTHER ? 0 : EPERM;
+}
 
-	if (!find(id)) {
-		return ESRCH;
+/** Whether there is a process with this id. Otherwise errno is ESRCH. */
+bool process_exists(pid_t pid)
+{
+	if (pid < 0 || (pid > 0 && kill(pid, 0) != 0 && errno != EPERM)) {
+		errno = ESRCH;
+		return false;
 	}
 
-	return policy == SCHED_OTHER ? 0 : EPERM;
+	return true;
+}
+
+} // namespace
+
+int pthread_setschedparam(pthread_t id, int policy, const struct sched_param *param)
+{
+	Locked guard(threads_lock);
+	return find(id) ? check_policy(policy, param) : ESRCH;
 }
 
 int pthread_setschedprio(pthread_t id, int priority)
@@ -847,6 +864,36 @@ int sched_get_priority_min(int policy)
 {
 	const int highest = sched_get_priority_max(policy);
 	return highest > 0 ? 1 : highest;
+}
+
+int sched_getscheduler(pid_t pid) { return process_exists(pid) ? SCHED_OTHER : -1; }
+
+int sched_getparam(pid_t pid, struct sched_param *param)
+{
+	param->sched_priority = 0;
+	return process_exists(pid) ? 0 : -1;
+}
+
+int sched_setscheduler(pid_t pid, int policy, const struct sched_param *param)
+{
+	if (!process_exists(pid)) {
+		return -1;
+	}
+
+	const int error = check_policy(policy, param);
+	return error ? fail_with(error) : SCHED_OTHER; // the one before
+}
+
+int sched_setparam(pid_t pid, const struct sched_param *param) { return sched_setscheduler(pid, SCHED_OTHER, param); }
+
+int sched_rr_get_interval(pid_t pid, struct timespec *interval)
+{
+	DWORD adjustment;
+	DWORD tick_100ns = 0;
+	BOOL disabled;
+	GetSystemTimeAdjustment(&adjustment, &tick_100ns, &disabled);
+	*interval = {0, static_cast<long>(2 * tick_100ns * 100)};
+	return process_exists(pid) ? 0 : -1;
 }
 
 int sched_yield(void)
