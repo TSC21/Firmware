@@ -100,6 +100,7 @@ endif()
 foreach(topic
 		account
 		barrier
+		calendar
 		cancel
 		clock
 		condition
@@ -108,9 +109,11 @@ foreach(topic
 		file
 		interface
 		key
+		libc
 		link
 		lock
 		mapping
+		math
 		mutex
 		netdb
 		pipe
@@ -128,3 +131,18 @@ foreach(topic
 	)
 	px4_add_unit_gtest(SRC test_${topic}.cpp LINKLIBS posix_conformance)
 endforeach()
+
+# What test_libc.cpp loads while it runs, with the ending of PX4's own modules
+add_library(conformance_module MODULE EXCLUDE_FROM_ALL conformance_module.cpp)
+set_target_properties(conformance_module PROPERTIES
+	PREFIX ""
+	SUFFIX ".px4mod"
+	LIBRARY_OUTPUT_DIRECTORY ${PX4_BINARY_DIR}
+	WINDOWS_EXPORT_ALL_SYMBOLS ON
+)
+
+if(NOT MSVC)
+	target_compile_options(conformance_module PRIVATE -fvisibility=default)
+endif()
+
+add_dependencies(unit-test_libc conformance_module)

@@ -88,6 +88,16 @@ constexpr Limit signals_of_the_system{
 	"are never sent by Windows; the functions report EPIPE and the like as errors",
 	"Windows reports these events only to those who ask"};
 
+constexpr Limit alignment{
+	"aligned_alloc() and posix_memalign() with an alignment above 16 bytes",
+	"fail with EINVAL and ENOMEM",
+	"The C runtime of Windows has no such memory that free() could take back"};
+
+constexpr Limit time_zones{
+	"tzset(), localtime() and mktime() with a rule for summer time or a name such as Europe/Paris in TZ",
+	"use the offset of the rule, but not its dates for the change",
+	"The C runtime of Windows reads the offset only and applies the rules of the United States"};
+
 constexpr Limit priority_steps{
 	"nice(), getpriority() and setpriority()",
 	"move between six levels, so that a small step may have no effect",
