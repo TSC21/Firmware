@@ -251,7 +251,7 @@ Please continue reading for [upgrade instructions](#upgrade-guide).
 ### Simulation
 
 - <Badge type="warning" text="Experimental" />SITL: [Windows Native Development Environment (CMD/PowerShell)](../dev_setup/dev_env_windows_native.md) for building PX4 on Windows for SIH SITL simulation, Pixhawk, and other NuttX-based hardware.
-  Note: Does not _directly_ support Gazebo, jMAVSim, or other tools that rely on Linux.
+  Note: Does not _directly_ support Gazebo or other tools that rely on Linux.
   ([PX4-Autopilot#27297](https://github.com/PX4/PX4-Autopilot/pull/27297)).
 - jMAVSim has been removed in favour of [SIH](../sim_sih/index.md) with the [Hawkeye](../sim_hawkeye/index.md) visualizer. See the [Upgrade Guide](#upgrade-guide).
 - SIH can simulate up to three IMUs, each with its own noise, to test IMU redundancy and failover: set [SIH_IMU_COUNT](../advanced_config/parameter_reference.md#SIH_IMU_COUNT) (default `1`). See [SIH > Multiple IMUs](../sim_sih/index.md#multiple-imus). ([PX4-Autopilot#30086](https://github.com/PX4/PX4-Autopilot/pull/30086))

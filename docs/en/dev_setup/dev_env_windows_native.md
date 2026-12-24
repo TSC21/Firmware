@@ -20,7 +20,7 @@ This environment can be used to build PX4 for:
 - [Pixhawk and other NuttX-based hardware](../dev_setup/building_px4.md#nuttx-pixhawk-based-boards) (NuttX cross-toolchain installed separately).
 
 ::: warning
-This development environment does not support Gazebo, Gazebo Classic, jMAVSim, or any other process that relies on Linux "out of the box".
+This development environment does not support Gazebo, Gazebo Classic, or any other process that relies on Linux "out of the box".
 You can however [run them separately from WSL](#running-non-sih-simulators-from-wsl-or-a-remote-linux-host) and connect to the Windows instance.
 :::
 
@@ -363,9 +363,9 @@ Tick **Private networks** and click **Allow access** so MAVLink replies from QGC
 
 ## Running Non-SIH Simulators from WSL or a Remote Linux Host
 
-Gazebo, Gazebo Classic, and jMAVSim depend on a Linux host (or, for jMAVSim, a JDK + `ant` install) for the simulator process itself, so the `make px4_sitl gz_x500` / `make px4_sitl jmavsim` / `make px4_sitl gazebo-classic_iris` convenience targets are not wired up natively on Windows.
+Gazebo and Gazebo Classic depend on a Linux host for the simulator process itself, so the `make px4_sitl gz_x500` / `make px4_sitl gazebo-classic_iris` convenience targets are not wired up natively on Windows.
 
-You can still drive any of them from a natively-built `px4.exe`: start the simulator inside [WSL2](../dev_setup/dev_env_windows_wsl.md) (or on a remote Linux machine), then launch `px4.exe` on the Windows side with `PX4_SIM_HOSTNAME` (or `PX4_SIM_HOST_ADDR`) pointing at that host.
+You can still drive either of them from a natively-built `px4.exe`: start the simulator inside [WSL2](../dev_setup/dev_env_windows_wsl.md) (or on a remote Linux machine), then launch `px4.exe` on the Windows side with `PX4_SIM_HOSTNAME` (or `PX4_SIM_HOST_ADDR`) pointing at that host.
 `simulator_mavlink` will connect to the external simulator over TCP/UDP just like it does on Linux — only the "spawn the simulator for you" wrappers are missing.
 
 ## ROS 2 Setup on Windows Native
