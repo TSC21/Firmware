@@ -1,0 +1,190 @@
+/****************************************************************************
+ *
+ *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ *
+ *   Redistribution and use in source and binary forms, with or without
+ *   modification, are permitted provided that the following conditions
+ *   are met:
+ *
+ *   1. Redistributions of source code must retain the above copyright
+ *      notice, this list of conditions and the following disclaimer.
+ *   2. Redistributions in binary form must reproduce the above copyright
+ *      notice, this list of conditions and the following disclaimer in
+ *      the documentation and/or other materials provided with the
+ *      distribution.
+ *   3. Neither the name PX4 nor the names of its contributors may be
+ *      used to endorse or promote products derived from this software
+ *      without specific prior written permission.
+ *
+ *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+ *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+ *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+ *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+ *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
+ *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
+ *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ *   POSSIBILITY OF SUCH DAMAGE.
+ *
+ ****************************************************************************/
+
+/**
+ * @file blocking.h
+ *
+ * The functions that can block for ever, for tests that end them from outside: by a signal or by a cancellation.
+ */
+
+#pragma once
+
+#include "clocks.h"
+#include "reference_gaps.h"
+#include "signals.h"
+#include "sockets.h"
+
+#include <fcntl.h>
+#include <poll.h>
+#include <semaphore.h>
+#include <sys/select.h>
+#include <sys/uio.h>
+
+#include <thread>
+
+namespace conformance
+{
+
+/** What blocking functions wait for. Nothing of it ever happens by itself. */
+struct Silence {
+	Silence()
+	{
+		for (int fd : {static_cast<int>(full_pipe.writer), static_cast<int>(full_stream.first)}) {
+			fill(fd);
+			EXPECT_EQ(fcntl(fd, F_SETFL, 0), 0);
+		}
+
+#ifndef LACKS_UNNAMED_SEMAPHORES
+		EXPECT_EQ(sem_init(&semaphore, 0, 0), 0);
+#endif
+	}
+
+	Pipe pipe, full_pipe;
+	UdpPair datagram;
+	TcpPair stream;
+	UnixPair full_stream;
+	Fd listener = listening_socket();
+	sem_t semaphore;
+};
+
+struct BlockingCall {
+	const char *name;
+	/** Calls the function and returns its error, 0 for success. */
+	int (*call)(Silence &silence);
+	/** What lets the call succeed. A call without it ends with EINTR even for handlers with SA_RESTART. */
+	void (*finish)(Silence &silence);
+};
+
+template<class Result>
+int error_of(Result result)
+{
+	return result == static_cast<Result>(-1) ? errno : 0;
+}
+
+/** Reads for a while so that the other side has room again. */
+inline void drain(int fd)
+{
+	EXPECT_EQ(fcntl(fd, F_SETFL, O_NONBLOCK), 0);
+	std::vector<char> data(1 << 20);
+
+	for (int i = 0; i < 20; i++) {
+		while (read(fd, data.data(), data.size()) > 0) {}
+
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+}
+
+inline std::vector<BlockingCall> blocking_calls()
+{
+	std::vector<BlockingCall> calls;
+	const auto add = [&](const char *name, int (*call)(Silence &), void (*finish)(Silence &) = nullptr) {
+		calls.push_back({name, call, finish});
+	};
+	static char byte;
+	static const timespec long_time{30, 0};
+
+	add("Nanosleep", [](Silence &) { return error_of(nanosleep(&long_time, nullptr)); });
+	add("Usleep", [](Silence &) { return error_of(usleep(30000000)); });
+	add("Pause", [](Silence &) { return error_of(pause()); });
+	add("Poll", [](Silence & s) {
+		pollfd entry{s.pipe.reader, POLLIN, 0};
+		return error_of(poll(&entry, 1, 30000));
+	});
+	add("PollWithoutTimeout", [](Silence & s) {
+		pollfd entry{s.datagram.first, POLLIN, 0};
+		return error_of(poll(&entry, 1, -1));
+	});
+	add("Select", [](Silence &) {
+		timeval time{30, 0};
+		return error_of(select(0, nullptr, nullptr, nullptr, &time));
+	});
+	add("Pselect", [](Silence &) { return error_of(pselect(0, nullptr, nullptr, nullptr, &long_time, nullptr)); });
+#ifndef LACKS_PPOLL
+	add("Ppoll", [](Silence & s) {
+		pollfd entry{s.pipe.reader, POLLIN, 0};
+		return error_of(ppoll(&entry, 1, &long_time, nullptr));
+	});
+#endif
+#ifndef LACKS_CLOCK_NANOSLEEP
+	add("ClockNanosleep", [](Silence &) { return clock_nanosleep(CLOCK_MONOTONIC, 0, &long_time, nullptr); });
+	add("ClockNanosleepUntil", [](Silence &) {
+		const timespec deadline = in_ms(CLOCK_REALTIME, 30000);
+		return clock_nanosleep(CLOCK_REALTIME, TIMER_ABSTIME, &deadline, nullptr);
+	});
+#endif
+#ifndef LACKS_REALTIME_SIGNALS
+	add("Sigtimedwait", [](Silence &) {
+		const sigset_t set = set_of({SIGUSR2});
+		return error_of(sigtimedwait(&set, nullptr, &long_time));
+	});
+#endif
+
+	const auto to_pipe = [](Silence & s) { EXPECT_EQ(write(s.pipe.writer, "x", 1), 1); };
+	const auto to_datagram = [](Silence & s) { EXPECT_EQ(write(s.datagram.second, "x", 1), 1); };
+	const auto to_stream = [](Silence & s) { EXPECT_EQ(write(s.stream.second, "x", 1), 1); };
+	add("ReadPipe", [](Silence & s) { return error_of(read(s.pipe.reader, &byte, 1)); }, to_pipe);
+	add("ReadvPipe", [](Silence & s) {
+		const iovec part{&byte, 1};
+		return error_of(readv(s.pipe.reader, &part, 1));
+	}, to_pipe);
+	add("ReadSocket", [](Silence & s) { return error_of(read(s.stream.first, &byte, 1)); }, to_stream);
+	add("Recv", [](Silence & s) { return error_of(recv(s.datagram.first, &byte, 1, 0)); }, to_datagram);
+	add("Recvfrom", [](Silence & s) { return error_of(recvfrom(s.stream.first, &byte, 1, 0, nullptr, nullptr)); }, to_stream);
+	add("Recvmsg", [](Silence & s) {
+		iovec part{&byte, 1};
+		msghdr message{};
+		message.msg_iov = &part;
+		message.msg_iovlen = 1;
+		return error_of(recvmsg(s.datagram.first, &message, 0));
+	}, to_datagram);
+	add("WritePipe", [](Silence & s) { return error_of(write(s.full_pipe.writer, "x", 1)); },
+	[](Silence & s) { drain(s.full_pipe.reader); });
+	add("Send", [](Silence & s) { return error_of(send(s.full_stream.first, "x", 1, 0)); },
+	[](Silence & s) { drain(s.full_stream.second); });
+	add("Accept", [](Silence & s) { return error_of(int(Fd{accept(s.listener, nullptr, nullptr)})); }, [](Silence & s) {
+		EXPECT_EQ(connect_to(Fd{socket(AF_INET, SOCK_STREAM, 0)}, address_of(s.listener)), 0);
+	});
+#ifndef LACKS_UNNAMED_SEMAPHORES
+	add("SemWait", [](Silence & s) { return error_of(sem_wait(&s.semaphore)); },
+	[](Silence & s) { EXPECT_EQ(sem_post(&s.semaphore), 0); });
+	add("SemTimedwait", [](Silence & s) {
+		const timespec deadline = in_ms(CLOCK_REALTIME, 30000);
+		return error_of(sem_timedwait(&s.semaphore, &deadline));
+	});
+#endif
+	return calls;
+}
+
+inline std::string call_name(const testing::TestParamInfo<BlockingCall> &call) { return call.param.name; }
+
+} // namespace conformance

@@ -37,6 +37,7 @@
  * Signals within the process: handlers, masks, waiting, and calls that a signal ends early.
  */
 
+#include "blocking.h"
 #include "clocks.h"
 #include "known_limits.h"
 #include "reference_gaps.h"
@@ -47,20 +48,20 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <poll.h>
-#include <semaphore.h>
 #include <string.h>
 #include <sys/select.h>
-#include <sys/uio.h>
 
 #include <functional>
 #include <set>
 
 using conformance::Blocked;
+using conformance::BlockingCall;
 using conformance::Fd;
 using conformance::from_nanoseconds;
 using conformance::Handler;
 using conformance::in_ms;
 using conformance::Pipe;
+using conformance::Silence;
 using conformance::set_of;
 using conformance::Stopwatch;
 using conformance::Thread;
@@ -310,12 +311,14 @@ TEST(Signal, ReachesTheThreadItIsSentTo)
 		EXPECT_NE(pthread_equal(Handler::thread, target.id()), 0);
 	}
 
-	// THEN: number 0 only asks whether the thread is there, also after its end
-	EXPECT_EQ(pthread_kill(target.id(), 0), 0);
-	stop = true;
-	std::this_thread::sleep_for(std::chrono::milliseconds(50));
+	// THEN: number 0 only asks whether the thread is there. It is, until somebody joins it
 	EXPECT_EQ(pthread_kill(target.id(), 0), 0);
 	EXPECT_EQ(pthread_kill(pthread_self(), 1000), EINVAL);
+	stop = true;
+#ifndef LACKS_ZOMBIE_THREADS
+	std::this_thread::sleep_for(std::chrono::milliseconds(50));
+	EXPECT_EQ(pthread_kill(target.id(), 0), 0);
+#endif
 }
 
 TEST(Signal, ReachesAThreadThatOnlyComputes)
@@ -384,7 +387,8 @@ TEST(Signal, KillSendsToTheProcess)
 
 	// THEN: the other one handles it
 	EXPECT_EQ(Handler::calls, 2);
-	EXPECT_NE(pthread_equal(Handler::thread, other.id()), 0);
+	EXPECT_NE(pthread_equal(Handler::thread, other.id()), 0)
+			<< (pthread_equal(Handler::thread, pthread_self()) ? "handled by the thread that blocks it" : "handled by a third thread");
 	stop = true;
 }
 
@@ -520,134 +524,6 @@ TEST(Signal, AHandlerCanGetTheValue)
 
 #endif // LACKS_REALTIME_SIGNALS
 
-namespace
-{
-
-/** What blocking functions wait for in the tests below: nothing of it ever happens by itself. */
-struct Silence {
-	Silence()
-	{
-		for (int fd : {static_cast<int>(full_pipe.writer), static_cast<int>(full_stream.first)}) {
-			conformance::fill(fd);
-			EXPECT_EQ(fcntl(fd, F_SETFL, 0), 0);
-		}
-
-#ifndef LACKS_UNNAMED_SEMAPHORES
-		EXPECT_EQ(sem_init(&semaphore, 0, 0), 0);
-#endif
-	}
-
-	Pipe pipe, full_pipe;
-	conformance::UdpPair datagram;
-	conformance::TcpPair stream;
-	conformance::UnixPair full_stream;
-	Fd listener = conformance::listening_socket();
-	sem_t semaphore;
-};
-
-struct BlockingCall {
-	const char *name;
-	/** Calls the function and returns its error, 0 for success. */
-	int (*call)(Silence &silence);
-	/** What lets the call succeed. A call without it ends with EINTR even for handlers with SA_RESTART. */
-	void (*finish)(Silence &silence);
-};
-
-template<class Result>
-int error_of(Result result)
-{
-	return result == static_cast<Result>(-1) ? errno : 0;
-}
-
-/** Reads for a while so that the other side has room again. */
-void drain(int fd)
-{
-	EXPECT_EQ(fcntl(fd, F_SETFL, O_NONBLOCK), 0);
-	std::vector<char> data(1 << 20);
-
-	for (int i = 0; i < 20; i++) {
-		while (read(fd, data.data(), data.size()) > 0) {}
-
-		std::this_thread::sleep_for(std::chrono::milliseconds(1));
-	}
-}
-
-char byte;
-
-const BlockingCall blocking_calls[] {
-	{"Nanosleep", [](Silence &) { const timespec time{30, 0}; return error_of(nanosleep(&time, nullptr)); }, nullptr},
-	{"Usleep", [](Silence &) { return error_of(usleep(30000000)); }, nullptr},
-	{"Poll", [](Silence & s) { pollfd p{s.pipe.reader, POLLIN, 0}; return error_of(poll(&p, 1, 30000)); }, nullptr},
-	{"PollWithoutTimeout", [](Silence & s) { pollfd p{s.datagram.first, POLLIN, 0}; return error_of(poll(&p, 1, -1)); }, nullptr},
-	{"Select", [](Silence &) { timeval time{30, 0}; return error_of(select(0, nullptr, nullptr, nullptr, &time)); }, nullptr},
-	{"Pselect", [](Silence &) { const timespec time{30, 0}; return error_of(pselect(0, nullptr, nullptr, nullptr, &time, nullptr)); }, nullptr},
-	{"Pause", [](Silence &) { return error_of(pause()); }, nullptr},
-#ifndef LACKS_PPOLL
-	{"Ppoll", [](Silence & s) { pollfd p{s.pipe.reader, POLLIN, 0}; const timespec time{30, 0}; return error_of(ppoll(&p, 1, &time, nullptr)); }, nullptr},
-#endif
-#ifndef LACKS_CLOCK_NANOSLEEP
-	{"ClockNanosleep", [](Silence &) { const timespec time{30, 0}; return clock_nanosleep(CLOCK_MONOTONIC, 0, &time, nullptr); }, nullptr},
-	{"ClockNanosleepUntil", [](Silence &) { const timespec time = in_ms(CLOCK_REALTIME, 30000); return clock_nanosleep(CLOCK_REALTIME, TIMER_ABSTIME, &time, nullptr); }, nullptr},
-#endif
-#ifndef LACKS_REALTIME_SIGNALS
-	{"Sigtimedwait", [](Silence &) { const sigset_t set = set_of({SIGUSR2}); const timespec time{30, 0}; return error_of(sigtimedwait(&set, nullptr, &time)); }, nullptr},
-#endif
-	{
-		"ReadPipe", [](Silence & s) { return error_of(read(s.pipe.reader, &byte, 1)); },
-		[](Silence & s) { EXPECT_EQ(write(s.pipe.writer, "x", 1), 1); }
-	},
-	{
-		"ReadvPipe", [](Silence & s) { const iovec part{&byte, 1}; return error_of(readv(s.pipe.reader, &part, 1)); },
-		[](Silence & s) { EXPECT_EQ(write(s.pipe.writer, "x", 1), 1); }
-	},
-	{
-		"WritePipe", [](Silence & s) { return error_of(write(s.full_pipe.writer, "x", 1)); },
-		[](Silence & s) { drain(s.full_pipe.reader); }
-	},
-	{
-		"ReadSocket", [](Silence & s) { return error_of(read(s.stream.first, &byte, 1)); },
-		[](Silence & s) { EXPECT_EQ(write(s.stream.second, "x", 1), 1); }
-	},
-	{
-		"Recv", [](Silence & s) { return error_of(recv(s.datagram.first, &byte, 1, 0)); },
-		[](Silence & s) { EXPECT_EQ(write(s.datagram.second, "x", 1), 1); }
-	},
-	{
-		"Recvfrom", [](Silence & s) { return error_of(recvfrom(s.stream.first, &byte, 1, 0, nullptr, nullptr)); },
-		[](Silence & s) { EXPECT_EQ(write(s.stream.second, "x", 1), 1); }
-	},
-	{
-		"Recvmsg", [](Silence & s)
-		{
-			iovec part{&byte, 1};
-			msghdr message{};
-			message.msg_iov = &part;
-			message.msg_iovlen = 1;
-			return error_of(recvmsg(s.datagram.first, &message, 0));
-		},
-		[](Silence & s) { EXPECT_EQ(write(s.datagram.second, "x", 1), 1); }
-	},
-	{
-		"Send", [](Silence & s) { return error_of(send(s.full_stream.first, "x", 1, 0)); },
-		[](Silence & s) { drain(s.full_stream.second); }
-	},
-	{
-		"Accept", [](Silence & s) { return error_of(int(Fd{accept(s.listener, nullptr, nullptr)})); },
-		[](Silence & s) { EXPECT_EQ(conformance::connect_to(Fd{socket(AF_INET, SOCK_STREAM, 0)}, conformance::address_of(s.listener)), 0); }
-	},
-#ifndef LACKS_UNNAMED_SEMAPHORES
-	{
-		"SemWait", [](Silence & s) { return error_of(sem_wait(&s.semaphore)); },
-		[](Silence & s) { EXPECT_EQ(sem_post(&s.semaphore), 0); }
-	},
-	{"SemTimedwait", [](Silence & s) { const timespec time = in_ms(CLOCK_REALTIME, 30000); return error_of(sem_timedwait(&s.semaphore, &time)); }, nullptr},
-#endif
-};
-
-std::string call_name(const testing::TestParamInfo<BlockingCall> &call) { return call.param.name; }
-
-} // namespace
-
 class Interruption : public testing::TestWithParam<BlockingCall>
 {
 };
@@ -662,10 +538,11 @@ TEST_P(Interruption, EndsTheCallWithEintr)
 	const Stopwatch time;
 	Thread waiting([&] { result = GetParam().call(silence); });
 
-	// WHEN: it gets signals until the call returns. The first one may come before the call has begun
+	// WHEN: it gets signals until the call returns. The first one may come before the call has begun, the last one
+	// after the end of the thread
 	while (result == -1 && time.seconds() < 20) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(10));
-		EXPECT_EQ(pthread_kill(waiting.id(), SIGUSR1), 0);
+		pthread_kill(waiting.id(), SIGUSR1);
 	}
 
 	// THEN: the handler has run and the call says why it ended
@@ -707,13 +584,13 @@ TEST_P(Interruption, RestartsTheCallIfTheHandlerWantsIt)
 
 	while (result == -1 && time.seconds() < 20) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(10));
-		EXPECT_EQ(pthread_kill(waiting.id(), SIGUSR1), 0);
+		pthread_kill(waiting.id(), SIGUSR1);
 	}
 
 	EXPECT_EQ(result, EINTR);
 }
 
-INSTANTIATE_TEST_SUITE_P(Signal, Interruption, testing::ValuesIn(blocking_calls), call_name);
+INSTANTIATE_TEST_SUITE_P(Signal, Interruption, testing::ValuesIn(conformance::blocking_calls()), conformance::call_name);
 
 TEST(Signal, AnInterruptedSleepTellsTheRest)
 {
@@ -848,14 +725,19 @@ TEST(Signal, PollCanTakeAMaskForItsTime)
 
 TEST(SignalText, NamesTheSignalOnTheErrorOutput)
 {
-	EXPECT_EQ(captured_errors([] { psignal(SIGINT, "stopped"); }), std::string("stopped: ") + strsignal(SIGINT) + "\n");
+	const std::string text = captured_errors([] { psignal(SIGINT, "stopped"); });
+	EXPECT_EQ(text.find("stopped: "), 0u);
+	EXPECT_EQ(text.back(), '\n');
+#ifndef LACKS_PSIGNAL_TEXT
+	EXPECT_EQ(text, std::string("stopped: ") + strsignal(SIGINT) + "\n");
+#endif
 #ifndef LACKS_PSIGINFO
 	siginfo_t info {};
 	info.si_signo = SIGINT;
 	info.si_code = SI_USER;
-	const std::string text = captured_errors([&] { psiginfo(&info, "stopped"); });
-	EXPECT_EQ(text.find("stopped: "), 0u);
-	EXPECT_NE(text.find(strsignal(SIGINT)), std::string::npos);
+	const std::string more = captured_errors([&] { psiginfo(&info, "stopped"); });
+	EXPECT_EQ(more.find("stopped: "), 0u);
+	EXPECT_NE(more.find(strsignal(SIGINT)), std::string::npos);
 #endif
 }
 

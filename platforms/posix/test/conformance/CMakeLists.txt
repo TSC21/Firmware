@@ -99,6 +99,7 @@ endif()
 
 foreach(topic
 		barrier
+		cancel
 		clock
 		condition
 		descriptor

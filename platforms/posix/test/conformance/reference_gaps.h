@@ -93,11 +93,13 @@
 #define LACKS_POLL_WITHOUT_EVENTS // an entry with no events gets no POLLHUP or POLLNVAL either
 #define LACKS_POLLPRI             // urgent data of a TCP socket is not reported
 #define LACKS_PSELECT_EINVAL      // a thousand million nanoseconds are taken as a second
+#define LACKS_PSIGNAL_TEXT        // psignal() and strsignal() use different texts
 #define LACKS_REALPATH_ENOTDIR    // a slash behind the name of a file is ignored
 #define LACKS_SCHEDULING_CHECKS   // any number is a policy and a priority
 #define LACKS_SIGNAL_SET_CHECKS   // any number is a signal for sigaddset(), sigdelset() and sigismember()
 #define LACKS_SO_ACCEPTCONN       // the option is defined, but asking for it fails
 #define LACKS_UTIMENS_EINVAL      // a thousand million nanoseconds are accepted
+#define LACKS_ZOMBIE_THREADS      // pthread_kill() fails with ESRCH for a thread that has ended
 
 #elif defined(__linux__)
 
