@@ -57,16 +57,16 @@
 #define EXPECT_ERRNO(call, ...) \
 	do { \
 		errno = 0; \
-		const long long errno_result = static_cast<long long>(call); \
-		EXPECT_TRUE(conformance::failed_with(errno_result == -1, errno, __VA_ARGS__)) << #call << " returned " << errno_result; \
+		const conformance::Outcome outcome{static_cast<long long>(call), errno}; \
+		EXPECT_TRUE(outcome.failed_with(__VA_ARGS__)) << #call; \
 	} while (false)
 
 /** The same for calls that return a null pointer. */
 #define EXPECT_NULL_ERRNO(call, ...) \
 	do { \
 		errno = 0; \
-		const bool errno_null = (call) == nullptr; \
-		EXPECT_TRUE(conformance::failed_with(errno_null, errno, __VA_ARGS__)) << #call; \
+		const conformance::Outcome outcome{(call) == nullptr ? -1 : 0, errno}; \
+		EXPECT_TRUE(outcome.failed_with(__VA_ARGS__)) << #call; \
 	} while (false)
 
 /** Defines a function that a test runs in a process of its own with conformance::spawn(). */
@@ -78,12 +78,14 @@
 namespace conformance
 {
 
-testing::AssertionResult failed_with(bool failed, int error, std::initializer_list<int> expected);
+/** What a call returned and left in errno. The braces of the macros above guarantee the order. */
+struct Outcome {
+	long long result;
+	int error;
 
-inline testing::AssertionResult failed_with(bool failed, int error, int expected)
-{
-	return failed_with(failed, error, {expected});
-}
+	testing::AssertionResult failed_with(std::initializer_list<int> expected) const;
+	testing::AssertionResult failed_with(int expected) const { return failed_with({expected}); }
+};
 
 /** A folder of its own for each test, removed with everything in it. */
 class TempFolder : public testing::Test

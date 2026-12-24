@@ -100,6 +100,7 @@ endif()
 foreach(topic
 		descriptor
 		file
+		socket
 		thread
 	)
 	px4_add_unit_gtest(SRC test_${topic}.cpp LINKLIBS posix_conformance)
