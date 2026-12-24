@@ -119,6 +119,7 @@ foreach(topic
 		pipe
 		poll
 		process
+		px4
 		rwlock
 		semaphore
 		signal

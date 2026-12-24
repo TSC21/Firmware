@@ -46,13 +46,17 @@
 namespace conformance
 {
 
+/** Where a limit applies: in every build for Windows, or only with the C++ runtime of Microsoft (MSVC, clang-cl). */
+enum class Where { Windows, MicrosoftRuntime };
+
 struct Limit {
 	const char *interfaces;
 	const char *behaviour;
 	const char *reason;
+	Where where{Where::Windows};
 };
 
-/** Whether the limit applies here: always on Windows, never elsewhere. Says so in the output of the test. */
+/** Whether the limit applies here. Says so in the output of the test. */
 bool applies(const Limit &limit);
 
 namespace limits
@@ -77,6 +81,12 @@ constexpr Limit signal_delivery{
 	"pthread_kill(), kill() and sigqueue() to a thread that computes",
 	"the handler runs when the thread next calls a function of the layer that can block or that changes its mask",
 	"Windows cannot make a running thread call a function"};
+
+constexpr Limit thread_ends{
+	"pthread_create() and pthread_join() while a thread_local destructor of another thread runs",
+	"wait until that destructor has ended",
+	"The runtime of Microsoft calls these destructors while Windows lets no other thread start or end",
+	Where::MicrosoftRuntime};
 
 constexpr Limit signals_to_others{
 	"kill() to another process",

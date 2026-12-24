@@ -111,6 +111,13 @@ testing::AssertionResult Outcome::failed_with(std::initializer_list<int> expecte
 bool applies([[maybe_unused]] const Limit &limit)
 {
 #ifdef _WIN32
+#ifndef _MSC_VER
+
+	if (limit.where == Where::MicrosoftRuntime) {
+		return false;
+	}
+
+#endif
 	printf("[  LIMIT   ] %s: %s. %s.\n", limit.interfaces, limit.behaviour, limit.reason);
 	return true;
 #else
