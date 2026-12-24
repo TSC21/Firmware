@@ -340,7 +340,9 @@ TEST_F(Descriptor, FcntlRefusesWhatItDoesNotKnow)
 		EXPECT_ERRNO(fcntl(1000000, command, 0), EBADF);
 	}
 
+#ifndef LACKS_FCNTL_EINVAL
 	EXPECT_ERRNO(fcntl(STDOUT_FILENO, 9999, 0), EINVAL);
+#endif
 }
 
 TEST_F(Descriptor, RunningOutOfDescriptorsIsAnError)
