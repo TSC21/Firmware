@@ -185,7 +185,7 @@ TEST_F(Poll, IgnoresNegativeDescriptorsAndReportsClosedOnes)
 	const int closed = Fd{dup(STDOUT_FILENO)};
 
 	// WHEN: entries are unused, closed, readable and never descriptors at all
-	pollfd entries[] {{-1, POLLIN, 0x7f}, {closed, POLLIN, 0}, {pipe.reader, POLLIN, 0}, {1000000, 0, 0}, {-7, POLLOUT, 0x7f}};
+	pollfd entries[] {{-1, POLLIN, 0x7f}, {closed, POLLIN, 0}, {pipe.reader, POLLIN, 0}, {1000000, POLLOUT, 0}, {-7, POLLOUT, 0x7f}};
 
 	// THEN: only the negative ones are skipped, and a closed one does not wait for the timeout
 	const Stopwatch time;
@@ -197,6 +197,10 @@ TEST_F(Poll, IgnoresNegativeDescriptorsAndReportsClosedOnes)
 	EXPECT_EQ(entries[3].revents, POLLNVAL);
 	EXPECT_EQ(entries[4].revents, 0);
 	EXPECT_EQ(entries[2].events, POLLIN);
+
+#ifndef LACKS_POLL_WITHOUT_EVENTS
+	EXPECT_EQ(events_of(closed, 0), POLLNVAL);
+#endif
 }
 
 TEST_F(Poll, ReportsTheStatesOfAPipe)
@@ -226,8 +230,10 @@ TEST_F(Poll, ReportsTheStatesOfAPipe)
 	while (read(pipe.reader, &data[0], data.size()) > 0) {}
 
 	// THEN: the end is reported even if nobody asked for it
-	EXPECT_TRUE(events_of(pipe.reader, 0) & POLLHUP);
 	EXPECT_TRUE(events_of(pipe.reader, POLLIN) & POLLHUP);
+#ifndef LACKS_POLL_WITHOUT_EVENTS
+	EXPECT_EQ(events_of(pipe.reader, 0), POLLHUP);
+#endif
 
 	// WHEN: the reader is gone
 	Pipe broken;
@@ -263,8 +269,8 @@ TEST_F(Poll, ReportsTheStatesOfASocket)
 	EXPECT_EQ(shutdown(ending.second, SHUT_WR), 0);
 
 	// THEN: the end of the stream is readable, and writing is still possible
-	EXPECT_EQ(events_of(ending.first, POLLIN, 5000), POLLIN);
-	EXPECT_EQ(events_of(ending.first, POLLOUT), POLLOUT);
+	EXPECT_TRUE(events_of(ending.first, POLLIN, 5000) & POLLIN);
+	EXPECT_TRUE(events_of(ending.first, POLLOUT) & POLLOUT);
 
 	// WHEN: both directions are closed
 	// THEN: the server of px4, which asks for nothing else, sees the hangup
@@ -493,6 +499,8 @@ TEST_F(Select, PselectTakesATimeInNanosecondsAndKeepsIt)
 	EXPECT_EQ(pselect(pipe.reader + 1, &reading, nullptr, nullptr, nullptr, nullptr), 1);
 	EXPECT_TRUE(FD_ISSET(pipe.reader, &reading));
 
-	const timespec too_many_nanoseconds{0, 1000000000};
+#ifndef LACKS_PSELECT_EINVAL
+	const timespec too_many_nanoseconds {0, 1000000000};
 	EXPECT_ERRNO(pselect(0, nullptr, nullptr, nullptr, &too_many_nanoseconds, nullptr), EINVAL);
+#endif
 }

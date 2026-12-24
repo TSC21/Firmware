@@ -34,21 +34,25 @@
 /**
  * @file reference_gaps.h
  *
- * What the reference systems lack, so that the tests of the rest can run there.
+ * What the reference systems lack or do in another way than the standard says, so that the rest can be tested there.
  *
  * Windows never appears in this file: on Windows every interface is required, and a test that uses a missing one
- * fails to compile. The interfaces that the layer leaves out on purpose are in absent.cpp.
+ * fails to compile. What the layer leaves out on purpose is in absent.cpp, what it does in part in known_limits.h.
  */
 
 #pragma once
 
+#include <stdlib.h>
+
 #if defined(__APPLE__)
+// Functions, options and flags that are not there
 #define LACKS_ACCEPT4
 #define LACKS_CLOCK_NANOSLEEP
 #define LACKS_COND_CLOCKWAIT
 #define LACKS_CONDATTR_CLOCK
 #define LACKS_DUP3
 #define LACKS_PIPE2
+#define LACKS_POSIX_FALLOCATE
 #define LACKS_PPOLL
 #define LACKS_PTHREAD_GETCPUCLOCKID
 #define LACKS_PTHREAD_SETSCHEDPRIO
@@ -56,8 +60,18 @@
 #define LACKS_SEM_CLOCKWAIT
 #define LACKS_SO_DOMAIN
 #define LACKS_SOCK_FLAGS
+#define LACKS_STATFS
 #define LACKS_TCP_KEEPIDLE
 #define LACKS_THREAD_NAMES
 #define LACKS_TIMED_LOCKS
 #define LACKS_UNNAMED_SEMAPHORES
+
+#define LACKS_COND_WAIT_EPERM     // waiting without the mutex fails with EINVAL
+#define LACKS_FCNTL_EINVAL        // an unknown command for a pipe fails with EBADF
+#define LACKS_POLL_WITHOUT_EVENTS // an entry with no events gets no POLLHUP or POLLNVAL either
+#define LACKS_PSELECT_EINVAL      // a thousand million nanoseconds are taken as a second
+#endif
+
+#if defined(__linux__)
+#define LACKS_PWRITE_BESIDE_APPEND // a file with O_APPEND is written at its end, "BUGS" in pwrite(2)
 #endif

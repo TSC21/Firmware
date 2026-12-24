@@ -128,10 +128,12 @@ TEST(Condition, WaitGivesTheMutexBackAndTakesItAgain)
 	EXPECT_EQ(pthread_mutex_lock(&mutex), EDEADLK);
 	EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
 
+#ifndef LACKS_COND_WAIT_EPERM
 	// THEN: without it, waiting is an error
 	EXPECT_EQ(pthread_cond_wait(&condition, &mutex), EPERM);
 	const timespec deadline = in_ms(CLOCK_REALTIME, 1000);
 	EXPECT_EQ(pthread_cond_timedwait(&condition, &mutex, &deadline), EPERM);
+#endif
 
 	other.join();
 	EXPECT_EQ(pthread_cond_destroy(&condition), 0);

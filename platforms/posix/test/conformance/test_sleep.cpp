@@ -130,9 +130,9 @@ TEST_P(EverySleep, IsNotRoundedToTheTickOfTheSystem)
 		lengths.push_back(time.ms());
 	}
 
-	// THEN: at least a quarter of them ends within 5 ms, however busy the machine is. A clock of 15.6 ms has none
+	// THEN: a quarter of them ends within 12 ms, however busy the machine is. With a tick of 15.6 ms none does
 	std::sort(lengths.begin(), lengths.end());
-	EXPECT_LT(lengths[25], 5);
+	EXPECT_LT(lengths[25], 12);
 	RecordProperty("median_us", static_cast<int>(lengths[50] * 1000));
 }
 

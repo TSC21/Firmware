@@ -57,7 +57,7 @@ namespace
 
 /** A mutex of a given type that is destroyed at the end of the scope. */
 struct Mutex {
-	explicit Mutex(int type = PTHREAD_MUTEX_DEFAULT, bool robust = false)
+	explicit Mutex(int type = PTHREAD_MUTEX_DEFAULT, [[maybe_unused]] bool robust = false)
 	{
 		pthread_mutexattr_t attributes;
 		EXPECT_EQ(pthread_mutexattr_init(&attributes), 0);
