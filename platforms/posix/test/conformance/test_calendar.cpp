@@ -272,7 +272,11 @@ TEST(Calendar, DatesHaveManyFormats)
 	// THEN: a text that does not fit gives 0
 	char text[11];
 	EXPECT_EQ(strftime(text, sizeof(text), "%F", &value), 10u);
+	errno = 0;
 	EXPECT_EQ(strftime(text, 10, "%F", &value), 0u);
+#ifndef LACKS_STRFTIME_ERANGE
+	EXPECT_EQ(errno, ERANGE);
+#endif
 
 	EXPECT_STREQ(asctime(&value), "Thu Mar  5 14:07:09 2026\n");
 	EXPECT_STREQ(ctime(&seconds), "Thu Mar  5 14:07:09 2026\n");

@@ -282,6 +282,14 @@ TEST(Machine, TellsWhatAProcessMayUse)
 	EXPECT_ERRNO(getrlimit(static_cast<decltype(RLIMIT_AS)>(9999), &limit), EINVAL);
 	rlimit wrong{2, 1};
 	EXPECT_ERRNO(setrlimit(RLIMIT_CORE, &wrong), EINVAL);
+
+	// THEN: only the superuser can raise the upper limit
+	EXPECT_EQ(getrlimit(RLIMIT_NOFILE, &limit), 0);
+
+	if (geteuid() != 0 && limit.rlim_max != RLIM_INFINITY) {
+		limit.rlim_max++;
+		EXPECT_ERRNO(setrlimit(RLIMIT_NOFILE, &limit), EPERM);
+	}
 }
 
 TEST(Machine, CountsWhatAProcessHasUsed)
@@ -332,4 +340,6 @@ TEST(Machine, LetsAProcessStepBack)
 
 	EXPECT_ERRNO(getpriority(9999, 0), EINVAL);
 	EXPECT_ERRNO(setpriority(9999, 0, 0), EINVAL);
+	EXPECT_ERRNO(getpriority(PRIO_PROCESS, 0x7ffffff0), ESRCH);
+	EXPECT_ERRNO(setpriority(PRIO_PROCESS, 0x7ffffff0, 0), ESRCH);
 }

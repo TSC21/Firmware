@@ -422,6 +422,13 @@ TEST_F(Stream, LinesCanHaveAnyLength)
 	EXPECT_EQ(getdelim(&line, &size, '\0', parts.get()), 3);
 	EXPECT_STREQ(line, "bc");
 	EXPECT_EQ(getdelim(&line, &size, '\0', parts.get()), -1);
+
+	// WHEN: there is no place for the line or its size
+	char **volatile no_line = nullptr;
+	size_t *volatile no_size = nullptr;
+	EXPECT_ERRNO(getline(no_line, &size, parts.get()), EINVAL);
+	EXPECT_ERRNO(getline(&line, no_size, parts.get()), EINVAL);
+	EXPECT_ERRNO(getdelim(no_line, &size, ' ', parts.get()), EINVAL);
 	free(line);
 }
 
@@ -617,7 +624,11 @@ TEST_F(Stream, CanWriteToMemory)
 		// WHEN: more is written than there is room for
 		// THEN: that is an error, and the byte behind the buffer stays as it is
 		EXPECT_EQ(fseek(stream, 0, SEEK_END), 0);
+		errno = 0;
 		EXPECT_FALSE(fputs("defghijkl", stream) >= 0 && fflush(stream) == 0);
+#ifndef LACKS_FULL_BUFFER_ERROR
+		EXPECT_EQ(errno, ENOSPC);
+#endif
 		fclose(stream);
 		EXPECT_EQ(buffer[8], '9');
 	}
@@ -699,17 +710,36 @@ TEST_F(Stream, ErrorsHaveATextOnTheErrorOutput)
 
 TEST_F(Stream, WritingErrorsAreReported)
 {
-	// GIVEN: a stream whose reader is gone
 	const auto handler = signal(SIGPIPE, SIG_IGN);
-	Pipe pipe;
-	pipe.reader.reset();
-	FILE *const stream = fdopen(pipe.writer.release(), "w");
-	ASSERT_NE(stream, nullptr);
-	fputs("lost", stream);
-	errno = 0;
-	EXPECT_EQ(fflush(stream), EOF);
-	EXPECT_EQ(errno, EPIPE);
-	EXPECT_NE(ferror(stream), 0);
-	fclose(stream);
+	enum { Broken, Full, Closed };
+
+	for (int state : {Broken, Full, Closed}) {
+		// GIVEN: a stream whose reader is gone, does not read, or whose descriptor is closed
+		Pipe pipe;
+
+		if (state == Broken) {
+			pipe.reader.reset();
+
+		} else if (state == Full) {
+			conformance::fill(pipe.writer);
+		}
+
+		const int fd = pipe.writer.release();
+		FILE *const stream = fdopen(fd, "w");
+		ASSERT_NE(stream, nullptr);
+		EXPECT_GE(fputs("lost", stream), 0);
+
+		if (state == Closed) {
+			EXPECT_EQ(close(fd), 0);
+		}
+
+		// THEN: that comes out when the text is written, and the stream remembers it
+		EXPECT_ERRNO(fflush(stream), state == Broken ? EPIPE : state == Full ? EAGAIN : EBADF);
+		EXPECT_NE(ferror(stream), 0);
+		clearerr(stream);
+		EXPECT_EQ(ferror(stream), 0);
+		fclose(stream);
+	}
+
 	signal(SIGPIPE, handler);
 }

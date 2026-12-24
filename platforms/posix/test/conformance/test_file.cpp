@@ -533,64 +533,6 @@ TEST_F(File, StatKnowsWhatIsNoFile)
 	EXPECT_EQ(status_of(folder()).st_ino, status_of(folder() + "/.").st_ino);
 }
 
-TEST_F(File, NamesAreCheckedByEveryFunction)
-{
-	// GIVEN: names that cannot work
-	write_file(path("file"), "x");
-	const struct {
-		std::string name;
-		int error;
-	} names[] {
-		{"", ENOENT},
-		{path("missing"), ENOENT},
-		{path("missing/file"), ENOENT},
-		{path("file/below"), ENOTDIR},
-		{path("file/"), ENOTDIR},
-		{path(std::string(NAME_MAX + 1, 'n')), ENAMETOOLONG},
-	};
-	struct stat status {};
-	struct statvfs system {};
-	const timespec times[2] {{1000000000, 0}, {1000000000, 0}};
-	const timeval old_times[2] {{1000000000, 0}, {1000000000, 0}};
-	const struct {
-		const char *name;
-		std::function<int(const char *)> call;
-	} calls[] {
-		{"open", [](const char *p) { return open(p, O_RDONLY); }},
-		{"stat", [&](const char *p) { return stat(p, &status); }},
-		{"lstat", [&](const char *p) { return lstat(p, &status); }},
-		{"access", [](const char *p) { return access(p, F_OK); }},
-		{"truncate", [](const char *p) { return truncate(p, 0); }},
-		{"chmod", [](const char *p) { return chmod(p, 0644); }},
-		{"chown", [](const char *p) { return chown(p, getuid(), getgid()); }},
-		{"unlink", [](const char *p) { return unlink(p); }},
-		{"rename", [&](const char *p) { return rename(p, path("new").c_str()); }},
-		{"utimensat", [&](const char *p) { return utimensat(AT_FDCWD, p, times, 0); }},
-		{"utimes", [&](const char *p) { return utimes(p, old_times); }},
-		{"statvfs", [&](const char *p) { return statvfs(p, &system); }},
-		{"remove", [](const char *p) { return remove(p); }},
-	};
-
-	// THEN: each function says what is wrong with each of them
-	for (const auto &call : calls) {
-		for (const auto &name : names) {
-			SCOPED_TRACE(std::string(call.name) + " " + name.name);
-			EXPECT_ERRNO(call.call(name.name.c_str()), name.error);
-		}
-	}
-
-	EXPECT_EQ(read_file(path("file")), "x");
-
-	// THEN: a path that is too long as a whole is refused too
-	std::string deep;
-
-	while (deep.size() < 2 * PATH_MAX) {
-		deep += "folder/";
-	}
-
-	EXPECT_ERRNO(open((folder() + "/" + deep).c_str(), O_RDONLY), {ENAMETOOLONG, ENOENT});
-}
-
 TEST_F(File, NamesCanHaveAnyLetters)
 {
 	// WHEN: a file has a name with letters from everywhere

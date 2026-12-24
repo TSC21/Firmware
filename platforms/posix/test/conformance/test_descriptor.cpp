@@ -42,6 +42,7 @@
 #include "sockets.h"
 
 #include <fcntl.h>
+#include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 
@@ -379,6 +380,11 @@ TEST_F(Descriptor, RunningOutOfDescriptorsIsAnError)
 	const long limit = sysconf(_SC_OPEN_MAX);
 	ASSERT_GT(limit, 0);
 
+	// GIVEN: a client that waits at a port
+	const Fd listener = conformance::listening_socket();
+	const Fd client{socket(AF_INET, SOCK_STREAM, 0)};
+	EXPECT_EQ(conformance::connect_to(client, conformance::address_of(listener)), 0);
+
 	// WHEN: descriptors are created until it fails
 	std::vector<Fd> fds;
 	int error = 0;
@@ -398,18 +404,34 @@ TEST_F(Descriptor, RunningOutOfDescriptorsIsAnError)
 	// THEN: every function that needs one says so, and none takes half of a pair
 	EXPECT_EQ(error, EMFILE);
 	int pair[2];
+	std::string temporary = path("XXXXXX");
 	EXPECT_ERRNO(open("/dev/null", O_RDONLY), EMFILE);
+	EXPECT_ERRNO(openat(AT_FDCWD, "/dev/null", O_RDONLY), EMFILE);
+	EXPECT_ERRNO(creat(path("file").c_str(), 0644), EMFILE);
+	EXPECT_ERRNO(mkstemp(&temporary[0]), EMFILE);
 	EXPECT_ERRNO(socket(AF_INET, SOCK_DGRAM, 0), EMFILE);
+	EXPECT_ERRNO(accept(listener, nullptr, nullptr), EMFILE);
 	EXPECT_ERRNO(pipe(pair), EMFILE);
 	EXPECT_ERRNO(socketpair(AF_UNIX, SOCK_STREAM, 0, pair), EMFILE);
 	EXPECT_ERRNO(fcntl(STDOUT_FILENO, F_DUPFD, 0), EMFILE);
+	EXPECT_ERRNO(fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, 0), EMFILE);
+	EXPECT_ERRNO(shm_open("/conformance", O_CREAT | O_RDWR, 0600), EMFILE);
+	EXPECT_NULL_ERRNO(fopen("/dev/null", "r"), EMFILE);
+	EXPECT_NULL_ERRNO(tmpfile(), EMFILE);
+	EXPECT_NULL_ERRNO(popen("exit 0", "r"), EMFILE);
+#ifndef LACKS_PIPE2
+	EXPECT_ERRNO(pipe2(pair, O_CLOEXEC), EMFILE);
+#endif
+#ifndef LACKS_ACCEPT4
+	EXPECT_ERRNO(accept4(listener, nullptr, nullptr, 0), EMFILE);
+#endif
 
 	fds.pop_back();
 	EXPECT_ERRNO(pipe(pair), EMFILE);
 
-	// THEN: after a close there is room again
-	const Fd again{open("/dev/null", O_RDONLY)};
-	EXPECT_GE(again, 0);
+	// THEN: after a close there is room again, and the client is still there
+	const Fd again{accept(listener, nullptr, nullptr)};
+	EXPECT_GE(again, 0) << strerror(errno);
 
 	fds.clear();
 	EXPECT_EQ(setrlimit(RLIMIT_NOFILE, &saved), 0);

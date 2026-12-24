@@ -115,6 +115,7 @@ foreach(topic
 		mapping
 		math
 		mutex
+		name
 		netdb
 		pipe
 		poll

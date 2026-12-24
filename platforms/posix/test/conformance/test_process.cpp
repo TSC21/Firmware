@@ -537,6 +537,13 @@ TEST_F(Process, TheShellRunsCommands)
 	EXPECT_EQ(pclose(stream), 0);
 	EXPECT_EQ(read_file(path("output")), "!written");
 	EXPECT_NULL_ERRNO(popen("exit 0", "x"), EINVAL);
+
+	// WHEN: somebody else has taken the status of the command
+	// THEN: it is an error to ask for it
+	stream = popen("exit 0", "r");
+	ASSERT_NE(stream, nullptr);
+	EXPECT_GT(waitpid(-1, &status, 0), 0);
+	EXPECT_ERRNO(pclose(stream), ECHILD);
 }
 
 TEST_F(Process, TheSystemHasAName)

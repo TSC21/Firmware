@@ -398,6 +398,15 @@ public:
 		EXPECT_EQ(connect(last, reinterpret_cast<sockaddr *>(&_address), sizeof(_address)), 0);
 		last.reset();
 		EXPECT_EQ(pthread_join(_thread, nullptr), 0);
+
+		// A thread may be on its way out after its client is gone
+		const Stopwatch time;
+
+		while (_busy > 0 && time.seconds() < 20) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+
+		EXPECT_EQ(_busy, 0);
 	}
 
 	std::atomic<int> accepted{0};
@@ -420,10 +429,9 @@ private:
 				FILE *const stream = fdopen(client, "w");
 				setvbuf(stream, nullptr, _IOLBF, BUFSIZ);
 				pthread_t &thread = _threads[client];
-
-				if (pthread_create(&thread, nullptr, serve, stream) == 0) {
-					pthread_detach(thread);
-				}
+				_busy++;
+				EXPECT_EQ(pthread_create(&thread, nullptr, serve, stream), 0);
+				EXPECT_EQ(pthread_detach(thread), 0);
 
 				entries.push_back({client, POLLHUP, 0});
 				streams.push_back(stream);
@@ -454,10 +462,18 @@ private:
 		}
 	}
 
-	/** Reads a command that ends with a byte below 2, answers with lines and ends with a zero and the result. */
 	static void *serve(void *argument)
 	{
-		FILE *const stream = static_cast<FILE *>(argument);
+		// The last thing that the thread does, also when it is cancelled
+		pthread_cleanup_push([](void *) { _instance->_busy--; }, nullptr);
+		answer(static_cast<FILE *>(argument));
+		pthread_cleanup_pop(1);
+		return nullptr;
+	}
+
+	/** Reads a command that ends with a byte below 2, answers with lines and ends with a zero and the result. */
+	static void answer(FILE *stream)
+	{
 		const int fd = fileno(stream);
 		char command[256];
 		size_t length = 0;
@@ -466,8 +482,7 @@ private:
 			const ssize_t more = read(fd, command + length, sizeof(command) - length);
 
 			if (more <= 0) {
-				finish(fd);
-				return nullptr;
+				return finish(fd);
 			}
 
 			length += more;
@@ -491,7 +506,6 @@ private:
 		fwrite(end, sizeof(end), 1, stream);
 		fflush(stream);
 		finish(fd);
-		return nullptr;
 	}
 
 	static void finish(int fd)
@@ -510,6 +524,7 @@ private:
 	pthread_t _thread{};
 	std::mutex _mutex;
 	std::map<int, pthread_t> _threads;
+	std::atomic<int> _busy{0};
 	std::atomic<bool> _stop{false};
 };
 
