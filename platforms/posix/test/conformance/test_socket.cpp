@@ -288,12 +288,18 @@ TEST(Socket, BindGivesAPortAndGuardsIt)
 
 TEST(Socket, BindRefusesAddressesThatDoNotFit)
 {
-	const Fd fd{socket(AF_INET, SOCK_DGRAM, 0)};
-
 	// An address that is kept free for documentation belongs to no interface
 	sockaddr_in foreign = loopback();
 	foreign.sin_addr.s_addr = htonl(0xc0000201);
-	EXPECT_ERRNO(bind_to(fd, foreign), EADDRNOTAVAIL);
+	const Fd fd{socket(AF_INET, SOCK_DGRAM, 0)}, other{socket(AF_INET, SOCK_DGRAM, 0)};
+
+	if (applies(conformance::limits::foreign_address)) {
+		EXPECT_EQ(bind_to(other, foreign), 0);
+
+	} else {
+		EXPECT_ERRNO(bind_to(other, foreign), EADDRNOTAVAIL);
+	}
+
 
 	sockaddr_in wrong_family = loopback();
 	wrong_family.sin_family = AF_UNIX;
@@ -1132,8 +1138,13 @@ TEST(SocketOption, CanBeSetAndReadBack)
 #ifndef LACKS_TCP_KEEPIDLE
 
 	for (int name : {TCP_KEEPIDLE, TCP_KEEPINTVL, TCP_KEEPCNT}) {
-		EXPECT_EQ(set_option(fd, IPPROTO_TCP, name, 7), 0);
-		EXPECT_EQ(option(fd, IPPROTO_TCP, name), 7);
+		if (applies(conformance::limits::keepalive_times)) {
+			EXPECT_ERRNO(set_option(fd, IPPROTO_TCP, name, 7), ENOPROTOOPT);
+
+		} else {
+			EXPECT_EQ(set_option(fd, IPPROTO_TCP, name, 7), 0);
+			EXPECT_EQ(option(fd, IPPROTO_TCP, name), 7);
+		}
 	}
 
 #endif

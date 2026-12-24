@@ -216,6 +216,7 @@ ABSENT(toupper_l, (0, nullptr), ONE_LOCALE);
 
 // Left out because nobody calls them. They are options, or old functions with a better one next to them
 #define NO_CALLER "PX4 does not call it, and it is optional or obsolete"
+ABSENT(gettid, (), NO_CALLER);
 ABSENT(crypt, (constant, constant), NO_CALLER);
 ABSENT(encrypt, (text, 0), NO_CALLER);
 ABSENT(setkey, (constant), NO_CALLER);

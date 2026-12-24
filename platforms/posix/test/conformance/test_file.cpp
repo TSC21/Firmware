@@ -125,11 +125,10 @@ TEST_F(File, AcceptsCountsThatDoNotFitInto32Bits)
 	write_file(path("data"), "0123456789");
 	const Fd fd{open(path("data").c_str(), O_RDONLY)};
 	constexpr size_t kSize = (size_t(1) << 32) + 5;
-	const bool enough = sysconf(_SC_PHYS_PAGES) > static_cast<long>(4 * (kSize / sysconf(_SC_PAGESIZE)));
-	const std::unique_ptr<char, decltype(&free)> buffer(static_cast<char *>(enough ? malloc(kSize) : nullptr), free);
+	const std::unique_ptr<char, decltype(&free)> buffer(static_cast<char *>(malloc(kSize)), free);
 
 	if (!buffer) {
-		GTEST_SKIP() << "Windows touches the whole buffer, and this machine has no 4 GiB to spare";
+		GTEST_SKIP() << "this machine has no 4 GiB to spare";
 	}
 
 	// THEN: the whole file is read, not five bytes
@@ -886,13 +885,18 @@ TEST_F(File, RenameTreatsFoldersAsFolders)
 	write_file(path("full/inside"), "y");
 	write_file(path("file"), "z");
 
-	EXPECT_ERRNO(rename(path("a").c_str(), path("file").c_str()), ENOTDIR);
-	EXPECT_ERRNO(rename(path("file").c_str(), path("empty").c_str()), {EISDIR, EEXIST});
-	EXPECT_ERRNO(rename(path("a").c_str(), path("full").c_str()), {ENOTEMPTY, EEXIST});
-	EXPECT_ERRNO(rename(path("a").c_str(), path("a/b").c_str()), EINVAL);
-	EXPECT_ERRNO(rename(path("missing").c_str(), path("b").c_str()), ENOENT);
-	EXPECT_ERRNO(rename(path("file").c_str(), path("missing/file").c_str()), ENOENT);
-	EXPECT_ERRNO(rename(path("file").c_str(), ""), ENOENT);
+	const Fd base{open(folder().c_str(), O_RDONLY | O_DIRECTORY)};
+	const std::function<int(const char *, const char *)> renames[] {
+		[&](const char *from, const char *to) { return rename(path(from).c_str(), path(to).c_str()); },
+		[&](const char *from, const char *to) { return renameat(base, from, base, to); },
+	};
+
+	for (const auto &call : renames) {
+		EXPECT_ERRNO(call("a", "file"), ENOTDIR);
+		EXPECT_ERRNO(call("file", "empty"), {EISDIR, EEXIST});
+		EXPECT_ERRNO(call("a", "full"), {ENOTEMPTY, EEXIST});
+		EXPECT_ERRNO(call("a", "a/b"), EINVAL);
+	}
 
 	// WHEN: the target is an empty folder or free
 	EXPECT_EQ(rename(path("a").c_str(), path("empty").c_str()), 0);

@@ -46,8 +46,8 @@
 namespace conformance
 {
 
-/** Where a limit applies: in every build for Windows, or only with the C++ runtime of Microsoft (MSVC, clang-cl). */
-enum class Where { Windows, MicrosoftRuntime };
+/** Where a limit applies: always, only with the C++ runtime of Microsoft (MSVC, clang-cl), or only under Wine 9. */
+enum class Where { Windows, MicrosoftRuntime, Wine9 };
 
 struct Limit {
 	const char *interfaces;
@@ -142,6 +142,18 @@ constexpr Limit ownership{
 	"chown(), fchown(), lchown() and fchownat()",
 	"succeed only for the present owner and group",
 	"Windows identifies owners by security identifiers, not by numbers"};
+
+constexpr Limit foreign_address{
+	"bind() with the address of another machine",
+	"succeeds",
+	"Wine 9 does not check it, unlike Windows and later versions of Wine",
+	Where::Wine9};
+
+constexpr Limit keepalive_times{
+	"setsockopt() and getsockopt() with TCP_KEEPIDLE, TCP_KEEPINTVL and TCP_KEEPCNT",
+	"fail with ENOPROTOOPT",
+	"Wine 9 does not know these options, unlike Windows and later versions of Wine",
+	Where::Wine9};
 
 } // namespace limits
 

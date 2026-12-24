@@ -356,8 +356,8 @@ TEST(Locale, TheProgramStartsInThatOfC)
 	EXPECT_EQ(mbtowc(wide, "b", 1), 1);
 	EXPECT_EQ(wide[0], L'b');
 	EXPECT_EQ(wctomb(narrow, L'c'), 1);
-	EXPECT_ERRNO(wctomb(narrow, L'\x20ac'), EILSEQ);
 	EXPECT_EQ(narrow[0], 'c');
+	EXPECT_ERRNO(wctomb(narrow, L'\x20ac'), EILSEQ);
 	EXPECT_EQ(mbstowcs(wide, "abc", 4), 3u);
 	EXPECT_EQ(wcstombs(narrow, L"xyz", 4), 3u);
 	EXPECT_STREQ(narrow, "xyz");

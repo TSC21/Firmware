@@ -799,6 +799,13 @@ TEST_F(Stream, ReadingErrorsAreReported)
 				EXPECT_NE(ferror(stream), 0);
 			}
 
+			if (state == Closed) {
+				fpos_t position;
+				EXPECT_ERRNO(ftello(stream), EBADF);
+				EXPECT_ERRNO(fseeko(stream, 0, SEEK_SET), EBADF);
+				EXPECT_ERRNO(fgetpos(stream, &position) ? -1 : 0, EBADF);
+			}
+
 			fclose(stream);
 		}
 	}

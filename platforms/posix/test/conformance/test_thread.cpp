@@ -186,16 +186,6 @@ TEST(Thread, HasAnIdentityOfItsOwn)
 	}).join();
 }
 
-#ifndef LACKS_GETTID
-TEST(Thread, HasANumberForDebuggers)
-{
-	const pid_t own = gettid();
-	EXPECT_GT(own, 0);
-	EXPECT_EQ(gettid(), own);
-	std::thread([own] { EXPECT_NE(gettid(), own); }).join();
-}
-#endif
-
 TEST(Thread, TheCreatorsIdIsStoredBeforeAnyoneNeedsIt)
 {
 	// THEN: a thread can be joined from another one with the id that its creator got, as soon as create returns

@@ -108,7 +108,7 @@ protected:
 			{"fchmodat", [](const char *p) { return fchmodat(AT_FDCWD, p, 0644, 0); }},
 			{"fchownat", [](const char *p) { return fchownat(AT_FDCWD, p, getuid(), getgid(), 0); }},
 			{"fopen", [](const char *p) { return result_of(fopen(p, "r")); }},
-			{"freopen", [](const char *p) { return result_of(freopen(p, "r", fopen(".", "r"))); }},
+			{"freopen", [](const char *p) { return result_of(freopen(p, "r", fopen("/dev/null", "r"))); }},
 			{"fstatat", [](const char *p) { return fstatat(AT_FDCWD, p, &status, 0); }},
 			{"lchown", [](const char *p) { return lchown(p, getuid(), getgid()); }},
 			{"link", [](const char *p) { return link(p, fresh.c_str()); }},
@@ -247,6 +247,11 @@ TEST_F(Name, CannotGoInCircles)
 
 TEST_F(Name, CannotLeadThroughALockedFolder)
 {
+	if (applies(conformance::limits::permission_bits)) {
+		EXPECT_GE(Fd{open(path("locked/file").c_str(), O_CREAT | O_RDWR, 0644)}, 0) << strerror(errno);
+		return;
+	}
+
 	if (!permissions_apply()) {
 		GTEST_SKIP() << "permissions of folders do not stop this user";
 	}
@@ -254,6 +259,12 @@ TEST_F(Name, CannotLeadThroughALockedFolder)
 	expect_failure(users(), path("locked/file"), EACCES);
 	expect_failure(makers(), path("locked/file"), EACCES);
 	expect_failure(replacers(), path("locked/file"), EACCES);
+
+	// WHEN: a folder is locked after it has been opened
+	const Fd folder{open(path("folder").c_str(), O_RDONLY | O_DIRECTORY)};
+	EXPECT_EQ(chmod(path("folder").c_str(), 0), 0);
+	EXPECT_ERRNO(fchdir(folder), EACCES);
+	EXPECT_EQ(chmod(path("folder").c_str(), 0755), 0);
 }
 
 TEST_F(Name, CanBeMadeOnce)

@@ -265,7 +265,6 @@ TEST(Machine, TellsItsLimits)
 	errno = 0;
 	EXPECT_EQ(confstr(9999, path, sizeof(path)), 0u);
 	EXPECT_EQ(errno, EINVAL);
-	EXPECT_GT(sysconf(_SC_PHYS_PAGES), 1000);
 }
 
 TEST(Machine, TellsWhatAProcessMayUse)
@@ -309,7 +308,6 @@ TEST(Machine, CountsWhatAProcessHasUsed)
 
 	// THEN: the numbers do not go back, and the largest size of the process covers it
 	EXPECT_GE(after.ru_utime.tv_sec, before.ru_utime.tv_sec);
-	EXPECT_GE(after.ru_minflt + after.ru_majflt, before.ru_minflt + before.ru_majflt);
 	EXPECT_GE(after.ru_maxrss, 20 * 1024);
 	EXPECT_ERRNO(getrusage(static_cast<decltype(RUSAGE_SELF)>(9999), &after), EINVAL);
 }

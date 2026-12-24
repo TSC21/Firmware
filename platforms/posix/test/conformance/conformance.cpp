@@ -34,6 +34,7 @@
 #include "conformance.h"
 #include "known_limits.h"
 
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <string.h>
@@ -110,29 +111,57 @@ testing::AssertionResult Outcome::failed_with(std::initializer_list<int> expecte
 	       << ") instead of failing with " << names << ": ";
 }
 
-bool applies([[maybe_unused]] const Limit &limit)
-{
 #ifdef _WIN32
-#ifndef _MSC_VER
 
-	if (limit.where == Where::MicrosoftRuntime) {
-		return false;
-	}
+namespace
+{
 
+/** Wine tells its version with a function that Windows does not have. */
+bool is_wine_9()
+{
+	void *const library = dlopen("ntdll.dll", RTLD_LAZY);
+	void *const symbol = library ? dlsym(library, "wine_get_version") : nullptr;
+	return symbol && strncmp(reinterpret_cast<const char *(*)()>(symbol)(), "9.", 2) == 0;
+}
+
+bool is_here(Where where)
+{
+#ifdef _MSC_VER
+	constexpr bool microsoft_runtime = true;
+#else
+	constexpr bool microsoft_runtime = false;
 #endif
+	static const bool wine_9 = is_wine_9();
+	return where == Where::Windows || (where == Where::MicrosoftRuntime && microsoft_runtime) || (where == Where::Wine9 && wine_9);
+}
+
+} // namespace
+
+bool applies(const Limit &limit)
+{
 	static std::mutex mutex;
 	static std::set<const char *> told;
 	const std::lock_guard<std::mutex> lock(mutex);
+
+	if (!is_here(limit.where)) {
+		return false;
+	}
 
 	if (told.insert(limit.interfaces).second) {
 		printf("[  LIMIT   ] %s: %s. %s.\n", limit.interfaces, limit.behaviour, limit.reason);
 	}
 
 	return true;
-#else
-	return false;
-#endif
 }
+
+#else
+
+bool applies(const Limit &)
+{
+	return false;
+}
+
+#endif
 
 TempFolder::TempFolder()
 {
