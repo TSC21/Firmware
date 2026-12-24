@@ -88,19 +88,26 @@ bool is_ignored(int number)
 	       || (actions[number].sa_handler == SIG_DFL && (IGNORED_BY_DEFAULT & bit_of(number)));
 }
 
-/** Adds a signal to a set. Returns false if it needs a place in the queue and all are taken. */
-bool add(PendingSignals &pending, const siginfo_t &info)
+/**
+ * Adds a signal to a set. Returns false if it needs a place in the queue and all are taken.
+ *
+ * @param reserved the place of a timer for its signal, or null
+ */
+bool add(PendingSignals &pending, const siginfo_t &info, QueuedSignal *reserved)
 {
 	const bool realtime = info.si_signo >= SIGRTMIN;
 
-	if (!realtime && (pending.set & bit_of(info.si_signo))) {
+	if (!realtime && !reserved && (pending.set & bit_of(info.si_signo))) {
 		return true; // an ordinary signal waits only once
 	}
 
-	QueuedSignal *entry = std::find_if(std::begin(queue), std::end(queue), [](const QueuedSignal & e) { return !e.used; });
+	QueuedSignal *entry = reserved ? reserved
+	: std::find_if(std::begin(queue), std::end(queue), [](const QueuedSignal & e) { return !e.used; });
 
 	if (entry != std::end(queue)) {
-		*entry = QueuedSignal{info, nullptr, true};
+		entry->info = info;
+		entry->next = nullptr;
+		entry->used = true;
 		QueuedSignal **end = &pending.first;
 
 		while (*end) {
@@ -144,6 +151,7 @@ bool take(PendingSignals &pending, sigset_t wanted, siginfo_t &info)
 			info = entry->info;
 			*link = entry->next;
 			entry->used = false;
+			entry->delivered_overruns = entry->overruns;
 			found = true;
 
 		} else {
@@ -181,7 +189,7 @@ void discard(PendingSignals &pending, int number)
  *
  * @return 0 or an error number
  */
-int send(pthread_t id, const siginfo_t &info)
+int send(pthread_t id, const siginfo_t &info, QueuedSignal *reserved = nullptr)
 {
 	const int number = info.si_signo;
 	const sigset_t bit = bit_of(number);
@@ -224,7 +232,7 @@ int send(pthread_t id, const siginfo_t &info)
 		}
 	}
 
-	if (!add(target ? target->pending : process_pending, info)) {
+	if (!add(target ? target->pending : process_pending, info, reserved)) {
 		return EAGAIN;
 	}
 
@@ -365,7 +373,7 @@ LONG WINAPI on_fault(EXCEPTION_POINTERS *exception)
 	Thread &self = current();
 	{
 		Locked guard(signals_lock);
-		add(self.pending, info);
+		add(self.pending, info, nullptr);
 	}
 	run_signal_handlers(self);
 	return EXCEPTION_CONTINUE_EXECUTION; // the instruction runs again, as in POSIX
@@ -447,6 +455,34 @@ int wait_for_signal(sigset_t wanted, siginfo_t *info, const Deadline &deadline, 
 }
 
 } // namespace
+
+void send_signal_of_timer(QueuedSignal &signal, int expirations)
+{
+	{
+		Locked guard(signals_lock);
+
+		if (signal.used) {
+			signal.overruns = static_cast<int>(std::min<int64_t>(DELAYTIMER_MAX, static_cast<int64_t>(signal.overruns) + expirations));
+			return;
+		}
+
+		signal.overruns = expirations - 1;
+		signal.info.si_pid = static_cast<pid_t>(GetCurrentProcessId());
+	}
+	send(PTHREAD_NULL, signal.info, &signal);
+}
+
+int overruns_of_timer(const QueuedSignal &signal)
+{
+	Locked guard(signals_lock);
+	return signal.delivered_overruns;
+}
+
+bool is_waiting(const QueuedSignal &signal)
+{
+	Locked guard(signals_lock);
+	return signal.used;
+}
 
 Handled run_signal_handlers(Thread &self)
 {

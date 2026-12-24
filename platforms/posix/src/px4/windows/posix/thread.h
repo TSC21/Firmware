@@ -107,11 +107,13 @@ private:
 	HANDLE _timer{nullptr}; ///< high-resolution timer, created by the first wait that needs it
 };
 
-/** A signal that has been sent and not delivered yet. */
+/** A signal that has been sent and not delivered yet. Guarded by the lock in signal.cpp. */
 struct QueuedSignal {
 	siginfo_t info;
 	QueuedSignal *next;
 	bool used;
+	int overruns;           ///< expirations of a timer since the signal was sent
+	int delivered_overruns; ///< the same at the time of the last delivery
 };
 
 /** The signals that wait for one thread, or for the process. Guarded by the lock in signal.cpp. */
@@ -220,6 +222,17 @@ enum class Handled {
 
 /** Runs the handlers of the signals that wait for the calling thread and that it does not block. */
 Handled run_signal_handlers(Thread &self);
+
+/** Sends the signal of a timer. If it has not been delivered since the last time, only its overruns go up. */
+void send_signal_of_timer(QueuedSignal &signal, int expirations);
+
+int overruns_of_timer(const QueuedSignal &signal);
+
+/** Whether the signal of a timer has been sent and not delivered yet. */
+bool is_waiting(const QueuedSignal &signal);
+
+/** Starts a thread of the layer itself, which takes no signals and does not keep the process alive. Null if it fails. */
+Thread *create_service_thread(void *(*start)(void *));
 
 /** Gives the robust mutexes of a thread that ends to others. In sync.cpp. */
 void abandon_robust_mutexes(Thread &self);

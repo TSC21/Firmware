@@ -80,6 +80,13 @@ struct timeval {
 typedef long long clock_t;
 #define CLOCKS_PER_SEC ((clock_t)1000000)
 
+#ifdef _MSC_VER // mingw-w64 has it together with struct timespec
+struct itimerspec {
+	struct timespec it_interval;
+	struct timespec it_value;
+};
+#endif
+
 #ifndef TIME_UTC
 #define TIME_UTC 1
 #endif
@@ -99,6 +106,13 @@ int clock_gettime(clockid_t clock, struct timespec *now);
 int clock_nanosleep(clockid_t clock, int flags, const struct timespec *request, struct timespec *remaining);
 int clock_settime(clockid_t clock, const struct timespec *now);
 int nanosleep(const struct timespec *request, struct timespec *remaining);
+
+struct sigevent; // <signal.h>
+int timer_create(clockid_t clock, struct sigevent *event, timer_t *id);
+int timer_delete(timer_t id);
+int timer_getoverrun(timer_t id);
+int timer_gettime(timer_t id, struct itimerspec *value);
+int timer_settime(timer_t id, int flags, const struct itimerspec *value, struct itimerspec *old_value);
 
 clock_t px4_posix_clock(void);
 

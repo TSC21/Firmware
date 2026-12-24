@@ -312,6 +312,7 @@ Thread &adopt_calling_thread()
 
 #else
 
+/** Called by the unwinder before each frame. At the frame of run() all others are done. */
 _Unwind_Reason_Code unwind_step(int, _Unwind_Action actions, _Unwind_Exception_Class, struct _Unwind_Exception *,
 				struct _Unwind_Context *context, void *record)
 {
@@ -407,17 +408,16 @@ using namespace px4_posix::threads;
 
 // Threads
 
-int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)(void *), void *argument)
+namespace
 {
-	pthread_attr_t defaults;
-	pthread_attr_init(&defaults);
-	const pthread_attr_t &wanted = attr ? *attr : defaults;
 
-	if (wanted.inherit_sched == PTHREAD_EXPLICIT_SCHED && wanted.policy != SCHED_OTHER) {
+int create(pthread_t *id, const pthread_attr_t &attr, void *(*start)(void *), void *argument, bool is_service)
+{
+	if (attr.inherit_sched == PTHREAD_EXPLICIT_SCHED && attr.policy != SCHED_OTHER) {
 		return EPERM; // px4_task_spawn_cmd() tries again without attributes, as on Linux without the privilege
 	}
 
-	Thread &self = current();
+	const Thread &self = current();
 	Thread *created = new_record();
 
 	if (!created) {
@@ -426,14 +426,15 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)
 
 	created->start = start;
 	created->argument = argument;
-	created->detached = wanted.detach_state == PTHREAD_CREATE_DETACHED;
-	created->blocked = self.blocked.load();
+	created->detached = attr.detach_state == PTHREAD_CREATE_DETACHED;
+	created->is_service = is_service;
+	created->blocked = is_service ? ~static_cast<sigset_t>(0) : self.blocked.load();
 
 	// The sizes that PX4 asks for are those of NuttX. The libraries of Windows need more. Address space
 	// is only reserved here, memory is used as far as the stack grows
 	constexpr size_t MINIMUM = 1024 * 1024;
 	constexpr size_t OWN_USE = 64 * 1024; // guard page and what Windows puts on the stack itself
-	const size_t reserved = std::max(MINIMUM, wanted.stack_size + OWN_USE);
+	const size_t reserved = std::max(MINIMUM, attr.stack_size + OWN_USE);
 	uintptr_t handle = 0;
 	unsigned int system_id = 0;
 
@@ -452,10 +453,37 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)
 	created->handle = reinterpret_cast<HANDLE>(handle);
 	created->system_id = system_id;
 	add_to_list(*created);
-	*thread = created->id; // before the thread runs: px4_task_exit() looks for its id in this variable
-	alive.fetch_add(1);
+	*id = created->id; // before the thread runs: px4_task_exit() looks for its id in this variable
+
+	if (!is_service) {
+		alive.fetch_add(1);
+	}
+
 	ResumeThread(created->handle);
 	return 0;
+}
+
+} // namespace
+
+Thread *px4_posix::threads::create_service_thread(void *(*start)(void *))
+{
+	pthread_attr_t attr;
+	pthread_attr_init(&attr);
+	pthread_t id;
+
+	if (create(&id, attr, start, nullptr, true) != 0) {
+		return nullptr;
+	}
+
+	Locked guard(threads_lock);
+	return find(id); // it never ends, so the record stays
+}
+
+int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)(void *), void *argument)
+{
+	pthread_attr_t defaults;
+	pthread_attr_init(&defaults);
+	return create(thread, attr ? *attr : defaults, start, argument, false);
 }
 
 int pthread_join(pthread_t id, void **result)
