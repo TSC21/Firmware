@@ -277,6 +277,12 @@ TEST_F(Mapping, ProtectionCanChange)
 	EXPECT_EQ(mprotect(map.data + kPage, kPage, PROT_READ | PROT_WRITE), 0);
 	map.data[kPage] = 'w';
 
+	// WHEN: a file is open for reading only
+	// THEN: its mapping cannot be made writable, as far as others would see it
+	write_pages(path("data"));
+	const Map file(kPage, PROT_READ, MAP_SHARED, Fd{open(path("data").c_str(), O_RDONLY)});
+	EXPECT_ERRNO(mprotect(file.data, kPage, PROT_READ | PROT_WRITE), EACCES);
+
 	// THEN: a write to a page without the permission ends the process with a signal, or calls the handler
 	const int status = status_of_child(spawn("write_to_read_only_page", {"default"}));
 	EXPECT_TRUE(WIFSIGNALED(status)) << status;

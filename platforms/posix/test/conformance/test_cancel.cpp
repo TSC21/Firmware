@@ -113,7 +113,7 @@ TEST_P(CancelledWait, EndsTheThread)
 	struct Job {
 		const BlockingCall &call;
 		Silence silence;
-	} job{GetParam(), {}};
+	} job{GetParam(), Silence(GetParam().needs_child())};
 	state = 0;
 	cleanups = 0;
 	const Cancellable thread([](void *argument) {

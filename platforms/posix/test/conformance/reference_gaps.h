@@ -105,6 +105,7 @@
 #define LACKS_FOPEN_CLOEXEC         // the letter e in the mode of fopen() is ignored
 #define LACKS_FSYNC_EINVAL          // flushing a pipe fails with ENOTSUP
 #define LACKS_FULL_BUFFER_ERROR     // a stream of fmemopen() that is full reports no error number
+#define LACKS_GETENTROPY_EINVAL     // too long a request fails with EIO
 #define LACKS_HANGUP_WAKEUP         // a poll() that is waiting for POLLHUP only misses one now and then
 #define LACKS_HOURS_BEFORE_MIDNIGHT // a rule for summer time with a negative hour means UTC
 #define LACKS_LARGE_COUNTS          // read() refuses counts above INT_MAX
@@ -145,6 +146,7 @@
 
 #define LACKS_FORMER_POLICY           // sched_setscheduler() returns 0, "BUGS" in sched_setscheduler(2)
 #define LACKS_FULL_BUFFER_ERROR       // a stream of fmemopen() that is full reports no error number
+#define LACKS_GETENTROPY_EINVAL       // too long a request fails with EIO
 #define LACKS_PWRITE_BESIDE_APPEND    // a file with O_APPEND is written at its end, "BUGS" in pwrite(2)
 #define LACKS_STRFTIME_ERANGE         // strftime() leaves errno when the text does not fit
 #define LACKS_SUMMER_TIME_AT_NEW_YEAR // the rule for the year in UTC decides, not that for the local year

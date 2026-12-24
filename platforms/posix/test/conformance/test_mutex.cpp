@@ -86,6 +86,23 @@ int elsewhere(const std::function<int()> &call)
 
 constexpr int kTypes[] {PTHREAD_MUTEX_NORMAL, PTHREAD_MUTEX_ERRORCHECK, PTHREAD_MUTEX_RECURSIVE, PTHREAD_MUTEX_DEFAULT};
 
+#ifndef LACKS_ROBUST_MUTEX
+int lock_within_a_minute(pthread_mutex_t *mutex)
+{
+	const timespec deadline = in_ms(CLOCK_REALTIME, 60000);
+	return pthread_mutex_timedlock(mutex, &deadline);
+}
+
+int lock_with_a_clock(pthread_mutex_t *mutex)
+{
+	const timespec deadline = in_ms(CLOCK_MONOTONIC, 60000);
+	return pthread_mutex_clocklock(mutex, CLOCK_MONOTONIC, &deadline);
+}
+
+/** The functions that lock. The one without waiting comes last: with glibc 2.35 a wait after it hangs. */
+constexpr int (*kLocks[])(pthread_mutex_t *) {pthread_mutex_lock, lock_within_a_minute, lock_with_a_clock, pthread_mutex_trylock};
+#endif
+
 } // namespace
 
 TEST(Mutex, ExcludesOtherThreads)
@@ -398,22 +415,25 @@ TEST(Mutex, ClocklockRefusesOtherClocks)
 TEST(RobustMutex, TellsTheNextOwnerThatTheLastOneDied)
 {
 	for (int type : kTypes) {
-		// GIVEN: a thread that ends with the mutex locked
 		Mutex mutex(type, true);
-		EXPECT_EQ(elsewhere([&] { return pthread_mutex_lock(&mutex); }), 0);
 
-		// WHEN: this thread wants it
-		// THEN: it gets the mutex and the news
-		EXPECT_EQ(pthread_mutex_lock(&mutex), EOWNERDEAD);
-		EXPECT_EQ(elsewhere([&] { return pthread_mutex_trylock(&mutex); }), EBUSY);
+		for (const auto &lock : kLocks) {
+			// GIVEN: a thread that ends with the mutex locked
+			EXPECT_EQ(elsewhere([&] { return lock(&mutex); }), 0);
 
-		// WHEN: it repairs the state
-		// THEN: the mutex is as good as new
-		EXPECT_EQ(pthread_mutex_consistent(&mutex), 0);
-		EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
-		EXPECT_EQ(pthread_mutex_lock(&mutex), 0);
-		EXPECT_EQ(pthread_mutex_consistent(&mutex), EINVAL);
-		EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
+			// WHEN: this thread wants it
+			// THEN: it gets the mutex and the news
+			EXPECT_EQ(lock(&mutex), EOWNERDEAD);
+			EXPECT_EQ(elsewhere([&] { return pthread_mutex_trylock(&mutex); }), EBUSY);
+
+			// WHEN: it repairs the state
+			// THEN: the mutex is as good as new
+			EXPECT_EQ(pthread_mutex_consistent(&mutex), 0);
+			EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
+			EXPECT_EQ(lock(&mutex), 0);
+			EXPECT_EQ(pthread_mutex_consistent(&mutex), EINVAL);
+			EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
+		}
 	}
 }
 
@@ -426,10 +446,12 @@ TEST(RobustMutex, IsLostWhenNobodyRepairsIt)
 	// WHEN: it is unlocked without repair
 	EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
 
-	// THEN: nobody gets it any more. The attempt without waiting comes last: with glibc 2.35 every later wait hangs
-	EXPECT_EQ(pthread_mutex_lock(&mutex), ENOTRECOVERABLE);
+	// THEN: nobody gets it any more
 	EXPECT_EQ(elsewhere([&] { return pthread_mutex_lock(&mutex); }), ENOTRECOVERABLE);
-	EXPECT_EQ(pthread_mutex_trylock(&mutex), ENOTRECOVERABLE);
+
+	for (const auto &lock : kLocks) {
+		EXPECT_EQ(lock(&mutex), ENOTRECOVERABLE);
+	}
 }
 
 TEST(RobustMutex, WakesAThreadThatAlreadyWaits)

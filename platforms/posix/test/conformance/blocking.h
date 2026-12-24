@@ -40,6 +40,7 @@
 #pragma once
 
 #include "clocks.h"
+#include "processes.h"
 #include "reference_gaps.h"
 #include "signals.h"
 #include "sockets.h"
@@ -47,18 +48,32 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <semaphore.h>
+#include <string.h>
 #include <sys/select.h>
 #include <sys/uio.h>
+#include <sys/wait.h>
 
+#include <memory>
 #include <thread>
 
 namespace conformance
 {
 
+/** A program that ends when its input does. */
+CHILD(waits_for_the_end)
+{
+	char c;
+	return read(STDIN_FILENO, &c, 1) == 0 ? 0 : 1;
+}
+
 /** What blocking functions wait for. Nothing of it ever happens by itself. */
 struct Silence {
-	Silence()
+	explicit Silence(bool with_child = false)
 	{
+		if (with_child) {
+			child.reset(new PipedChild("waits_for_the_end"));
+		}
+
 		for (int fd : {static_cast<int>(full_pipe.writer), static_cast<int>(full_stream.first)}) {
 			fill(fd);
 			EXPECT_EQ(fcntl(fd, F_SETFL, 0), 0);
@@ -75,6 +90,7 @@ struct Silence {
 	UnixPair full_stream;
 	Fd listener = listening_socket();
 	sem_t semaphore;
+	std::unique_ptr<PipedChild> child;
 };
 
 struct BlockingCall {
@@ -83,6 +99,9 @@ struct BlockingCall {
 	int (*call)(Silence &silence);
 	/** What lets the call succeed. A call without it ends with EINTR even for handlers with SA_RESTART. */
 	void (*finish)(Silence &silence);
+
+	/** Whether the call waits for a child, which costs too much for all the others. */
+	bool needs_child() const { return strncmp(name, "Wait", 4) == 0; }
 };
 
 template<class Result>
@@ -171,9 +190,29 @@ inline std::vector<BlockingCall> blocking_calls()
 	[](Silence & s) { drain(s.full_pipe.reader); });
 	add("Send", [](Silence & s) { return error_of(send(s.full_stream.first, "x", 1, 0)); },
 	[](Silence & s) { drain(s.full_stream.second); });
-	add("Accept", [](Silence & s) { return error_of(int(Fd{accept(s.listener, nullptr, nullptr)})); }, [](Silence & s) {
+	add("Sendto", [](Silence & s) { return error_of(sendto(s.full_stream.first, "x", 1, 0, nullptr, 0)); },
+	[](Silence & s) { drain(s.full_stream.second); });
+	add("Sendmsg", [](Silence & s) {
+		iovec part{&byte, 1};
+		msghdr message{};
+		message.msg_iov = &part;
+		message.msg_iovlen = 1;
+		return error_of(sendmsg(s.full_stream.first, &message, 0));
+	}, [](Silence & s) { drain(s.full_stream.second); });
+	const auto to_listener = [](Silence & s) {
 		EXPECT_EQ(connect_to(Fd{socket(AF_INET, SOCK_STREAM, 0)}, address_of(s.listener)), 0);
-	});
+	};
+	add("Accept", [](Silence & s) { return error_of(int(Fd{accept(s.listener, nullptr, nullptr)})); }, to_listener);
+#ifndef LACKS_ACCEPT4
+	add("Accept4", [](Silence & s) { return error_of(int(Fd {accept4(s.listener, nullptr, nullptr, 0)})); }, to_listener);
+#endif
+	const auto end_of_child = [](Silence & s) { s.child->to_child.reset(); };
+	add("Wait", [](Silence & s) { return s.child->reaped_by(error_of(wait(nullptr))); }, end_of_child);
+	add("Waitpid", [](Silence & s) { return s.child->reaped_by(error_of(waitpid(s.child->pid, nullptr, 0))); }, end_of_child);
+	add("Waitid", [](Silence & s) {
+		siginfo_t info{};
+		return s.child->reaped_by(error_of(waitid(P_PID, s.child->pid, &info, WEXITED)));
+	}, end_of_child);
 #ifndef LACKS_UNNAMED_SEMAPHORES
 	add("SemWait", [](Silence & s) { return error_of(sem_wait(&s.semaphore)); },
 	[](Silence & s) { EXPECT_EQ(sem_post(&s.semaphore), 0); });

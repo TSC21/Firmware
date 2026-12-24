@@ -140,7 +140,9 @@ TEST(Signal, RaiseReturnsAfterTheHandler)
 	EXPECT_EQ(raise(SIGUSR1), 0);
 	EXPECT_EQ(Handler::calls, 1);
 	EXPECT_NE(pthread_equal(Handler::thread, pthread_self()), 0);
+	errno = 0;
 	EXPECT_NE(raise(1000), 0);
+	EXPECT_EQ(errno, EINVAL);
 	EXPECT_EQ(raise(0), 0);
 	EXPECT_EQ(Handler::calls, 1);
 }
@@ -575,7 +577,7 @@ TEST_P(Interruption, EndsTheCallWithEintr)
 	// GIVEN: a thread that waits for something that does not happen
 	const Handler handler(SIGUSR1);
 	const Blocked blocked{SIGUSR2};
-	Silence silence;
+	Silence silence{GetParam().needs_child()};
 	std::atomic<int> result{-1};
 	const Stopwatch time;
 	Thread waiting([&] { result = GetParam().call(silence); });
@@ -596,7 +598,7 @@ TEST_P(Interruption, RestartsTheCallIfTheHandlerWantsIt)
 {
 	const Handler handler(SIGUSR1, SA_RESTART);
 	const Blocked blocked{SIGUSR2};
-	Silence silence;
+	Silence silence{GetParam().needs_child()};
 	std::atomic<int> result{-1};
 	Thread waiting([&] { result = GetParam().call(silence); });
 

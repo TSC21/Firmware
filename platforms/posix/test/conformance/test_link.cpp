@@ -295,6 +295,7 @@ TEST_F(SymbolicLink, CanBeRelativeToAnOpenFolder)
 
 	EXPECT_ERRNO(symlinkat("x", -1, "y"), EBADF);
 	EXPECT_ERRNO(readlinkat(-1, "link", data, sizeof(data)), EBADF);
+	EXPECT_ERRNO(readlinkat(base, "file", data, sizeof(data)), EINVAL);
 	const Fd file{open(path("a/file").c_str(), O_RDONLY)};
 	EXPECT_ERRNO(symlinkat("x", file, "y"), ENOTDIR);
 	EXPECT_ERRNO(readlinkat(file, "link", data, sizeof(data)), ENOTDIR);
@@ -345,4 +346,5 @@ TEST_F(HardLink, SaysWhatIsWrong)
 	EXPECT_ERRNO(linkat(-1, "a", base, "d", 0), EBADF);
 	EXPECT_ERRNO(linkat(base, "a", -1, "d", 0), EBADF);
 	EXPECT_ERRNO(linkat(base, "a", base, "d", 0x4000000), EINVAL);
+	EXPECT_ERRNO(linkat(base, "folder", base, "d", 0), EPERM);
 }

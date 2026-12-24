@@ -42,6 +42,7 @@
 #include "conformance.h"
 
 #include <signal.h>
+#include <fcntl.h>
 #include <spawn.h>
 #include <string.h>
 #include <sys/wait.h>
@@ -131,6 +132,13 @@ public:
 		}
 
 		return _status;
+	}
+
+	/** Takes the error of a call that has waited for the child, and forgets the child if there is none. */
+	int reaped_by(int error)
+	{
+		pid = error == 0 ? -1 : pid;
+		return error;
 	}
 
 	pid_t pid;

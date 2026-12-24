@@ -426,8 +426,11 @@ TEST_F(Stream, LinesCanHaveAnyLength)
 	// WHEN: there is no place for the line or its size
 	char **volatile no_line = nullptr;
 	size_t *volatile no_size = nullptr;
+	rewind(parts.get());
 	EXPECT_ERRNO(getline(no_line, &size, parts.get()), EINVAL);
+	rewind(parts.get());
 	EXPECT_ERRNO(getline(&line, no_size, parts.get()), EINVAL);
+	rewind(parts.get());
 	EXPECT_ERRNO(getdelim(no_line, &size, ' ', parts.get()), EINVAL);
 	free(line);
 }
@@ -451,11 +454,18 @@ TEST_F(Stream, PositionsCountIn64Bits)
 	EXPECT_EQ(fsetpos(stream.get(), &position), 0);
 	EXPECT_EQ(ftello(stream.get()), kFar - 2);
 	EXPECT_ERRNO(fseeko(stream.get(), -1, SEEK_SET), EINVAL);
+	EXPECT_ERRNO(fseek(stream.get(), -1, SEEK_SET), EINVAL);
+	EXPECT_ERRNO(fseek(stream.get(), 0, 77), EINVAL);
 
+	// THEN: a pipe has no positions
 	const Pipe pipe;
 	const File unseekable{fdopen(dup(pipe.writer), "w")};
+	EXPECT_ERRNO(fseek(unseekable.get(), 0, SEEK_SET), ESPIPE);
 	EXPECT_ERRNO(fseeko(unseekable.get(), 0, SEEK_SET), ESPIPE);
+	EXPECT_ERRNO(ftell(unseekable.get()), ESPIPE);
 	EXPECT_ERRNO(ftello(unseekable.get()), ESPIPE);
+	EXPECT_ERRNO(fgetpos(unseekable.get(), &position) ? -1 : 0, ESPIPE);
+	EXPECT_ERRNO(fsetpos(unseekable.get(), &position) ? -1 : 0, ESPIPE);
 }
 
 TEST_F(Stream, ACharacterCanBePushedBack)
@@ -604,6 +614,9 @@ TEST_F(Stream, CanReadMemory)
 	EXPECT_EQ(fseek(stream.get(), -1, SEEK_SET), -1);
 	EXPECT_EQ(fseek(stream.get(), 6, SEEK_SET), -1);
 	EXPECT_EQ(ftell(stream.get()), 4);
+
+	// THEN: there is no descriptor behind it
+	EXPECT_ERRNO(fileno(stream.get()), EBADF);
 }
 
 TEST_F(Stream, CanWriteToMemory)
@@ -734,12 +747,56 @@ TEST_F(Stream, WritingErrorsAreReported)
 		}
 
 		// THEN: that comes out when the text is written, and the stream remembers it
-		EXPECT_ERRNO(fflush(stream), state == Broken ? EPIPE : state == Full ? EAGAIN : EBADF);
+		const int error = state == Broken ? EPIPE : state == Full ? EAGAIN : EBADF;
+		EXPECT_ERRNO(fflush(stream), error);
 		EXPECT_NE(ferror(stream), 0);
 		clearerr(stream);
 		EXPECT_EQ(ferror(stream), 0);
+
+		// THEN: a stream without a buffer tells it at once
+		EXPECT_EQ(setvbuf(stream, nullptr, _IONBF, 0), 0);
+		EXPECT_ERRNO(fputc('x', stream), error);
 		fclose(stream);
 	}
 
 	signal(SIGPIPE, handler);
+}
+
+TEST_F(Stream, ReadingErrorsAreReported)
+{
+	enum { Empty, Closed, WriteOnly };
+	char text[10];
+	const std::function<bool(FILE *)> reads[] {
+		[](FILE * stream) { return fgetc(stream) != EOF; },
+		[&](FILE * stream) { return fread(text, 1, 1, stream) != 0; },
+		[&](FILE * stream) { return fgets(text, sizeof(text), stream) != nullptr; },
+		[&](FILE * stream) { return fscanf(stream, "%9s", text) == 1; },
+	};
+
+	for (int state : {Empty, Closed, WriteOnly}) {
+		for (const auto &read_something : reads) {
+			// GIVEN: a stream that has nothing for the moment, whose descriptor is closed, or that is for writing
+			Pipe pipe;
+			EXPECT_EQ(fcntl(pipe.reader, F_SETFL, O_NONBLOCK), 0);
+			const int fd = state == WriteOnly ? pipe.writer.release() : pipe.reader.release();
+			FILE *const stream = fdopen(fd, state == WriteOnly ? "w" : "r");
+			ASSERT_NE(stream, nullptr);
+
+			if (state == Closed) {
+				EXPECT_EQ(close(fd), 0);
+			}
+
+			// THEN: that is an error and not the end
+			errno = 0;
+			EXPECT_FALSE(read_something(stream));
+			EXPECT_EQ(errno, state == Empty ? EAGAIN : EBADF) << state;
+			EXPECT_EQ(feof(stream), 0);
+
+			if (state != WriteOnly) {
+				EXPECT_NE(ferror(stream), 0);
+			}
+
+			fclose(stream);
+		}
+	}
 }

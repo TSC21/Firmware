@@ -294,6 +294,19 @@ TEST_F(Poll, FilesAreAlwaysReady)
 	EXPECT_EQ(events_of(file, POLLIN | POLLOUT, 5000), POLLIN | POLLOUT);
 }
 
+TEST_F(Poll, TakesAsManyEntriesAsThereCanBeDescriptors)
+{
+	const long limit = sysconf(_SC_OPEN_MAX);
+
+	if (limit <= 0 || limit > 10000000) {
+		GTEST_SKIP() << "the number of descriptors has no limit worth trying";
+	}
+
+	std::vector<pollfd> entries(limit + 1, pollfd{-1, POLLIN, 0});
+	EXPECT_EQ(poll(entries.data(), limit, 0), 0);
+	EXPECT_ERRNO(poll(entries.data(), limit + 1, 0), EINVAL);
+}
+
 TEST_F(Poll, WatchesHundredsOfDescriptors)
 {
 	// GIVEN: more descriptors than one wait of any system takes

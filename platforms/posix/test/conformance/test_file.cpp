@@ -125,10 +125,11 @@ TEST_F(File, AcceptsCountsThatDoNotFitInto32Bits)
 	write_file(path("data"), "0123456789");
 	const Fd fd{open(path("data").c_str(), O_RDONLY)};
 	constexpr size_t kSize = (size_t(1) << 32) + 5;
-	const std::unique_ptr<char, decltype(&free)> buffer(static_cast<char *>(malloc(kSize)), free);
+	const bool enough = sysconf(_SC_PHYS_PAGES) > static_cast<long>(4 * (kSize / sysconf(_SC_PAGESIZE)));
+	const std::unique_ptr<char, decltype(&free)> buffer(static_cast<char *>(enough ? malloc(kSize) : nullptr), free);
 
 	if (!buffer) {
-		GTEST_SKIP() << "this machine has no 4 GiB to spare";
+		GTEST_SKIP() << "Windows touches the whole buffer, and this machine has no 4 GiB to spare";
 	}
 
 	// THEN: the whole file is read, not five bytes
@@ -183,6 +184,8 @@ TEST_F(File, OpenKnowsFoldersFromFiles)
 	ASSERT_GE(fd, 0);
 	char data[4];
 	EXPECT_ERRNO(read(fd, data, sizeof(data)), EISDIR);
+	EXPECT_ERRNO(pread(fd, data, sizeof(data), 0), EISDIR);
+	EXPECT_ERRNO(openat(fd, ".", O_WRONLY), EISDIR);
 }
 
 TEST_F(File, AppendingWritesGoToTheEnd)
@@ -359,6 +362,7 @@ TEST_F(File, SeveralBuffersAreReadAndWrittenInOrder)
 	std::vector<iovec> many(IOV_MAX + 1, iovec{a, 0});
 	EXPECT_EQ(writev(fd, many.data(), IOV_MAX), 0);
 	EXPECT_ERRNO(writev(fd, many.data(), IOV_MAX + 1), EINVAL);
+	EXPECT_ERRNO(readv(fd, many.data(), IOV_MAX + 1), EINVAL);
 	EXPECT_ERRNO(readv(-1, buffers, 1), EBADF);
 }
 

@@ -215,7 +215,11 @@ TEST(Machine, GivesRandomBytes)
 	EXPECT_NE(memcmp(first, nothing, sizeof(first)), 0);
 	unsigned char many[257];
 	EXPECT_EQ(getentropy(many, 256), 0);
-	EXPECT_ERRNO(getentropy(many, 257), {EINVAL, EIO});
+#ifndef LACKS_GETENTROPY_EINVAL
+	EXPECT_ERRNO(getentropy(many, 257), EINVAL);
+#else
+	EXPECT_ERRNO(getentropy(many, 257), EIO);
+#endif
 #ifndef LACKS_GETRANDOM
 	EXPECT_EQ(getrandom(second, sizeof(second), 0), static_cast<ssize_t>(sizeof(second)));
 	EXPECT_NE(memcmp(first, second, sizeof(first)), 0);

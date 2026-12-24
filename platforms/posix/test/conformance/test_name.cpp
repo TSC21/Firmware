@@ -108,6 +108,7 @@ protected:
 			{"fchmodat", [](const char *p) { return fchmodat(AT_FDCWD, p, 0644, 0); }},
 			{"fchownat", [](const char *p) { return fchownat(AT_FDCWD, p, getuid(), getgid(), 0); }},
 			{"fopen", [](const char *p) { return result_of(fopen(p, "r")); }},
+			{"freopen", [](const char *p) { return result_of(freopen(p, "r", fopen(".", "r"))); }},
 			{"fstatat", [](const char *p) { return fstatat(AT_FDCWD, p, &status, 0); }},
 			{"lchown", [](const char *p) { return lchown(p, getuid(), getgid()); }},
 			{"link", [](const char *p) { return link(p, fresh.c_str()); }},

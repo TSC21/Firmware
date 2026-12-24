@@ -133,6 +133,7 @@ TEST(Condition, WaitGivesTheMutexBackAndTakesItAgain)
 	EXPECT_EQ(pthread_cond_wait(&condition, &mutex), EPERM);
 	const timespec deadline = in_ms(CLOCK_REALTIME, 1000);
 	EXPECT_EQ(pthread_cond_timedwait(&condition, &mutex, &deadline), EPERM);
+	EXPECT_EQ(pthread_cond_clockwait(&condition, &mutex, CLOCK_REALTIME, &deadline), EPERM);
 #endif
 
 	other.join();
@@ -511,19 +512,25 @@ TEST(Condition, ReportsThatTheOwnerOfTheMutexDied)
 	pthread_mutex_t mutex;
 	ASSERT_EQ(pthread_mutex_init(&mutex, &attributes), 0);
 	pthread_cond_t condition = PTHREAD_COND_INITIALIZER;
-	ASSERT_EQ(pthread_mutex_lock(&mutex), 0);
 
-	// WHEN: a thread sends a signal and ends without giving the mutex back
-	Thread other([&] {
-		EXPECT_EQ(pthread_mutex_lock(&mutex), 0);
-		EXPECT_EQ(pthread_cond_signal(&condition), 0);
-	});
+	for (int wait = 0; wait < 3; wait++) {
+		ASSERT_EQ(pthread_mutex_lock(&mutex), 0);
 
-	// THEN: the waiting thread gets the mutex and the news
-	EXPECT_EQ(pthread_cond_wait(&condition, &mutex), EOWNERDEAD);
-	EXPECT_EQ(pthread_mutex_consistent(&mutex), 0);
-	EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
-	other.join();
+		// WHEN: a thread sends a signal and ends without giving the mutex back
+		Thread other([&] {
+			EXPECT_EQ(pthread_mutex_lock(&mutex), 0);
+			EXPECT_EQ(pthread_cond_signal(&condition), 0);
+		});
+
+		// THEN: the waiting thread gets the mutex and the news
+		const timespec deadline = in_ms(CLOCK_REALTIME, 60000);
+		EXPECT_EQ(wait == 0 ? pthread_cond_wait(&condition, &mutex) :
+			  wait == 1 ? pthread_cond_timedwait(&condition, &mutex, &deadline) :
+			  pthread_cond_clockwait(&condition, &mutex, CLOCK_REALTIME, &deadline), EOWNERDEAD) << wait;
+		EXPECT_EQ(pthread_mutex_consistent(&mutex), 0);
+		EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
+	}
+
 	EXPECT_EQ(pthread_cond_destroy(&condition), 0);
 	EXPECT_EQ(pthread_mutex_destroy(&mutex), 0);
 	EXPECT_EQ(pthread_mutexattr_destroy(&attributes), 0);
