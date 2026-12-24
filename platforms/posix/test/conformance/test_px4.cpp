@@ -510,12 +510,16 @@ private:
 
 	static void finish(int fd)
 	{
-		{
-			const std::lock_guard<std::mutex> lock(_instance->_mutex);
-			_instance->_threads.erase(fd);
+		const std::lock_guard<std::mutex> lock(_instance->_mutex);
+		const auto entry = _instance->_threads.find(fd);
+
+		// If the first thread has noticed the end before, the number may belong to a new client already
+		if (entry != _instance->_threads.end() && pthread_equal(entry->second, pthread_self())) {
+			_instance->_threads.erase(entry);
+
+			// The first thread closes the descriptor, because it may be waiting for it
+			shutdown(fd, SHUT_RDWR);
 		}
-		// The first thread closes the descriptor, because it may be waiting for it
-		shutdown(fd, SHUT_RDWR);
 	}
 
 	static inline Server *_instance;

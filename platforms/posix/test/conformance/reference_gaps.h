@@ -144,6 +144,9 @@
 #define LACKS_STRLCPY
 #endif
 
+// The filter of Docker answers some system calls with EPERM before Linux looks at their arguments
+#define LACKS_UNFILTERED_CALLS
+
 #define LACKS_FORMER_POLICY           // sched_setscheduler() returns 0, "BUGS" in sched_setscheduler(2)
 #define LACKS_FULL_BUFFER_ERROR       // a stream of fmemopen() that is full reports no error number
 #define LACKS_GETENTROPY_EINVAL       // too long a request fails with EIO

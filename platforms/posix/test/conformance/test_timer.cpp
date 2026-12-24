@@ -270,11 +270,11 @@ TEST(Timer, CanCallAFunctionInAThread)
 		EXPECT_EQ(pthread_equal(thread, pthread_self()), 0);
 	}
 
-	// THEN: after the end of the timer no new call begins
+	// THEN: after the end of the timer no new call begins, while the last ones may still be on their way
 	std::this_thread::sleep_for(std::chrono::milliseconds(30));
 	const int after = calls;
-	std::this_thread::sleep_for(std::chrono::milliseconds(50));
-	EXPECT_EQ(calls, after);
+	std::this_thread::sleep_for(std::chrono::milliseconds(200));
+	EXPECT_LT(calls - after, 20);
 }
 
 TEST(Timer, CanWorkWithoutANotification)

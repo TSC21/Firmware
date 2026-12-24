@@ -638,32 +638,41 @@ INSTANTIATE_TEST_SUITE_P(Signal, Interruption, testing::ValuesIn(conformance::bl
 
 TEST(Signal, AnInterruptedSleepTellsTheRest)
 {
+	// GIVEN: a thread that sends signals every 60 ms
 	const Handler handler(SIGUSR1);
-	Thread sender([target = pthread_self()] {
-		for (int i = 0; i < 2; i++)
+	std::atomic<bool> stop{false};
+	Thread sender([&stop, target = pthread_self()] {
+		while (!stop)
 		{
 			std::this_thread::sleep_for(std::chrono::milliseconds(60));
 			EXPECT_EQ(pthread_kill(target, SIGUSR1), 0);
 		}
 	});
-
-	// WHEN: a sleep of 10 s is interrupted after some time
 	const timespec length{10, 0};
-	timespec rest{};
-	const Stopwatch time;
-	EXPECT_ERRNO(nanosleep(&length, &rest), EINTR);
+	double remaining = 10;
 
-	// THEN: both parts make up the whole
-	const double slept = time.seconds();
-	const double remaining = static_cast<double>(conformance::nanoseconds(rest)) * 1e-9;
-	EXPECT_GE(slept + remaining, 10 - 0.001);
+	// WHEN: a sleep of 10 s is interrupted after some time. A busy machine may begin the sleep late, so one of several
+	// attempts has to last
+	for (int attempt = 0; attempt < 20 && remaining > 10 - 0.05; attempt++) {
+		timespec rest{};
+		const Stopwatch time;
+		EXPECT_ERRNO(nanosleep(&length, &rest), EINTR);
+
+		// THEN: both parts make up the whole
+		const double slept = time.seconds();
+		remaining = static_cast<double>(conformance::nanoseconds(rest)) * 1e-9;
+		EXPECT_GE(slept + remaining, 10 - 0.001);
+		EXPECT_LE(remaining, 10);
+		EXPECT_LT(slept, 5);
+	}
+
 	EXPECT_LE(remaining, 10 - 0.05);
-	EXPECT_LT(slept, 5);
 
 	// THEN: the function for whole seconds returns them
 	const unsigned seconds = sleep(10);
 	EXPECT_GE(seconds, 5u);
 	EXPECT_LE(seconds, 10u);
+	stop = true;
 }
 
 TEST(Signal, AnIgnoredOneInterruptsNothing)

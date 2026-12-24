@@ -299,7 +299,11 @@ TEST(Clock, UnknownClocksAreRefused)
 	timespec time{};
 	EXPECT_ERRNO(clock_gettime(conformance::kNoClock, &time), EINVAL);
 	EXPECT_ERRNO(clock_getres(conformance::kNoClock, &time), EINVAL);
+#ifndef LACKS_UNFILTERED_CALLS
 	EXPECT_ERRNO(clock_settime(conformance::kNoClock, &time), EINVAL);
+#else
+	EXPECT_ERRNO(clock_settime(conformance::kNoClock, &time), {EINVAL, EPERM});
+#endif
 }
 
 TEST(Clock, SettingItNeedsPermissionAndAValidTime)
