@@ -151,14 +151,15 @@ struct Pipe {
 class Stopwatch
 {
 public:
-	double seconds() const
-	{
-		return std::chrono::duration<double>(std::chrono::steady_clock::now() - _start).count();
-	}
-
-	double ms() const { return seconds() * 1e3; }
+	double seconds() const { return static_cast<double>(nanoseconds()) / 1e9; }
+	double ms() const { return static_cast<double>(nanoseconds()) / 1e6; }
 
 private:
+	long long nanoseconds() const
+	{
+		return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - _start).count();
+	}
+
 	std::chrono::steady_clock::time_point _start{std::chrono::steady_clock::now()};
 };
 

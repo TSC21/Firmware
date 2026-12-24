@@ -68,6 +68,16 @@ constexpr Limit socketpair_address{
 	"reports AF_INET",
 	"Windows has no socketpair(); the layer connects two loopback sockets"};
 
+constexpr Limit process_shared{
+	"sem_init() with pshared",
+	"fails with ENOSYS; the attributes for sharing other objects between processes are not declared",
+	"WaitOnAddress() works within one process"};
+
+constexpr Limit set_clock{
+	"clock_settime()",
+	"fails with EPERM for every user",
+	"The clock of the PC is not PX4's to set; in simulation PX4 keeps its own time"};
+
 } // namespace limits
 
 } // namespace conformance

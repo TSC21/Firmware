@@ -98,9 +98,12 @@ if(MINGW)
 endif()
 
 foreach(topic
+		condition
 		descriptor
 		file
+		mutex
 		poll
+		semaphore
 		socket
 		thread
 	)
