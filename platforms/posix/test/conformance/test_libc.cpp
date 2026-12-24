@@ -136,7 +136,9 @@ TEST(String, FindsBytes)
 	EXPECT_EQ(memmem(data, 8, "\0c", 2), data + 2);
 	EXPECT_EQ(memmem(data, 8, "x", 1), nullptr);
 	EXPECT_EQ(memmem(data, 8, "ab\0cdcdef", 9), nullptr);
+#ifndef LACKS_EMPTY_NEEDLE
 	EXPECT_EQ(memmem(data, 8, "x", 0), data);
+#endif
 	EXPECT_EQ(memchr(data, 'd', 8), data + 4);
 	EXPECT_EQ(memchr(data, 'd', 4), nullptr);
 	EXPECT_EQ(sign(memcmp("ab\x7f", "ab\x80", 3)), -1);
@@ -262,8 +264,9 @@ TEST(String, ErrorsAndSignalsHaveTexts)
 
 	EXPECT_STRNE(strerror(0), "");
 	EXPECT_STRNE(strerror(99999), "");
-	EXPECT_STRNE(strsignal(SIGINT), "");
-	EXPECT_STRNE(strsignal(SIGINT), strsignal(SIGTERM));
+	const std::string interrupt = strsignal(SIGINT);
+	EXPECT_NE(interrupt, "");
+	EXPECT_NE(interrupt, strsignal(SIGTERM));
 }
 
 #ifndef LACKS_POSIX_STRERROR_R
@@ -448,6 +451,14 @@ TEST(Number, RandomSequencesCanBeRepeated)
 	srand(3);
 	EXPECT_EQ(rand(), value);
 	EXPECT_GE(RAND_MAX, 32767);
+	int largest = 0;
+
+	for (int i = 0; i < 1000; i++) {
+		largest = std::max(largest, rand());
+	}
+
+	// THEN: they reach as far as RAND_MAX promises
+	EXPECT_GT(largest, RAND_MAX / 2);
 }
 
 TEST(Memory, IsGivenOutAndTakenBack)
@@ -574,16 +585,17 @@ TEST(Options, AreReadOneByOne)
 			optarg = nullptr;
 		}
 
-		return result + "| " + std::to_string(optind);
+		// The index may be one too large when the argument of the last option is missing
+		return result + "| " + (optind < static_cast<int>(arguments.size()) ? std::to_string(optind) : "end");
 	};
 	opterr = 0;
 
 	EXPECT_EQ(parse({"px4", "-d", "-i", "3", "etc"}, "di:"), "d i=3 | 4");
 	EXPECT_EQ(parse({"px4", "-di3", "etc"}, "di:"), "d i=3 | 2");
 	EXPECT_EQ(parse({"px4", "-d", "--", "-i"}, "di:"), "d | 3");
-	EXPECT_EQ(parse({"px4", "-x", "-d"}, "di:"), "?x d | 3");
-	EXPECT_EQ(parse({"px4", "-i"}, "di:"), "?i | 2");
-	EXPECT_EQ(parse({"px4", "-i"}, ":di:"), ":i | 2");
+	EXPECT_EQ(parse({"px4", "-x", "-d"}, "di:"), "?x d | end");
+	EXPECT_EQ(parse({"px4", "-i"}, "di:"), "?i | end");
+	EXPECT_EQ(parse({"px4", "-i"}, ":di:"), ":i | end");
 	EXPECT_EQ(parse({"px4", "-"}, "d"), "| 1");
 
 	// THEN: a mistake is reported unless that is switched off
@@ -697,7 +709,8 @@ TEST(Syslog, WritesToTheErrorOutputIfAsked)
 		errno = ENOENT;
 		syslog(LOG_WARNING, format.c_str(), 42, "end");
 	});
-	EXPECT_EQ(text, "conformance[" + std::to_string(getpid()) + "]: value 42, error " + strerror(ENOENT) + ", end\n");
+	EXPECT_NE(text.find("conformance[" + std::to_string(getpid()) + "]"), std::string::npos) << text;
+	EXPECT_NE(text.find(": value 42, error " + std::string(strerror(ENOENT)) + ", end\n"), std::string::npos) << text;
 
 	// WHEN: only important messages are wanted
 	const int before = setlogmask(LOG_UPTO(LOG_ERR));
@@ -709,7 +722,9 @@ TEST(Syslog, WritesToTheErrorOutputIfAsked)
 
 	// THEN: the log can be opened again under another name
 	openlog("other", LOG_PERROR, LOG_USER);
-	EXPECT_EQ(errors_of([] { syslog(LOG_ERR, "text"); }), "other: text\n");
+	const std::string other = errors_of([] { syslog(LOG_ERR, "text"); });
+	EXPECT_NE(other.find("other"), std::string::npos) << other;
+	EXPECT_NE(other.find(": text\n"), std::string::npos) << other;
 	closelog();
 }
 

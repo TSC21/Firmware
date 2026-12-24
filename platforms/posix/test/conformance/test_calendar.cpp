@@ -290,7 +290,7 @@ TEST(Calendar, TextBecomesADate)
 		const char *text, *format, *expected;
 	} good[] {
 		{"Thursday, 5 march 2026", "%A, %d %B %Y", "2026-03-05"}, {"mar 5 26", "%b %d %y", "2026-03-05"}, {"03/05/69", "%D", "1969-03-05"},
-		{"  2026   064", "%Y%j", "2026"},
+		{"  2026   064", " %Y %j", "2026"},
 	};
 
 	for (const auto &sample : good) {

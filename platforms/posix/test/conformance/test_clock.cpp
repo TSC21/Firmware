@@ -150,7 +150,7 @@ TEST(Clock, RealTimeIsTheTimeOfDayForEveryFunction)
 
 	// THEN: the results are in the same order, within the resolution of the clocks
 	constexpr long long kStep = 1000000;
-	EXPECT_GE(tv.tv_sec * 1000000000LL + tv.tv_usec * 1000LL, first - kStep);
+	EXPECT_GE(tv.tv_sec * 1000000000LL + tv.tv_usec * 1000LL, first - 1000);
 	EXPECT_LE(tv.tv_sec * 1000000000LL + tv.tv_usec * 1000LL, last);
 	EXPECT_GE(nanoseconds(iso), first - kStep);
 	EXPECT_LE(nanoseconds(iso), last + kStep);
@@ -236,6 +236,7 @@ TEST(Clock, EachThreadHasAProcessorTimeOfItsOwn)
 	clockid_t busy_clock{}, idle_clock{};
 	ASSERT_EQ(pthread_getcpuclockid(busy.id(), &busy_clock), 0);
 	ASSERT_EQ(pthread_getcpuclockid(idle.id(), &idle_clock), 0);
+	const long long own = nanoseconds(now(CLOCK_THREAD_CPUTIME_ID));
 
 	// THEN: their clocks can be read from here, and only one of them advances
 	const Stopwatch time;
@@ -246,6 +247,7 @@ TEST(Clock, EachThreadHasAProcessorTimeOfItsOwn)
 
 	EXPECT_GE(nanoseconds(now(busy_clock)), 100000000);
 	EXPECT_LT(nanoseconds(now(idle_clock)), 90000000);
+	EXPECT_LT(nanoseconds(now(CLOCK_THREAD_CPUTIME_ID)) - own, 90000000);
 	stop = true;
 }
 #endif
@@ -308,8 +310,8 @@ TEST(Clock, SettingItNeedsPermissionAndAValidTime)
 	time = now(CLOCK_MONOTONIC);
 	EXPECT_ERRNO(clock_settime(CLOCK_MONOTONIC, &time), {EINVAL, EPERM});
 
-	// Elsewhere this would change the clock of the machine if the user is allowed to
-	if (applies(conformance::limits::set_clock)) {
+	// An administrator would change the clock of the machine
+	if (geteuid() != 0 || applies(conformance::limits::set_clock)) {
 		time = now(CLOCK_REALTIME);
 		EXPECT_ERRNO(clock_settime(CLOCK_REALTIME, &time), EPERM);
 	}

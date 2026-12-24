@@ -292,6 +292,13 @@ TEST_F(Mapping, CanBeLockedAndAdvised)
 	// THEN: a few pages can stay in memory for every user
 	EXPECT_EQ(mlock(map.data, kPage), 0) << strerror(errno);
 	EXPECT_EQ(munlock(map.data, kPage), 0);
+	char *nowhere;
+	{
+		const Map gone(kPage, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS);
+		nowhere = gone.data;
+	}
+	EXPECT_ERRNO(mlock(nowhere, kPage), ENOMEM);
+	EXPECT_ERRNO(munlock(nowhere, kPage), ENOMEM);
 
 	for (int advice : {POSIX_MADV_NORMAL, POSIX_MADV_SEQUENTIAL, POSIX_MADV_RANDOM, POSIX_MADV_WILLNEED}) {
 		EXPECT_EQ(posix_madvise(map.data, 4 * kPage, advice), 0) << advice;

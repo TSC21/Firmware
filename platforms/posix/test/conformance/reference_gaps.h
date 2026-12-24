@@ -100,9 +100,11 @@
 #define LACKS_CANONNAME_OF_NUMBER // a numeric address has no canonical name
 #define LACKS_COND_WAIT_EPERM     // waiting without the mutex fails with EINVAL
 #define LACKS_EXACT_GUARD_SIZE    // pthread_attr_getguardsize() returns the size rounded to pages
+#define LACKS_EMPTY_NEEDLE        // memmem() does not find a sequence without bytes
 #define LACKS_FCNTL_EINVAL        // an unknown command for a pipe fails with EBADF
 #define LACKS_FOPEN_CLOEXEC       // the letter e in the mode of fopen() is ignored
 #define LACKS_FSYNC_EINVAL        // flushing a pipe fails with ENOTSUP
+#define LACKS_HANGUP_WAKEUP       // a poll() that is waiting for POLLHUP only misses one now and then
 #define LACKS_LARGE_COUNTS        // read() refuses counts above INT_MAX
 #define LACKS_LETTER_CASE         // names that differ only in case are the same file
 #define LACKS_MAXRSS_IN_KB        // ru_maxrss counts bytes

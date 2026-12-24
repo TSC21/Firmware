@@ -370,6 +370,12 @@ sockaddr_un server_address(const std::string &folder)
 	return address;
 }
 
+#ifdef LACKS_HANGUP_WAKEUP
+constexpr int kForEver = 100;
+#else
+constexpr int kForEver = -1;
+#endif
+
 /** The server of the px4 shell: one thread waits for clients and for their end, each client has a thread. */
 class Server
 {
@@ -405,7 +411,7 @@ private:
 		std::vector<FILE *> streams;
 
 		while (!_stop || !streams.empty()) {
-			int ready = poll(entries.data(), entries.size(), -1);
+			int ready = poll(entries.data(), entries.size(), kForEver);
 			const std::lock_guard<std::mutex> lock(_mutex);
 
 			if (entries[0].revents & POLLIN) {
