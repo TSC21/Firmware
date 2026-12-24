@@ -546,6 +546,137 @@ TEST_F(Stream, AThreadCanKeepItForSeveralCalls)
 	EXPECT_EQ(mixed, 0);
 }
 
+TEST_F(Stream, TheLockCanBeTried)
+{
+	const File stream = open_stream(path("file"), "w");
+	auto elsewhere = [&stream] {
+		int result = -1;
+		std::thread([&] {
+			result = ftrylockfile(stream.get());
+
+			if (result == 0)
+			{
+				funlockfile(stream.get());
+			}
+		}).join();
+		return result;
+	};
+
+	// WHEN: this thread holds the lock twice
+	flockfile(stream.get());
+	EXPECT_EQ(ftrylockfile(stream.get()), 0);
+
+	// THEN: another one gets it only after the lock is given back as often
+	EXPECT_NE(elsewhere(), 0);
+	funlockfile(stream.get());
+	EXPECT_NE(elsewhere(), 0);
+	funlockfile(stream.get());
+	EXPECT_EQ(elsewhere(), 0);
+}
+
+TEST_F(Stream, CanReadMemory)
+{
+	// GIVEN: five bytes with a zero among them
+	char text[] = "ab\0cd";
+	const File stream{fmemopen(text, 5, "r")};
+	ASSERT_NE(stream, nullptr) << strerror(errno);
+
+	// THEN: all of them are read before the end
+	char seen[10] {};
+	EXPECT_EQ(fread(seen, 1, sizeof(seen), stream.get()), 5u);
+	EXPECT_EQ(memcmp(seen, "ab\0cd", 5), 0);
+	EXPECT_NE(feof(stream.get()), 0);
+
+	// THEN: positions count from both ends and stay inside
+	EXPECT_EQ(fseek(stream.get(), -2, SEEK_END), 0);
+	EXPECT_EQ(fgetc(stream.get()), 'c');
+	EXPECT_EQ(fseek(stream.get(), -1, SEEK_SET), -1);
+	EXPECT_EQ(fseek(stream.get(), 6, SEEK_SET), -1);
+	EXPECT_EQ(ftell(stream.get()), 4);
+}
+
+TEST_F(Stream, CanWriteToMemory)
+{
+	{
+		// WHEN: a text is written to a buffer of eight bytes
+		// THEN: it is there with a zero behind it, and can be read again
+		char buffer[] = "123456789";
+		FILE *const stream = fmemopen(buffer, 8, "w+");
+		ASSERT_NE(stream, nullptr) << strerror(errno);
+		EXPECT_EQ(buffer[0], 0);
+		EXPECT_GE(fputs("abc", stream), 0);
+		EXPECT_EQ(fflush(stream), 0);
+		EXPECT_STREQ(buffer, "abc");
+		rewind(stream);
+		EXPECT_EQ(fgetc(stream), 'a');
+
+		// WHEN: more is written than there is room for
+		// THEN: that is an error, and the byte behind the buffer stays as it is
+		EXPECT_EQ(fseek(stream, 0, SEEK_END), 0);
+		EXPECT_FALSE(fputs("defghijkl", stream) >= 0 && fflush(stream) == 0);
+		fclose(stream);
+		EXPECT_EQ(buffer[8], '9');
+	}
+	{
+		// WHEN: a text is added
+		// THEN: it starts at the first zero
+		char buffer[10] = "ab";
+		File stream{fmemopen(buffer, sizeof(buffer), "a")};
+		ASSERT_NE(stream, nullptr) << strerror(errno);
+		EXPECT_GE(fputs("cd", stream.get()), 0);
+		stream.reset();
+		EXPECT_STREQ(buffer, "abcd");
+	}
+	{
+		// WHEN: no buffer is given
+		// THEN: the stream brings its own
+		const File stream{fmemopen(nullptr, 100, "w+")};
+		ASSERT_NE(stream, nullptr) << strerror(errno);
+		EXPECT_EQ(with_arguments([&](va_list list) { return vfprintf(stream.get(), "%d", list); }, 12345), 5);
+		rewind(stream.get());
+		int number = 0;
+		EXPECT_EQ(fscanf(stream.get(), "%d", &number), 1);
+		EXPECT_EQ(number, 12345);
+	}
+}
+
+TEST_F(Stream, CanWriteToMemoryThatGrows)
+{
+	// GIVEN: a stream that allocates what it needs
+	char *text = nullptr;
+	size_t size = 77;
+	FILE *const stream = open_memstream(&text, &size);
+	ASSERT_NE(stream, nullptr) << strerror(errno);
+
+	// WHEN: it is flushed
+	// THEN: text and size are there
+	EXPECT_EQ(fprintf(stream, "hello my world"), 14);
+	EXPECT_EQ(fflush(stream), 0);
+	EXPECT_STREQ(text, "hello my world");
+	EXPECT_EQ(size, 14u);
+
+	// WHEN: the beginning is written again
+	// THEN: the size is that up to the position
+	const off_t end = ftello(stream);
+	EXPECT_EQ(end, 14);
+	EXPECT_EQ(fseeko(stream, 0, SEEK_SET), 0);
+	EXPECT_GE(fputs("good-bye", stream), 0);
+	EXPECT_EQ(fflush(stream), 0);
+	EXPECT_EQ(size, 8u);
+	EXPECT_EQ(strncmp(text, "good-bye world", 14), 0);
+
+	// WHEN: much more follows after a gap
+	// THEN: the gap is filled with zeros, and nothing is lost
+	EXPECT_EQ(fseeko(stream, end + 3, SEEK_SET), 0);
+	const std::string more(100000, 'x');
+	EXPECT_EQ(fwrite(more.data(), 1, more.size(), stream), more.size());
+	EXPECT_EQ(fclose(stream), 0);
+	ASSERT_EQ(size, 14u + 3 + more.size());
+	EXPECT_EQ(std::string(text, size), "good-bye world" + std::string(3, 0) + more);
+	EXPECT_EQ(text[size], 0);
+	free(text);
+}
+
 TEST_F(Stream, ErrorsHaveATextOnTheErrorOutput)
 {
 	Pipe pipe;

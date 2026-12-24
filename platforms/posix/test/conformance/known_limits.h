@@ -118,6 +118,11 @@ constexpr Limit set_clock{
 	"fails with EPERM for every user",
 	"The clock of the PC is not PX4's to set; in simulation PX4 keeps its own time"};
 
+constexpr Limit process_clock{
+	"clock_getcpuclockid() with the number of another process",
+	"fails with EPERM or ESRCH",
+	"A clock is a number, and Windows reads the time of another process only through a handle that somebody has to close"};
+
 constexpr Limit file_names{
 	"open(), mkdir(), rename() and symlink() with a new name that contains one of : ? * < > | \"",
 	"fail with EILSEQ",

@@ -250,6 +250,34 @@ TEST(Clock, EachThreadHasAProcessorTimeOfItsOwn)
 }
 #endif
 
+#ifndef LACKS_CLOCK_GETCPUCLOCKID
+TEST(Clock, AProcessHasOneThatOthersCanRead)
+{
+	clockid_t clock{};
+
+	for (pid_t pid : {pid_t{0}, getpid()}) {
+		// THEN: the own one is the clock of the process
+		ASSERT_EQ(clock_getcpuclockid(pid, &clock), 0);
+		const long long before = nanoseconds(now(CLOCK_PROCESS_CPUTIME_ID)), time = nanoseconds(now(clock));
+		EXPECT_LE(before, time);
+		EXPECT_LE(time, nanoseconds(now(CLOCK_PROCESS_CPUTIME_ID)));
+	}
+
+	EXPECT_EQ(clock_getcpuclockid(0x7ffffff0, &clock), ESRCH);
+
+	// WHEN: it belongs to the process that has started this one
+	const int error = clock_getcpuclockid(getppid(), &clock);
+
+	if (applies(conformance::limits::process_clock)) {
+		EXPECT_TRUE(error == EPERM || error == ESRCH) << error;
+
+	} else {
+		ASSERT_EQ(error, 0);
+		EXPECT_GE(nanoseconds(now(clock)), 0);
+	}
+}
+#endif
+
 TEST(Clock, TellsItsResolution)
 {
 	for (clockid_t clock : {CLOCK_REALTIME, CLOCK_MONOTONIC, CLOCK_PROCESS_CPUTIME_ID, CLOCK_THREAD_CPUTIME_ID}) {

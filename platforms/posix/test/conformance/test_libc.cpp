@@ -155,6 +155,23 @@ TEST(String, FindsBytes)
 	EXPECT_EQ(rindex(text, 'l'), text + 12);
 }
 
+TEST(String, PairsOfBytesCanBeSwapped)
+{
+	char swapped[] = "......";
+	swab("abcdef", swapped, 4);
+	EXPECT_STREQ(swapped, "badc..");
+
+	// WHEN: the count is odd
+	// THEN: only the last byte within it is open
+	swab("123456", swapped, 3);
+	EXPECT_EQ(std::string(swapped, 2) + (swapped + 3), "21c..");
+
+	// WHEN: the count is negative
+	volatile ssize_t negative = -2;
+	swab("xy", swapped, negative);
+	EXPECT_EQ(swapped[0], '2');
+}
+
 TEST(String, MovesAndCompares)
 {
 	char data[] = "0123456789";

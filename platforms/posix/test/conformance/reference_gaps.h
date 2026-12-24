@@ -49,6 +49,7 @@
 // Functions, options and flags that are not there
 #define LACKS_ACCEPT4
 #define LACKS_BARRIERS
+#define LACKS_CLOCK_GETCPUCLOCKID
 #define LACKS_CLOCK_NANOSLEEP
 #define LACKS_COND_CLOCKWAIT
 #define LACKS_CONDATTR_CLOCK
@@ -57,11 +58,14 @@
 #define LACKS_FDATASYNC
 #define LACKS_GETRANDOM
 #define LACKS_GETRESUID
+#define LACKS_GETTID
 #define LACKS_PIPE2
+#define LACKS_POSIX_CLOSE
 #define LACKS_POSIX_FALLOCATE
 #define LACKS_POSIX_GETDENTS
 #define LACKS_POSIX_QSORT_R
 #define LACKS_PPOLL
+#define LACKS_PROCESS_SCHEDULING
 #define LACKS_PSIGINFO
 #define LACKS_PTHREAD_GETCPUCLOCKID
 #define LACKS_PTHREAD_SETSCHEDPRIO
@@ -122,6 +126,7 @@
 #elif defined(__linux__)
 
 // Functions that glibc 2.39 does not have, or has in another form
+#define LACKS_POSIX_CLOSE
 #define LACKS_POSIX_GETDENTS
 #define LACKS_POSIX_STRERROR_R
 #define LACKS_SIG2STR
@@ -131,6 +136,7 @@
 #define LACKS_STRLCPY
 #endif
 
+#define LACKS_FORMER_POLICY        // sched_setscheduler() returns 0, "BUGS" in sched_setscheduler(2)
 #define LACKS_PWRITE_BESIDE_APPEND // a file with O_APPEND is written at its end, "BUGS" in pwrite(2)
 
 #endif

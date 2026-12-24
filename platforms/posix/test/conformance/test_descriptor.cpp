@@ -71,6 +71,25 @@ TEST_F(Descriptor, CloseReleasesTheNumberAndRefusesItAfterwards)
 	EXPECT_EQ(close(fds[1]), 0);
 }
 
+#ifndef LACKS_POSIX_CLOSE
+TEST_F(Descriptor, PosixCloseAlwaysReleasesTheNumber)
+{
+	for (int flag : {0, POSIX_CLOSE_RESTART}) {
+		const int fd = open(".", O_RDONLY);
+		ASSERT_NE(fd, -1);
+		EXPECT_EQ(posix_close(fd, flag), 0);
+		EXPECT_ERRNO(posix_close(fd, flag), EBADF);
+	}
+
+	// WHEN: the flag is unknown
+	// THEN: that may be an error, but the descriptor is gone
+	const int fd = open(".", O_RDONLY);
+	ASSERT_NE(fd, -1);
+	EXPECT_TRUE(posix_close(fd, 0x4000) == 0 || errno == EINVAL);
+	EXPECT_ERRNO(close(fd), EBADF);
+}
+#endif
+
 TEST_F(Descriptor, NewDescriptorsGetTheLowestFreeNumber)
 {
 	// GIVEN: seven numbers in a row, of which the first, third and fourth become free

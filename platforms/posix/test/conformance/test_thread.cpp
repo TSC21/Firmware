@@ -186,6 +186,16 @@ TEST(Thread, HasAnIdentityOfItsOwn)
 	}).join();
 }
 
+#ifndef LACKS_GETTID
+TEST(Thread, HasANumberForDebuggers)
+{
+	const pid_t own = gettid();
+	EXPECT_GT(own, 0);
+	EXPECT_EQ(gettid(), own);
+	std::thread([own] { EXPECT_NE(gettid(), own); }).join();
+}
+#endif
+
 TEST(Thread, TheCreatorsIdIsStoredBeforeAnyoneNeedsIt)
 {
 	// THEN: a thread can be joined from another one with the id that its creator got, as soon as create returns
@@ -519,6 +529,62 @@ TEST(Scheduling, AThreadKeepsItsPolicyWithoutPermission)
 	EXPECT_EQ(highest.sched_priority, result == 0 ? sched_get_priority_max(SCHED_FIFO) : parameter.sched_priority);
 	EXPECT_EQ(pthread_setschedparam(pthread_self(), policy, &parameter), 0);
 }
+
+#ifndef LACKS_PROCESS_SCHEDULING
+TEST(Scheduling, AProcessKeepsItsPolicyWithoutPermission)
+{
+	// GIVEN: the policy and priority of this process, which drivers read before they lower it for a while
+	const int policy = sched_getscheduler(0);
+	ASSERT_NE(policy, -1) << strerror(errno);
+	EXPECT_EQ(sched_getscheduler(getpid()), policy);
+	sched_param parameter{};
+	EXPECT_EQ(sched_getparam(0, &parameter), 0);
+	EXPECT_GE(parameter.sched_priority, sched_get_priority_min(policy));
+	EXPECT_LE(parameter.sched_priority, sched_get_priority_max(policy));
+
+	// WHEN: the same values are set
+	// THEN: nothing changes
+	EXPECT_EQ(sched_setparam(0, &parameter), 0);
+	const int former = sched_setscheduler(0, policy, &parameter);
+#ifndef LACKS_FORMER_POLICY
+	EXPECT_EQ(former, policy);
+#else
+	EXPECT_EQ(former, 0);
+#endif
+
+	// WHEN: they make no sense
+	sched_param wrong{};
+	wrong.sched_priority = sched_get_priority_max(policy) + 1;
+	EXPECT_ERRNO(sched_setparam(0, &wrong), EINVAL);
+	EXPECT_ERRNO(sched_setscheduler(0, policy, &wrong), EINVAL);
+	EXPECT_ERRNO(sched_setscheduler(0, 77, &parameter), EINVAL);
+
+	// WHEN: there is no such process
+	EXPECT_ERRNO(sched_getscheduler(0x7ffffff0), ESRCH);
+	EXPECT_ERRNO(sched_getparam(0x7ffffff0, &wrong), ESRCH);
+	EXPECT_ERRNO(sched_setparam(0x7ffffff0, &parameter), ESRCH);
+	EXPECT_ERRNO(sched_setscheduler(0x7ffffff0, policy, &parameter), ESRCH);
+
+	// WHEN: a real-time policy is asked for
+	// THEN: it is refused or it is in effect
+	sched_param real_time{};
+	real_time.sched_priority = sched_get_priority_min(SCHED_RR);
+	const bool allowed = sched_setscheduler(0, SCHED_RR, &real_time) != -1;
+	EXPECT_TRUE(allowed || errno == EPERM) << strerror(errno);
+	EXPECT_EQ(sched_getscheduler(0), allowed ? SCHED_RR : policy);
+	EXPECT_NE(sched_setscheduler(0, policy, &parameter), -1);
+}
+
+TEST(Scheduling, AProcessHasATimeSlice)
+{
+	timespec slice{-1, -1};
+	EXPECT_EQ(sched_rr_get_interval(0, &slice), 0);
+	EXPECT_GE(slice.tv_sec, 0);
+	EXPECT_GE(slice.tv_nsec, 0);
+	EXPECT_LT(slice.tv_nsec, 1000000000);
+	EXPECT_ERRNO(sched_rr_get_interval(0x7ffffff0, &slice), ESRCH);
+}
+#endif
 
 TEST(Scheduling, ANewThreadCanAskForARealTimePolicy)
 {
