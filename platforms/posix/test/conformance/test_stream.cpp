@@ -49,6 +49,7 @@
 #include <stdarg.h>
 #include <stdlib.h>
 
+#include <functional>
 #include <memory>
 #include <thread>
 
@@ -77,16 +78,19 @@ File open_stream(const std::string &path, const char *mode)
 	return stream;
 }
 
-/** Calls a function of the vprintf() family with the arguments. */
-template<class Function>
-int with_arguments(Function function, ...)
-{
-	va_list arguments;
-	va_start(arguments, function);
-	const int result = function(arguments);
-	va_end(arguments);
-	return result;
-}
+/** Calls a function that takes a list of arguments. What stands in front of the dots must not be a class. */
+struct Listed {
+	std::function<int(va_list)> function;
+
+	int with(int count, ...) const
+	{
+		va_list list;
+		va_start(list, count);
+		const int result = function(list);
+		va_end(list);
+		return result;
+	}
+};
 
 /** Everything that can be read from a descriptor until its end. */
 std::string rest_of(int fd)
@@ -289,7 +293,7 @@ TEST_F(Stream, TheStandardOutputFollowsItsDescriptor)
 
 	// WHEN: every function for it writes something
 	const int length = printf("%s-%d ", "printf", 7);
-	const int more = with_arguments([](va_list list) { return vprintf("%s ", list); }, "vprintf");
+	const int more = Listed{[](va_list list) { return vprintf("%s ", list); }}.with(1, "vprintf");
 	puts("puts");
 	putchar('a');
 	putchar_unlocked('b');
@@ -311,7 +315,7 @@ CHILD(read_standard_input)
 	int number = 0, other = 0;
 	const int first = getchar(), second = getchar_unlocked(), third = getc(stdin), fourth = getc_unlocked(stdin);
 	const int scanned = scanf(" %d", &number);
-	const int more = with_arguments([](va_list list) { return vscanf(" %x", list); }, &other);
+	const int more = Listed{[](va_list list) { return vscanf(" %x", list); }}.with(1, &other);
 	char word[10] {};
 	EXPECT_NE(fgets(word, sizeof(word), stdin), nullptr);
 	printf("%c%c%c%c %d %d %d %x %s", first, second, third, fourth, scanned, more, number, other, word);
@@ -352,8 +356,8 @@ TEST_F(Stream, FormatsAreThoseOfTheStandard)
 	EXPECT_EQ(snprintf(text, 5, "%s", longer.c_str()), 7);
 	EXPECT_STREQ(text, "1234");
 	EXPECT_EQ(snprintf(nullptr, 0, "%d", 12345), 5);
-	EXPECT_EQ(with_arguments([&](va_list list) { return vsnprintf(text, sizeof(text), "%s", list); }, "abc"), 3);
-	EXPECT_EQ(with_arguments([&](va_list list) { return vsprintf(text, "%s!", list); }, "abc"), 4);
+	EXPECT_EQ((Listed{[&](va_list list) { return vsnprintf(text, sizeof(text), "%s", list); }}.with(1, "abc")), 3);
+	EXPECT_EQ((Listed{[&](va_list list) { return vsprintf(text, "%s!", list); }}.with(1, "abc")), 4);
 	EXPECT_STREQ(text, "abc!");
 	EXPECT_EQ(sprintf(text, "%s", "xyz"), 3);
 }
@@ -381,7 +385,7 @@ TEST_F(Stream, NumbersAndWordsCanBeScanned)
 	EXPECT_EQ(position, 46);
 	EXPECT_EQ(sscanf("x", "%d", &a), 0);
 	EXPECT_EQ(sscanf("", "%d", &a), EOF);
-	EXPECT_EQ(with_arguments([](va_list list) { return vsscanf("5", "%d", list); }, &a), 1);
+	EXPECT_EQ((Listed{[](va_list list) { return vsscanf("5", "%d", list); }}.with(1, &a)), 1);
 	EXPECT_EQ(a, 5);
 
 	// THEN: a file is scanned in the same way
@@ -389,7 +393,7 @@ TEST_F(Stream, NumbersAndWordsCanBeScanned)
 	const File stream = open_stream(path("numbers"), "r");
 	EXPECT_EQ(fscanf(stream.get(), "%d,%d", &a, &b), 2);
 	EXPECT_EQ(a + b, 3);
-	EXPECT_EQ(with_arguments([&](va_list list) { return vfscanf(stream.get(), "%d", list); }, &a), 1);
+	EXPECT_EQ((Listed{[&](va_list list) { return vfscanf(stream.get(), "%d", list); }}.with(1, &a)), 1);
 	EXPECT_EQ(a, 3);
 	EXPECT_EQ(fscanf(stream.get(), "%d", &a), EOF);
 }
@@ -495,7 +499,7 @@ TEST_F(Stream, DescriptorsCanBeWrittenWithFormats)
 {
 	Pipe pipe;
 	EXPECT_EQ(dprintf(pipe.writer, "%d %s\n", 5, "text"), 7);
-	EXPECT_EQ(with_arguments([&](va_list list) { return vdprintf(pipe.writer, "%s", list); }, "more"), 4);
+	EXPECT_EQ((Listed{[&](va_list list) { return vdprintf(pipe.writer, "%s", list); }}.with(1, "more")), 4);
 
 	// THEN: a long text is written completely
 	std::string received;
@@ -632,7 +636,7 @@ TEST_F(Stream, CanWriteToMemory)
 		// THEN: the stream brings its own
 		const File stream{fmemopen(nullptr, 100, "w+")};
 		ASSERT_NE(stream, nullptr) << strerror(errno);
-		EXPECT_EQ(with_arguments([&](va_list list) { return vfprintf(stream.get(), "%d", list); }, 12345), 5);
+		EXPECT_EQ((Listed{[&](va_list list) { return vfprintf(stream.get(), "%d", list); }}.with(1, 12345)), 5);
 		rewind(stream.get());
 		int number = 0;
 		EXPECT_EQ(fscanf(stream.get(), "%d", &number), 1);

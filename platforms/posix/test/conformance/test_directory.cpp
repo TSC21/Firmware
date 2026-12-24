@@ -245,8 +245,12 @@ TEST_F(Directory, AStreamHasADescriptor)
 TEST_F(Directory, AClosedStreamKeepsNothingOpen)
 {
 	ASSERT_EQ(mkdir(path("folder").c_str(), 0755), 0);
-	const int before = dup(STDOUT_FILENO);
-	EXPECT_EQ(close(before), 0);
+	// GIVEN: the two lowest free numbers
+	const auto lowest_two = [] {
+		const Fd first{dup(STDOUT_FILENO)}, second{dup(STDOUT_FILENO)};
+		return std::make_pair(static_cast<int>(first), static_cast<int>(second));
+	};
+	const auto before = lowest_two();
 
 	for (int i = 0; i < 10; i++) {
 		DIR *const stream = opendir(path("folder").c_str());
@@ -255,10 +259,8 @@ TEST_F(Directory, AClosedStreamKeepsNothingOpen)
 		EXPECT_EQ(closedir(stream), 0);
 	}
 
-	// THEN: no descriptor is lost, and the folder can go
-	const int after = dup(STDOUT_FILENO);
-	EXPECT_EQ(after, before);
-	EXPECT_EQ(close(after), 0);
+	// THEN: they are free again, and the folder can go
+	EXPECT_EQ(lowest_two(), before);
 	EXPECT_EQ(rmdir(path("folder").c_str()), 0);
 }
 
