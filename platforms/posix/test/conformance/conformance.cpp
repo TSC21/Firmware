@@ -32,6 +32,7 @@
  ****************************************************************************/
 
 #include "conformance.h"
+#include "known_limits.h"
 
 #include <string.h>
 
@@ -89,20 +90,30 @@ class Listener : public testing::EmptyTestEventListener
 
 } // namespace
 
-testing::AssertionResult failed_with(bool failed, int error, std::initializer_list<int> expected)
+testing::AssertionResult Outcome::failed_with(std::initializer_list<int> expected) const
 {
 	std::string names;
 
 	for (int value : expected) {
-		if (failed && error == value) {
+		if (result == -1 && error == value) {
 			return testing::AssertionSuccess();
 		}
 
 		names += (names.empty() ? "" : " or ") + std::to_string(value) + " (" + strerror(value) + ")";
 	}
 
-	return testing::AssertionFailure() << (failed ? "failed" : "did not fail") << " with errno " << error << " ("
-	       << strerror(error) << "), expected " << names << ": ";
+	return testing::AssertionFailure() << "returned " << result << " with errno " << error << " (" << strerror(error)
+	       << ") instead of failing with " << names << ": ";
+}
+
+bool applies([[maybe_unused]] const Limit &limit)
+{
+#ifdef _WIN32
+	printf("[  LIMIT   ] %s: %s. %s.\n", limit.interfaces, limit.behaviour, limit.reason);
+	return true;
+#else
+	return false;
+#endif
 }
 
 TempFolder::TempFolder()

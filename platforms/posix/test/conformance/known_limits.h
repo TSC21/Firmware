@@ -1,0 +1,73 @@
+/****************************************************************************
+ *
+ *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ *
+ *   Redistribution and use in source and binary forms, with or without
+ *   modification, are permitted provided that the following conditions
+ *   are met:
+ *
+ *   1. Redistributions of source code must retain the above copyright
+ *      notice, this list of conditions and the following disclaimer.
+ *   2. Redistributions in binary form must reproduce the above copyright
+ *      notice, this list of conditions and the following disclaimer in
+ *      the documentation and/or other materials provided with the
+ *      distribution.
+ *   3. Neither the name PX4 nor the names of its contributors may be
+ *      used to endorse or promote products derived from this software
+ *      without specific prior written permission.
+ *
+ *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+ *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+ *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+ *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+ *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
+ *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
+ *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ *   POSSIBILITY OF SUCH DAMAGE.
+ *
+ ****************************************************************************/
+
+/**
+ * @file known_limits.h
+ *
+ * Where Windows allows only a part of what POSIX describes. Everything else that the layer declares behaves as the
+ * standard says, and what Windows cannot do at all is not declared (absent.cpp).
+ *
+ * A test that meets a limit asserts the behaviour given here when the limit applies, and the full behaviour of
+ * POSIX elsewhere. The documentation of the port takes its list from this table.
+ */
+
+#pragma once
+
+namespace conformance
+{
+
+struct Limit {
+	const char *interfaces;
+	const char *behaviour;
+	const char *reason;
+};
+
+/** Whether the limit applies here: always on Windows, never elsewhere. Says so in the output of the test. */
+bool applies(const Limit &limit);
+
+namespace limits
+{
+
+constexpr Limit unix_datagram{
+	"socket() with AF_UNIX and SOCK_DGRAM",
+	"fails with EPROTOTYPE; SOCK_STREAM works, and so does socketpair() with both types",
+	"Windows has stream sockets only in this family"};
+
+constexpr Limit socketpair_address{
+	"getsockname() on a socket of socketpair()",
+	"reports AF_INET",
+	"Windows has no socketpair(); the layer connects two loopback sockets"};
+
+} // namespace limits
+
+} // namespace conformance
