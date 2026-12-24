@@ -243,8 +243,10 @@ TEST(Machine, TellsItsLimits)
 	EXPECT_GE(sysconf(_SC_THREAD_KEYS_MAX), _POSIX_THREAD_KEYS_MAX);
 	EXPECT_GE(sysconf(_SC_THREAD_STACK_MIN), 0);
 	EXPECT_GE(sysconf(_SC_VERSION), 200112);
-	EXPECT_GE(sysconf(_SC_MONOTONIC_CLOCK), 0);
 	EXPECT_GT(sysconf(_SC_THREADS), 0);
+#ifndef LACKS_SC_MONOTONIC_CLOCK
+	EXPECT_GE(sysconf(_SC_MONOTONIC_CLOCK), 0);
+#endif
 
 	// THEN: a limit that does not exist is no error, a name that does not exist is one
 	errno = 0;

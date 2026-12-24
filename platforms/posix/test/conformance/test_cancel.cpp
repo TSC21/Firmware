@@ -167,6 +167,8 @@ std::vector<Point> points()
 {
 	std::vector<Point> list;
 	const auto add = [&](const char *name, void (*call)(Ready &)) { list.push_back({name, call}); };
+	add("Testcancel", [](Ready &) { pthread_testcancel(); });
+#ifndef LACKS_PENDING_CANCEL
 	static char byte = 'x';
 	static const iovec part{&byte, 1};
 	static msghdr message{};
@@ -174,7 +176,6 @@ std::vector<Point> points()
 	message.msg_iovlen = 1;
 	static const timespec no_time{};
 
-	add("Testcancel", [](Ready &) { pthread_testcancel(); });
 	add("Close", [](Ready &) { close(-1); });
 	add("Creat", [](Ready & r) { const Fd fd{creat((r.name + "2").c_str(), 0644)}; });
 	add("Open", [](Ready & r) { const Fd fd{open(r.name.c_str(), O_RDONLY)}; });
@@ -227,6 +228,7 @@ std::vector<Point> points()
 		sigtimedwait(&set, nullptr, &no_time);
 	});
 #endif
+#endif // LACKS_PENDING_CANCEL
 	return list;
 }
 

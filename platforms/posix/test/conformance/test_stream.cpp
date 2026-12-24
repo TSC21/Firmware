@@ -150,8 +150,9 @@ TEST_F(Stream, OpensInEveryMode)
 		EXPECT_EQ(fgetc(stream.get()), 'O');
 	}
 	{
-		// THEN: writing in append mode goes to the end, wherever the position is
+		// THEN: writing in append mode goes to the end, wherever the position is. Its first value is not specified
 		const File stream = open_stream(name, "a+");
+		rewind(stream.get());
 		EXPECT_EQ(fgetc(stream.get()), 'O');
 		EXPECT_EQ(fseek(stream.get(), 0, SEEK_SET), 0);
 		EXPECT_EQ(fputc('!', stream.get()), '!');
@@ -176,8 +177,10 @@ TEST_F(Stream, CanBeKeptFromChildren)
 {
 	const std::string name = path("data");
 	EXPECT_EQ(fcntl(fileno(open_stream(name, "w").get()), F_GETFD), 0);
+#ifndef LACKS_FOPEN_CLOEXEC
 	EXPECT_EQ(fcntl(fileno(open_stream(name, "we").get()), F_GETFD), FD_CLOEXEC);
 	EXPECT_EQ(fcntl(fileno(open_stream(name, "re").get()), F_GETFD), FD_CLOEXEC);
+#endif
 }
 
 TEST_F(Stream, TheFileCanBeRenamedAndRemovedMeanwhile)

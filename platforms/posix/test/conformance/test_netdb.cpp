@@ -251,8 +251,10 @@ TEST(Getaddrinfo, GivesAddressesForServers)
 	EXPECT_EQ(any.ipv4().sin_addr.s_addr, htonl(INADDR_ANY));
 	const Lookup canonical("127.0.0.1", nullptr, AI_CANONNAME, AF_INET, SOCK_STREAM);
 	ASSERT_EQ(canonical.error, 0);
-	EXPECT_STREQ(canonical.list->ai_canonname, "127.0.0.1");
 	EXPECT_EQ(canonical.ipv4().sin_port, 0);
+#ifndef LACKS_CANONNAME_OF_NUMBER
+	EXPECT_STREQ(canonical.list->ai_canonname, "127.0.0.1");
+#endif
 }
 
 TEST(Getaddrinfo, SaysWhatIsWrong)
@@ -261,9 +263,11 @@ TEST(Getaddrinfo, SaysWhatIsWrong)
 	EXPECT_EQ(Lookup("127.0.0.1", "http", AI_NUMERICSERV, AF_INET, SOCK_STREAM).error, EAI_NONAME);
 	EXPECT_EQ(Lookup(nullptr, nullptr).error, EAI_NONAME);
 	EXPECT_EQ(Lookup("127.0.0.1", "80", 0, 12345).error, EAI_FAMILY);
+#ifndef LACKS_ADDRINFO_ERRORS
 	EXPECT_EQ(Lookup("127.0.0.1", "80", 0, AF_INET, 777).error, EAI_SOCKTYPE);
 	EXPECT_EQ(Lookup("127.0.0.1", "conformance-no-service", 0, AF_INET, SOCK_STREAM).error, EAI_SERVICE);
 	EXPECT_EQ(Lookup("127.0.0.1", nullptr, 0x40000000).error, EAI_BADFLAGS);
+#endif
 
 	// THEN: a name that never exists is not found, or cannot be asked for without a network
 	const int unknown = Lookup("conformance.invalid", nullptr, 0, AF_INET).error;

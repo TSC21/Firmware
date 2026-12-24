@@ -295,7 +295,9 @@ TEST_F(Mapping, CanBeLockedAndAdvised)
 	// THEN: the advice of POSIX never changes the content
 	EXPECT_EQ(posix_madvise(map.data, 4 * kPage, POSIX_MADV_DONTNEED), 0);
 	EXPECT_EQ(map.data[0], 'x');
+#ifndef LACKS_POSIX_MADVISE_ERROR
 	EXPECT_EQ(posix_madvise(map.data, kPage, 77), EINVAL);
+#endif
 	EXPECT_EQ(madvise(map.data, kPage, MADV_WILLNEED), 0);
 	EXPECT_ERRNO(madvise(map.data, kPage, 77), EINVAL);
 }

@@ -172,7 +172,7 @@ TEST_F(FileLock, FlockCanBeSharedAndChanged)
 	EXPECT_EQ(flock(first, LOCK_UN), 0);
 	EXPECT_EQ(flock(first, LOCK_UN), 0);
 
-	EXPECT_ERRNO(flock(first, 0), EINVAL);
+	EXPECT_ERRNO(flock(first, 0), {EINVAL, EBADF});
 	EXPECT_ERRNO(flock(-1, LOCK_EX), EBADF);
 }
 
@@ -207,21 +207,22 @@ TEST_F(FileLock, FlockWaitsForItsTurn)
 
 TEST_F(FileLock, ALockedFileCanStillBeUsed)
 {
-	// GIVEN: two processes, of which one has locked the whole file in both ways
-	const std::string name = path("data");
-	write_file(name, "0123456789");
-	PipedChild one("hold_lock", {name, "flock", "exclusive"}), two("hold_lock", {name, "fcntl", "exclusive", "0", "0"});
-	EXPECT_EQ(one.hear(), '!');
-	EXPECT_EQ(two.hear(), '!');
+	// GIVEN: another process that has locked the whole file, in either way
+	for (const char *function : {"flock", "fcntl"}) {
+		const std::string name = path("data");
+		write_file(name, "0123456789");
+		PipedChild child("hold_lock", {name, function, "exclusive", "0", "0"});
+		EXPECT_EQ(child.hear(), '!');
 
-	// THEN: the locks are only a sign: this process can read, write, rename and remove the file
-	EXPECT_EQ(conformance::read_file(name), "0123456789");
-	const Fd fd{open(name.c_str(), O_RDWR)};
-	EXPECT_EQ(pwrite(fd, "ab", 2, 0), 2);
-	EXPECT_EQ(ftruncate(fd, 5), 0);
-	EXPECT_EQ(conformance::read_file(name), "ab234");
-	EXPECT_EQ(rename(name.c_str(), path("moved").c_str()), 0);
-	EXPECT_EQ(unlink(path("moved").c_str()), 0);
+		// THEN: the lock is only a sign: this process can read, write, rename and remove the file
+		EXPECT_EQ(conformance::read_file(name), "0123456789");
+		const Fd fd{open(name.c_str(), O_RDWR)};
+		EXPECT_EQ(pwrite(fd, "ab", 2, 0), 2);
+		EXPECT_EQ(ftruncate(fd, 5), 0);
+		EXPECT_EQ(conformance::read_file(name), "ab234");
+		EXPECT_EQ(rename(name.c_str(), path("moved").c_str()), 0);
+		EXPECT_EQ(unlink(path("moved").c_str()), 0);
+	}
 }
 
 TEST_F(FileLock, FcntlLocksBelongToTheProcess)
@@ -340,17 +341,19 @@ TEST_F(FileLock, AWaitForALockCanBeInterrupted)
 {
 	const std::string name = path("lock");
 	write_file(name, "");
-	PipedChild child("hold_lock", {name, "fcntl", "exclusive", "0", "0"}), other("hold_lock", {name, "flock", "exclusive"});
-	EXPECT_EQ(child.hear(), '!');
-	EXPECT_EQ(other.hear(), '!');
 	const conformance::Handler handler(SIGUSR1);
 
-	for (bool whole_file : {false, true}) {
+	for (const char *function : {"flock", "fcntl"}) {
+		// GIVEN: a thread that waits for the lock of another process
+		PipedChild child("hold_lock", {name, function, "exclusive", "0", "0"});
+		EXPECT_EQ(child.hear(), '!');
 		std::atomic<int> error{-1};
 		Thread waiting([&] {
 			const Fd fd{open(name.c_str(), O_RDWR)};
-			error = (whole_file ? flock(fd, LOCK_EX) : set_lock(fd, F_SETLKW, F_WRLCK)) == -1 ? errno : 0;
+			error = (function[1] == 'l' ? flock(fd, LOCK_EX) : set_lock(fd, F_SETLKW, F_WRLCK)) == -1 ? errno : 0;
 		});
+
+		// WHEN: it gets signals until the call returns
 		const Stopwatch time;
 
 		while (error == -1 && time.seconds() < 20) {

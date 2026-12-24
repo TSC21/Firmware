@@ -43,6 +43,7 @@
 
 #include <ifaddrs.h>
 #include <net/if.h>
+#include <poll.h>
 #include <string.h>
 #include <sys/ioctl.h>
 
@@ -198,6 +199,8 @@ TEST_F(Request, TellsHowMuchCanBeRead)
 	EXPECT_EQ(available, 5);
 	const conformance::UdpPair datagram;
 	EXPECT_EQ(write(datagram.second, "1234567", 7), 7);
+	pollfd entry{datagram.first, POLLIN, 0};
+	EXPECT_EQ(poll(&entry, 1, 5000), 1);
 	EXPECT_EQ(ioctl(datagram.first, FIONREAD, &available), 0);
 	EXPECT_GE(available, 7);
 

@@ -90,20 +90,27 @@
 
 // Behaviour that is not that of the standard
 #define LACKS_ACCESS_EINVAL       // access() accepts any mode
+#define LACKS_ADDRINFO_ERRORS     // unknown services, types and flags give other errors or none
+#define LACKS_CANONNAME_OF_NUMBER // a numeric address has no canonical name
 #define LACKS_COND_WAIT_EPERM     // waiting without the mutex fails with EINVAL
 #define LACKS_EXACT_GUARD_SIZE    // pthread_attr_getguardsize() returns the size rounded to pages
 #define LACKS_FCNTL_EINVAL        // an unknown command for a pipe fails with EBADF
+#define LACKS_FOPEN_CLOEXEC       // the letter e in the mode of fopen() is ignored
 #define LACKS_FSYNC_EINVAL        // flushing a pipe fails with ENOTSUP
 #define LACKS_LARGE_COUNTS        // read() refuses counts above INT_MAX
 #define LACKS_LETTER_CASE         // names that differ only in case are the same file
+#define LACKS_MAXRSS_IN_KB        // ru_maxrss counts bytes
 #define LACKS_MKSTEMP_EINVAL      // any template is accepted
 #define LACKS_OPEN_CREAT_EISDIR   // a folder can be opened with O_CREAT
+#define LACKS_PENDING_CANCEL      // a request from the time when it was disabled is seen by few functions
 #define LACKS_POLL_WITHOUT_EVENTS // an entry with no events gets no POLLHUP or POLLNVAL either
 #define LACKS_POLLPRI             // urgent data of a TCP socket is not reported
+#define LACKS_POSIX_MADVISE_ERROR // posix_madvise() returns -1 instead of the error
 #define LACKS_PSELECT_EINVAL      // a thousand million nanoseconds are taken as a second
 #define LACKS_PSIGNAL_TEXT        // psignal() and strsignal() use different texts
 #define LACKS_REALPATH_ENOTDIR    // a slash behind the name of a file is ignored
 #define LACKS_RWLOCK_EBUSY        // a writer that tries its own lock gets EDEADLK
+#define LACKS_SC_MONOTONIC_CLOCK  // sysconf() denies the clock that is there
 #define LACKS_SCHEDULING_CHECKS   // any number is a policy and a priority
 #define LACKS_SIGNAL_AFTER_CANCEL // a cancelled waiter takes a signal away from the others
 #define LACKS_SIGNAL_SET_CHECKS   // any number is a signal for sigaddset(), sigdelset() and sigismember()
