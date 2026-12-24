@@ -106,11 +106,13 @@ foreach(topic
 		descriptor
 		directory
 		file
+		interface
 		key
 		link
 		lock
 		mapping
 		mutex
+		netdb
 		pipe
 		poll
 		process
