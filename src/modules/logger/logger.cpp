@@ -156,6 +156,11 @@ int Logger::custom_command(int argc, char *argv[])
 		return 1;
 	}
 
+	// 'logger start' returns before the logger task has created the instance
+	if (!get_instance<Logger>(desc) && wait_until_running(desc) < 0) {
+		return 1;
+	}
+
 #ifdef __PX4_NUTTX
 
 	if (!strcmp(argv[0], "trigger_watchdog")) {
