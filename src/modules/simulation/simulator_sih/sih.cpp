@@ -209,13 +209,6 @@ void Sih::lockstep_loop()
 			PX4_DEBUG("SIH starting up - no lockstep yet");
 
 		} else {
-			// Holding a component of our own keeps the barrier closed until this step's data is out, so
-			// work queues going idle for unrelated reasons in between cannot release it.
-			if (_lockstep_component == -1) {
-				_lockstep_component = px4_lockstep_register_component();
-			}
-
-			px4_lockstep_progress(_lockstep_component);
 			px4_lockstep_wait_for_components();
 
 			// Wait for the control pipeline to produce new actuator outputs.
@@ -265,8 +258,6 @@ void Sih::lockstep_loop()
 			usleep(next_step_wall_time_us - current_wall_time_us);
 		}
 	}
-
-	px4_lockstep_unregister_component(_lockstep_component);
 }
 #endif
 
