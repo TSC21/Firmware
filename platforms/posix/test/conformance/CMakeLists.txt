@@ -98,12 +98,14 @@ if(MINGW)
 endif()
 
 foreach(topic
+		clock
 		condition
 		descriptor
 		file
 		mutex
 		poll
 		semaphore
+		sleep
 		socket
 		thread
 	)
