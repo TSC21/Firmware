@@ -78,6 +78,16 @@ constexpr Limit signal_delivery{
 	"the handler runs when the thread next calls a function of the layer that can block or that changes its mask",
 	"Windows cannot make a running thread call a function"};
 
+constexpr Limit signals_to_others{
+	"kill() to another process",
+	"takes 0, SIGKILL and SIGTERM only and ends the process at once for the last two; other signals fail with EINVAL",
+	"Windows can only end another process"};
+
+constexpr Limit signals_of_the_system{
+	"SIGCHLD, SIGPIPE, SIGALRM and other signals that a system sends",
+	"are never sent by Windows; the functions report EPIPE and the like as errors",
+	"Windows reports these events only to those who ask"};
+
 constexpr Limit set_clock{
 	"clock_settime()",
 	"fails with EPERM for every user",
@@ -97,6 +107,11 @@ constexpr Limit symlink_permission{
 	"symlink() and symlinkat()",
 	"fail with EPERM unless the user is an administrator or Developer Mode is on",
 	"Windows allows symbolic links only with a privilege that ordinary users do not have"};
+
+constexpr Limit lock_owner{
+	"fcntl() with F_GETLK",
+	"reports that a lock is there, with -1 as l_pid",
+	"Windows does not tell who holds a lock"};
 
 constexpr Limit permission_bits{
 	"chmod(), umask() and the mode given to open() and mkdir()",

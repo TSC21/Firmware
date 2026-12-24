@@ -1,0 +1,138 @@
+/****************************************************************************
+ *
+ *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ *
+ *   Redistribution and use in source and binary forms, with or without
+ *   modification, are permitted provided that the following conditions
+ *   are met:
+ *
+ *   1. Redistributions of source code must retain the above copyright
+ *      notice, this list of conditions and the following disclaimer.
+ *   2. Redistributions in binary form must reproduce the above copyright
+ *      notice, this list of conditions and the following disclaimer in
+ *      the documentation and/or other materials provided with the
+ *      distribution.
+ *   3. Neither the name PX4 nor the names of its contributors may be
+ *      used to endorse or promote products derived from this software
+ *      without specific prior written permission.
+ *
+ *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+ *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+ *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+ *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+ *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
+ *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
+ *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ *   POSSIBILITY OF SUCH DAMAGE.
+ *
+ ****************************************************************************/
+
+/**
+ * @file processes.h
+ *
+ * Other processes for tests. A child is this program started again with --child NAME, because Windows has no fork().
+ */
+
+#pragma once
+
+#include "conformance.h"
+
+#include <signal.h>
+#include <spawn.h>
+#include <string.h>
+#include <sys/wait.h>
+
+extern char **environ;
+
+namespace conformance
+{
+
+/** Starts a child that runs the function defined with CHILD(name). Returns its id, or -1 after an error. */
+inline pid_t spawn(const char *name, const std::vector<std::string> &arguments = {},
+		   const posix_spawn_file_actions_t *actions = nullptr, char *const *environment = environ)
+{
+	std::vector<std::string> all{program(), "--child", name};
+	all.insert(all.end(), arguments.begin(), arguments.end());
+	std::vector<char *> argv;
+
+	for (std::string &argument : all) {
+		argv.push_back(&argument[0]);
+	}
+
+	argv.push_back(nullptr);
+	pid_t pid = -1;
+	const int error = posix_spawn(&pid, program().c_str(), actions, nullptr, argv.data(), environment);
+	EXPECT_EQ(error, 0) << strerror(error);
+	return error == 0 ? pid : -1;
+}
+
+/** Waits for the end of a child and returns its status, as waitpid() reports it. */
+inline int status_of_child(pid_t pid)
+{
+	int status = -1;
+	EXPECT_EQ(waitpid(pid, &status, 0), pid) << strerror(errno);
+	return status;
+}
+
+/** A child whose input and output are pipes of the test. */
+class PipedChild
+{
+public:
+	explicit PipedChild(const char *name, const std::vector<std::string> &arguments = {})
+	{
+		Pipe input, output;
+
+		for (int fd : {static_cast<int>(input.writer), static_cast<int>(output.reader)}) {
+			EXPECT_EQ(fcntl(fd, F_SETFD, FD_CLOEXEC), 0);
+		}
+
+		posix_spawn_file_actions_t actions;
+		EXPECT_EQ(posix_spawn_file_actions_init(&actions), 0);
+		EXPECT_EQ(posix_spawn_file_actions_adddup2(&actions, input.reader, STDIN_FILENO), 0);
+		EXPECT_EQ(posix_spawn_file_actions_adddup2(&actions, output.writer, STDOUT_FILENO), 0);
+		EXPECT_EQ(posix_spawn_file_actions_addclose(&actions, input.reader), 0);
+		EXPECT_EQ(posix_spawn_file_actions_addclose(&actions, output.writer), 0);
+		pid = spawn(name, arguments, &actions);
+		EXPECT_EQ(posix_spawn_file_actions_destroy(&actions), 0);
+		to_child = std::move(input.writer);
+		from_child = std::move(output.reader);
+	}
+
+	~PipedChild() { finish(); }
+
+	void say(char c) const { EXPECT_EQ(write(to_child, &c, 1), 1); }
+
+	/** The next byte of the child, or 0 at the end of its output. */
+	char hear() const
+	{
+		char c = 0;
+		EXPECT_GE(read(from_child, &c, 1), 0);
+		return c;
+	}
+
+	/** Closes the pipes, waits for the end and returns the status. */
+	int finish()
+	{
+		to_child.reset();
+
+		if (pid != -1) {
+			_status = status_of_child(pid);
+			pid = -1;
+		}
+
+		return _status;
+	}
+
+	pid_t pid;
+	Fd to_child;
+	Fd from_child;
+
+private:
+	int _status{-1};
+};
+
+} // namespace conformance
