@@ -61,7 +61,7 @@ namespace
 /** A timer that is deleted at the end of the scope. */
 struct Timer {
 	/** Sends a signal with this object as its value. */
-	explicit Timer(int number, clockid_t clock = CLOCK_MONOTONIC)
+	explicit Timer(int number, clockid_t clock = CLOCK_MONOTONIC) : _number(number)
 	{
 		sigevent event{};
 		event.sigev_notify = SIGEV_SIGNAL;
@@ -80,7 +80,19 @@ struct Timer {
 		EXPECT_EQ(timer_create(clock, &event, &id), 0);
 	}
 
-	~Timer() { EXPECT_EQ(timer_delete(id), 0); }
+	~Timer()
+	{
+		EXPECT_EQ(timer_delete(id), 0);
+
+		// A signal that still waits would end the program when the test unblocks it
+		sigset_t pending;
+
+		while (_number != 0 && sigpending(&pending) == 0 && sigismember(&pending, _number) == 1) {
+			const sigset_t set = set_of({_number});
+			int taken;
+			EXPECT_EQ(sigwait(&set, &taken), 0);
+		}
+	}
 
 	void set(double first_ms, double interval_ms = 0) const
 	{
@@ -97,6 +109,9 @@ struct Timer {
 	}
 
 	timer_t id{};
+
+private:
+	const int _number{0};
 };
 
 /** Waits for a blocked signal and returns its information. */

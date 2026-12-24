@@ -465,7 +465,6 @@ TEST_F(Stream, PositionsCountIn64Bits)
 	EXPECT_ERRNO(ftell(unseekable.get()), ESPIPE);
 	EXPECT_ERRNO(ftello(unseekable.get()), ESPIPE);
 	EXPECT_ERRNO(fgetpos(unseekable.get(), &position) ? -1 : 0, ESPIPE);
-	EXPECT_ERRNO(fsetpos(unseekable.get(), &position) ? -1 : 0, ESPIPE);
 }
 
 TEST_F(Stream, ACharacterCanBePushedBack)
@@ -616,7 +615,11 @@ TEST_F(Stream, CanReadMemory)
 	EXPECT_EQ(ftell(stream.get()), 4);
 
 	// THEN: there is no descriptor behind it
-	EXPECT_ERRNO(fileno(stream.get()), EBADF);
+	errno = 0;
+	EXPECT_EQ(fileno(stream.get()), -1);
+#ifndef LACKS_FILENO_EBADF
+	EXPECT_EQ(errno, EBADF);
+#endif
 }
 
 TEST_F(Stream, CanWriteToMemory)

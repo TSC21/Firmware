@@ -102,10 +102,10 @@
 #define LACKS_EMPTY_NEEDLE          // memmem() does not find a sequence without bytes
 #define LACKS_EXACT_GUARD_SIZE      // pthread_attr_getguardsize() returns the size rounded to pages
 #define LACKS_FCNTL_EINVAL          // an unknown command for a pipe fails with EBADF
+#define LACKS_FILENO_EBADF          // fileno() leaves errno alone for a stream without a descriptor
 #define LACKS_FOPEN_CLOEXEC         // the letter e in the mode of fopen() is ignored
 #define LACKS_FSYNC_EINVAL          // flushing a pipe fails with ENOTSUP
 #define LACKS_FULL_BUFFER_ERROR     // a stream of fmemopen() that is full reports no error number
-#define LACKS_GETENTROPY_EINVAL     // too long a request fails with EIO
 #define LACKS_HANGUP_WAKEUP         // a poll() that is waiting for POLLHUP only misses one now and then
 #define LACKS_HOURS_BEFORE_MIDNIGHT // a rule for summer time with a negative hour means UTC
 #define LACKS_LARGE_COUNTS          // read() refuses counts above INT_MAX
@@ -124,6 +124,7 @@
 #define LACKS_RWLOCK_EBUSY          // a writer that tries its own lock gets EDEADLK
 #define LACKS_SCHEDULING_CHECKS     // any number is a policy and a priority
 #define LACKS_SC_MONOTONIC_CLOCK    // sysconf() denies the clock that is there
+#define LACKS_SEND_DONTWAIT         // sending waits for room in spite of MSG_DONTWAIT
 #define LACKS_SIGNAL_AFTER_CANCEL   // a cancelled waiter takes a signal away from the others
 #define LACKS_SIGNAL_SET_CHECKS     // any number is a signal for sigaddset(), sigdelset() and sigismember()
 #define LACKS_SO_ACCEPTCONN         // the option is defined, but asking for it fails

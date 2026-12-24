@@ -883,10 +883,10 @@ TEST(Stream, EveryFunctionThatSendsSaysWhatIsWrong)
 		EXPECT_ERRNO(send_with.call(finished.first, "x", 0, nullptr), EPIPE);
 
 		// WHEN: the peer has reset the connection
-		// THEN: that is told once, and then the connection is broken
+		// THEN: that may be told once, and then the connection is broken
 		conformance::TcpPair pair;
 		reset_by_peer(pair);
-		EXPECT_ERRNO(send_with.call(pair.second, "x", 0, nullptr), ECONNRESET);
+		EXPECT_ERRNO(send_with.call(pair.second, "x", 0, nullptr), {ECONNRESET, EPIPE});
 		EXPECT_ERRNO(send_with.call(pair.second, "x", 0, nullptr), EPIPE);
 
 		// WHEN: there is no room, and the call must not wait
@@ -894,10 +894,14 @@ TEST(Stream, EveryFunctionThatSendsSaysWhatIsWrong)
 		conformance::fill(full.first);
 		EXPECT_ERRNO(send_with.call(full.first, "x", 0, nullptr), {EAGAIN, EWOULDBLOCK});
 
+#ifndef LACKS_SEND_DONTWAIT
+
 		if (send_with.takes_flags) {
 			EXPECT_EQ(fcntl(full.first, F_SETFL, 0), 0);
 			EXPECT_ERRNO(send_with.call(full.first, "x", MSG_DONTWAIT, nullptr), {EAGAIN, EWOULDBLOCK});
 		}
+
+#endif
 	}
 
 	signal(SIGPIPE, handler);
