@@ -100,6 +100,7 @@ endif()
 foreach(topic
 		descriptor
 		file
+		poll
 		socket
 		thread
 	)
