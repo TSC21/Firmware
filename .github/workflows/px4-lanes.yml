@@ -1,0 +1,52 @@
+name: The guide for people with other letters in their name
+
+# Fork only. LANES=guide-names.yml EXTRA="newcomer_name.ps1 guide.ps1 Keyboard.cs" tools/win-build tech-writer-names COMMIT gcc
+# A standard user types the whole guide. The accent is in the path of PX4, of the temporary files and of Pixi's cache.
+# Code page 1252 of the runner has the letter of the first name, and lacks that of the second one.
+
+on:
+  push:
+    branches: ['ci/build-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  names:
+    name: names-${{ matrix.toolchain }}-${{ matrix.name }}
+    runs-on: windows-2022
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: lukasz-px4, toolchain: gcc, user: 'Łukasz', folder: 'C:\px4'}
+          - {name: lukasz-px4, toolchain: msvc, user: 'Łukasz', folder: 'C:\px4'}
+          - {name: space-px4, toolchain: gcc, user: 'First Last', folder: 'C:\px4'}
+    defaults:
+      run:
+        shell: powershell
+    env:
+      NEWCOMER: ${{ matrix.user }}
+      FOLDER: ${{ matrix.folder }}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - name: A computer as it comes
+        run: |
+          reg.exe add HKLM\SYSTEM\CurrentControlSet\Control\FileSystem /v LongPathsEnabled /t REG_DWORD /d 0 /f
+          git config --system --unset-all core.longpaths
+          chcp; "ANSI code page $((Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\Nls\CodePage).ACP)"
+          "letters of the name: $(($env:NEWCOMER.ToCharArray() | ForEach-Object { [int] $_ }) -join ' ')"
+          exit 0
+      - name: Follow the guide as this user
+        run: >
+          .\Tools\ci\probe\newcomer_name.ps1 -Toolchain ${{ matrix.toolchain }} -Install script -User $env:NEWCOMER -Folder $env:FOLDER
+          -Repository https://github.com/${{ github.repository }}.git -Branch ${{ github.ref_name }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: 'names-${{ matrix.toolchain }}-${{ matrix.name }}', path: newcomer-logs, retention-days: 2}
