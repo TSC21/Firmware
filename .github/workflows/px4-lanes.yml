@@ -1,0 +1,37 @@
+name: Object code for NuttX
+
+# Fork only, pushed by tools/win-build with LANES. Builds a board at the commit before the Windows changes and at the
+# commit itself, and compares every object file without its debug information.
+
+on:
+  push:
+    branches: ['ci/build-*']
+
+permissions:
+  contents: read
+
+env:
+  PX4_SBOM_DISABLE: 1
+  BASE: 4cc0750a1ba
+
+jobs:
+  objects:
+    name: objects-${{ matrix.board }}
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
+    timeout-minutes: 60
+    strategy: {fail-fast: false, matrix: {board: [px4_fmu-v6x_default, px4_fmu-v5_protected, px4_fmu-v2_default]}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false, fetch-depth: 0}
+      - run: git config --system --add safe.directory '*'
+      - run: |
+          head=$(git rev-parse HEAD); mkdir -p /tmp/o
+          build() {
+            git checkout -q -f $1 && git submodule update -q --init --recursive && rm -rf build && make ${{ matrix.board }} > /tmp/o/$2.log 2>&1 || { tail -40 /tmp/o/$2.log; exit 1; }
+            (cd build && find . \( -name '*.o' -o -name '*.obj' \) | sort | while read -r f; do arm-none-eabi-objcopy --strip-debug "$f" /tmp/o/x 2>/dev/null && echo "$(sha256sum < /tmp/o/x | cut -c1-16) $f"; done) > /tmp/o/$2.txt
+            arm-none-eabi-size build/*/*.elf | tail -1
+          }
+          build $BASE before; build $head after
+          echo "RESULT $(wc -l < /tmp/o/before.txt) objects before, $(wc -l < /tmp/o/after.txt) after, $(diff /tmp/o/before.txt /tmp/o/after.txt | grep -c '^>') differ or are new"
+          diff /tmp/o/before.txt /tmp/o/after.txt | grep '^[<>]' | cut -d' ' -f3 | sort | uniq -c | head -60
