@@ -44,7 +44,7 @@
  *    which Windows does not have. They stand for UTC. Without TZ the zone is that of Windows, whose
  *    names are long: "Pacific Standard Time".
  *  - strftime() and strptime() use the names of the POSIX locale.
- *  - struct tm belongs to the C runtime and has no tm_gmtoff and tm_zone. getdate() is not declared.
+ *  - getdate() is not declared.
  */
 
 #pragma once
@@ -84,6 +84,10 @@ struct timeval {
 #define timespec_get px4_runtime_timespec_get
 #define tzset px4_runtime_tzset
 
+// POSIX.1-2024 adds two members to struct tm. They come after those of the runtime, whose functions, like
+// the compiled ones of the C++ library, do not see them
+#define tm_isdst tm_isdst; long tm_gmtoff; const char *tm_zone
+
 #if defined(_MSC_VER) && !defined(__clang__)
 #include <../ucrt/time.h> // cl.exe has no #include_next
 #else
@@ -107,6 +111,7 @@ struct timeval {
 #undef strftime
 #undef timespec_get
 #undef tzset
+#undef tm_isdst
 #undef CLOCKS_PER_SEC
 
 typedef long long clock_t;

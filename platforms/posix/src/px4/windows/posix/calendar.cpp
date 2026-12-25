@@ -117,6 +117,7 @@ bool break_down(int64_t seconds, struct tm &result)
 	result.tm_hour = rest / 3600;
 	result.tm_min = rest / 60 % 60;
 	result.tm_sec = rest % 60;
+	result.tm_zone = name_of_utc;
 	return true;
 }
 
@@ -339,6 +340,7 @@ Zone current_zone()
 	static Zone zone;
 	static char value[256]; // of TZ when `zone` was read
 	static bool is_read = false;
+	static char names[2][sizeof(zone.names[0])]; // others may read them at any time through tzname and tm_zone
 
 	const char *text = getenv("TZ");
 	Locked guard(lock);
@@ -359,8 +361,14 @@ Zone current_zone()
 			}
 		}
 
-		tzname[0] = zone.names[0];
-		tzname[1] = zone.names[1];
+		for (int i : {0, 1}) {
+			if (strcmp(names[i], zone.names[i]) != 0) {
+				strcpy(names[i], zone.names[i]);
+			}
+
+			tzname[i] = names[i];
+		}
+
 		timezone = static_cast<long>(-zone.offsets[0]);
 		daylight = zone.has_daylight;
 	}
@@ -569,17 +577,16 @@ void format_time(Text &text, const char *format, const struct tm &time)
 
 		case 'z':
 			if (time.tm_isdst >= 0) {
-				const int64_t offset = zone_at(put_together(time)).offsets[time.tm_isdst > 0] / 60;
-				const int64_t minutes = offset < 0 ? -offset : offset;
-				text.add(offset < 0 ? "-" : "+");
+				const int64_t minutes = (time.tm_gmtoff < 0 ? -time.tm_gmtoff : time.tm_gmtoff) / 60;
+				text.add(time.tm_gmtoff < 0 ? "-" : "+");
 				text.add_number("%04lld", minutes / 60 * 100 + minutes % 60);
 			}
 
 			break;
 
 		case 'Z':
-			if (time.tm_isdst >= 0) {
-				text.add(current_zone().names[time.tm_isdst > 0]);
+			if (time.tm_isdst >= 0 && time.tm_zone) {
+				text.add(time.tm_zone);
 			}
 
 			break;
@@ -639,14 +646,26 @@ const char *read_number(const char *text, int length, int lowest, int highest, i
 }
 
 /** Reads an offset such as +0100, +01:00, +01 or Z. */
-const char *read_offset(const char *text)
+const char *read_offset(const char *text, long &offset)
 {
 	text = skip_space(text);
+
+	if (*text == 'Z') {
+		offset = 0;
+		return text + 1;
+	}
+
 	const size_t digits = is_sign(*text) ? strspn(text + 1, "0123456789") : 0;
-	return *text == 'Z' ? text + 1
-	       : digits >= 4 ? text + 5
-	       : digits != 2 ? nullptr
-	       : text[3] == ':' && strspn(text + 4, "0123456789") >= 2 ? text + 6 : text + 3;
+	const char *const minutes = digits >= 4 ? text + 3
+				    : digits == 2 && text[3] == ':' && strspn(text + 4, "0123456789") >= 2 ? text + 4 : nullptr;
+
+	if (digits != 2 && digits < 4) {
+		return nullptr;
+	}
+
+	offset = ((text[1] - '0') * 10 + text[2] - '0') * 3600 + (minutes ? (minutes[0] - '0') * 10 + minutes[1] - '0' : 0) * 60;
+	offset = *text == '-' ? -offset : offset;
+	return minutes ? minutes + 2 : text + 3;
 }
 
 /** What strptime() has read, as far as the result depends on more than one conversion. */
@@ -805,7 +824,7 @@ const char *scan_time(const char *text, const char *format, struct tm &time, Sca
 			scanned.has_year = true;
 			break;
 
-		case 'z': text = read_offset(text); break; // struct tm has no place for it
+		case 'z': text = read_offset(text, time.tm_gmtoff); break;
 
 		case 'Z': {
 				const Zone zone = current_zone();
@@ -859,6 +878,8 @@ struct tm *px4_posix_localtime_r(const time_t *time, struct tm *result)
 	}
 
 	result->tm_isdst = is_daylight;
+	result->tm_gmtoff = static_cast<long>(zone.offsets[is_daylight]);
+	result->tm_zone = tzname[is_daylight];
 	return result;
 }
 
