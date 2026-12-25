@@ -69,3 +69,10 @@
 #define PX4_POSIX_INLINE static inline
 
 #endif
+
+// Not _Noreturn: cl.exe has it from C11 on, and libraries are built as older C
+#ifdef _MSC_VER
+#define PX4_POSIX_NO_RETURN __declspec(noreturn)
+#else
+#define PX4_POSIX_NO_RETURN __attribute__((noreturn))
+#endif
