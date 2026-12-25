@@ -1,0 +1,41 @@
+name: The conformance suite with the commands of the page
+
+# Fork only. LANES=suite-page.yml EXTRA="page.py maintenance_suite.md" tools/win-build tech-writer-suite win/port gcc
+# Runs the three commands of docs/en/dev_setup/dev_env_windows_native_maintenance.md (win/docs-suite) in the PX4 environment.
+
+on:
+  push:
+    branches: ['ci/build-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  suite:
+    name: ${{ matrix.toolchain }}
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy: {fail-fast: false, matrix: {toolchain: [gcc, msvc]}}
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - run: |
+          irm -useb https://pixi.sh/install.ps1 | iex
+          "$env:USERPROFILE\.pixi\bin" | Add-Content $env:GITHUB_PATH
+      - name: The three commands of the page
+        run: |
+          $lines = @(python -I Tools\ci\probe\page.py Tools\ci\probe\maintenance_suite.md sh 2)
+          $lines
+          $commands = ($lines | ForEach-Object { "$_; if (`$LASTEXITCODE) { exit 1 }" }) -join '; '
+          $select = if ('${{ matrix.toolchain }}' -eq 'gcc') { @() } else { '-e', '${{ matrix.toolchain }}' }
+          pixi run @select -m Tools\setup\windows powershell -NoLogo -Command $commands
+          $code = $LASTEXITCODE
+          "RESULT $(if ($code -eq 0 -and $lines.Count -eq 3) { 'PASS' } else { 'FAIL' }) the $($lines.Count) commands of the page, exit $code"
+          exit $code
