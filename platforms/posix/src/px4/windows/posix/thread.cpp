@@ -97,7 +97,12 @@ namespace
 Thread *unused = nullptr;     ///< records of threads that are gone
 pthread_t last_id = 0;
 std::atomic<int> alive{1};    ///< threads of the program: the main thread and those of pthread_create()
-bool is_released = false;     ///< by px4_posix_release_threads()
+
+// After px4_posix_release_threads() nothing is registered with Windows any more. Destructors of static
+// objects may still call the layer, all on the thread that unloads the library, and use one record. The
+// next pthread_create() ends this state
+std::atomic<bool> is_released{false};
+Thread last_thread;
 
 DWORD main_thread_id()
 {
@@ -235,17 +240,11 @@ DWORD index_of(std::atomic<DWORD> &index, Allocate allocate, Free free_index)
 	return current_index;
 }
 
-DWORD record_index()
-{
-	static std::atomic<DWORD> index{TLS_OUT_OF_INDEXES};
-	return index_of(index, TlsAlloc, TlsFree);
-}
+std::atomic<DWORD> tls_index{TLS_OUT_OF_INDEXES};
+std::atomic<DWORD> fls_index{FLS_OUT_OF_INDEXES};
 
-DWORD exit_hook()
-{
-	static std::atomic<DWORD> index{FLS_OUT_OF_INDEXES};
-	return index_of(index, [] { return FlsAlloc(foreign_thread_ends); }, FlsFree);
-}
+DWORD record_index() { return index_of(tls_index, TlsAlloc, TlsFree); }
+DWORD exit_hook() { return index_of(fls_index, [] { return FlsAlloc(foreign_thread_ends); }, FlsFree); }
 
 /** Takes a record out of the list and keeps it for another thread. The caller holds threads_lock. */
 void recycle(Thread *thread)
@@ -364,6 +363,10 @@ unsigned __stdcall run(void *record)
 
 Thread &current()
 {
+	if (is_released.load(std::memory_order_relaxed)) {
+		return last_thread;
+	}
+
 	Thread *self = static_cast<Thread *>(TlsGetValue(record_index()));
 	return self ? *self : adopt_calling_thread();
 }
@@ -396,7 +399,7 @@ static void run_cleanup_handlers(Thread &self)
 {
 	finish(self);
 	leave_process(self);
-	ExitThread(0);
+	_endthreadex(0); // and not ExitThread(): the runtime holds a reference to the DLL for each of its threads
 }
 
 void exit_thread(Thread &self, void *result)
@@ -428,6 +431,7 @@ int create(pthread_t *id, const pthread_attr_t &attr, void *(*start)(void *), vo
 		return EPERM; // px4_task_spawn_cmd() tries again without attributes, as on Linux without the privilege
 	}
 
+	is_released.store(false);
 	const Thread &self = current();
 	Thread *created = new_record();
 
@@ -646,9 +650,9 @@ void px4_posix_release_threads(void)
 {
 	stop_timers();
 	destroy_thread_local_objects(current());
-	is_released = true;
-	FlsFree(exit_hook()); // calls foreign_thread_ends() for the threads of the host
-	TlsFree(record_index());
+	is_released.store(true);
+	FlsFree(fls_index.exchange(FLS_OUT_OF_INDEXES)); // calls foreign_thread_ends() for the threads of the host
+	TlsFree(tls_index.exchange(TLS_OUT_OF_INDEXES));
 
 	while (all_threads) {
 		recycle(all_threads);

@@ -58,6 +58,7 @@ Bell::~Bell()
 {
 	if (_timer) {
 		CloseHandle(_timer);
+		_timer = nullptr; // the one of `last_thread` may be used once more
 	}
 }
 

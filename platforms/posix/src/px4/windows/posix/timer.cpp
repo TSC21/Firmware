@@ -132,8 +132,8 @@ void *serve(void *)
 	Thread &self = current();
 
 	for (;;) {
-		pthread_testcancel(); // see stop_timers()
 		const uint32_t seen = self.bell.news();
+		pthread_testcancel(); // see stop_timers()
 		int64_t left = INT64_MAX;
 		{
 			Locked guard(timers_lock);
