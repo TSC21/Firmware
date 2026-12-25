@@ -339,7 +339,7 @@ TEST_F(ShellTest, StartupScriptsNeedNoOtherShell)
 			if (!entry.is_regular_file() || entry.path().extension() == ".txt") { continue; }
 
 			// WHEN: the shell reads it, with all the branches that do not run below
-			const std::string tree = parse(read(fopen(entry.path().string().c_str(), "r")));
+			const std::string tree = parse(read(fopen(entry.path().generic_string().c_str(), "r")));
 
 			// THEN: it knows the syntax and the commands
 			EXPECT_FALSE(std::regex_search(tree, problem)) << entry.path() << tree;

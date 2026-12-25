@@ -1,0 +1,25 @@
+name: One unit test on Windows
+# Fork only. Builds and runs one test of PX4 with the toolchain of the guide.
+on:
+  push:
+    branches:
+    - 'ci/flight-*'
+permissions:
+  contents: read
+jobs:
+  one:
+    name: ${{ matrix.toolchain }}
+    strategy: {fail-fast: false, matrix: {toolchain: [gcc, clang]}}
+    env: {CCACHE_DISABLE: 1, ENVIRONMENT: "${{ matrix.toolchain == 'gcc' && 'default' || matrix.toolchain }}", SUFFIX: "${{ matrix.toolchain != 'gcc' && format('_{0}', matrix.toolchain) || '' }}"}
+    runs-on: windows-2022
+    timeout-minutes: 40
+    defaults: {run: {shell: powershell}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1, persist-credentials: false}
+      - env: {PIXI_VERSION: 0.87.0}
+        run: |
+          irm -useb https://pixi.sh/install.ps1 | iex
+          "$env:USERPROFILE\.pixi\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - run: pixi run --locked -m Tools\setup\windows -e $env:ENVIRONMENT make px4_sitl_test unit-Shell
+      - run: pixi run --locked -m Tools\setup\windows -e $env:ENVIRONMENT ctest --test-dir "build\px4_sitl_test$env:SUFFIX" -R "unit-Shell$" --output-on-failure
