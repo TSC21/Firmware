@@ -142,12 +142,12 @@ std::wstring own_folder;
 /** The working directory in the form of Path::name. */
 std::wstring working_folder()
 {
-	AcquireSRWLockShared(&own_folder_lock);
-	const std::wstring own = own_folder;
-	ReleaseSRWLockShared(&own_folder_lock);
+	{
+		const SharedLockGuard guard(own_folder_lock);
 
-	if (!own.empty()) {
-		return own;
+		if (!own_folder.empty()) {
+			return own_folder;
+		}
 	}
 
 	const std::wstring current = text_of([](wchar_t *text, DWORD size) { return GetCurrentDirectoryW(size, text); });
@@ -520,9 +520,8 @@ static int change_folder(const std::wstring &name, HANDLE folder)
 	const std::wstring real = real_name(name, folder); // so that getcwd() has no links and ".." leads to the real parent
 
 	if (px4_posix_get_host() != nullptr) {
-		AcquireSRWLockExclusive(&own_folder_lock);
+		const LockGuard guard(own_folder_lock);
 		own_folder = real;
-		ReleaseSRWLockExclusive(&own_folder_lock);
 		return 0;
 	}
 

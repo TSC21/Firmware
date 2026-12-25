@@ -59,6 +59,7 @@ char *tzname[2] = {name_of_utc, name_of_utc};
 long timezone = 0;
 int daylight = 0;
 
+using namespace px4_posix;
 using namespace px4_posix::threads;
 
 namespace
@@ -343,7 +344,7 @@ Zone current_zone()
 	static char names[2][sizeof(zone.names[0])]; // others may read them at any time through tzname and tm_zone
 
 	const char *text = getenv("TZ");
-	Locked guard(lock);
+	const LockGuard guard(lock);
 
 	if (!is_read || !text || strncmp(text, value, sizeof(value)) != 0) {
 		is_read = text != nullptr; // somebody may change the zone of Windows at any time

@@ -337,9 +337,8 @@ int start(Program &program, char *const variables[], Descriptors &descriptors, c
 
 	CloseHandle(information.hThread);
 	pid = static_cast<pid_t>(information.dwProcessId);
-	AcquireSRWLockExclusive(&children_lock);
+	const LockGuard guard(children_lock);
 	children.push_back(std::shared_ptr<Child>(new Child{pid, Handle(information.hProcess)}));
-	ReleaseSRWLockExclusive(&children_lock);
 	return 0;
 }
 
@@ -538,11 +537,12 @@ int wait_for_end(pid_t pid, int options, std::shared_ptr<Child> &ended)
 {
 	while (true) {
 		std::vector<std::shared_ptr<Child>> candidates;
-		AcquireSRWLockShared(&children_lock);
-		std::copy_if(children.begin(), children.end(), std::back_inserter(candidates), [pid](const std::shared_ptr<Child> &child) {
-			return pid == -1 || child->pid == pid;
-		});
-		ReleaseSRWLockShared(&children_lock);
+		{
+			const SharedLockGuard guard(children_lock);
+			std::copy_if(children.begin(), children.end(), std::back_inserter(candidates), [pid](const std::shared_ptr<Child> &child) {
+				return pid == -1 || child->pid == pid;
+			});
+		}
 
 		if (candidates.empty()) {
 			return fail(ECHILD);
@@ -575,20 +575,19 @@ int wait_for_end(pid_t pid, int options, std::shared_ptr<Child> &ended)
 				return 1;
 			}
 
-			AcquireSRWLockExclusive(&children_lock);
-			const auto place = std::find(children.begin(), children.end(), ended);
-			const bool is_mine = place != children.end(); // or another thread has waited for it too
+			{
+				const LockGuard guard(children_lock);
+				const auto place = std::find(children.begin(), children.end(), ended);
 
-			if (is_mine) {
+				if (place == children.end()) {
+					continue; // another thread has waited for it too
+				}
+
 				children.erase(place);
 			}
 
-			ReleaseSRWLockExclusive(&children_lock);
-
-			if (is_mine) {
-				add_child_time(ended->process.get());
-				return 1;
-			}
+			add_child_time(ended->process.get());
+			return 1;
 		}
 
 		if (options & WNOHANG) {

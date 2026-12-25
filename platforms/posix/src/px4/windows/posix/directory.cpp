@@ -111,36 +111,31 @@ bool Folder::read_entries()
 
 bool Folder::for_next(const std::function<bool(const Entry &)> &take)
 {
-	AcquireSRWLockExclusive(&_lock);
+	const LockGuard guard(_lock);
 	const bool is_read = _is_read || read_entries();
 
 	while (is_read && _next < _entries.size() && take(_entries[_next])) { _next++; }
 
-	ReleaseSRWLockExclusive(&_lock);
 	return is_read;
 }
 
 long Folder::position()
 {
-	AcquireSRWLockShared(&_lock);
-	const long position = static_cast<long>(_next);
-	ReleaseSRWLockShared(&_lock);
-	return position;
+	const SharedLockGuard guard(_lock);
+	return static_cast<long>(_next);
 }
 
 void Folder::set_position(long position)
 {
-	AcquireSRWLockExclusive(&_lock);
+	const LockGuard guard(_lock);
 	_next = static_cast<size_t>(std::max(position, 0L));
-	ReleaseSRWLockExclusive(&_lock);
 }
 
 void Folder::rewind()
 {
-	AcquireSRWLockExclusive(&_lock);
+	const LockGuard guard(_lock);
 	_is_read = false;
 	_next = 0;
-	ReleaseSRWLockExclusive(&_lock);
 }
 
 } // namespace px4_posix

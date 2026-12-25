@@ -238,15 +238,15 @@ Reference<Object> Table::find(int fd)
 	}
 
 	Reference<Object> object;
-	AcquireSRWLockShared(&_lock);
-	const Entry &entry = _entries[fd];
+	{
+		const SharedLockGuard guard(_lock);
+		const Entry &entry = _entries[fd];
 
-	// While dup2() replaces a slot, the number refers to its previous object
-	if (entry.object && (entry.claimed || entry.slot == slot_of(fd))) {
-		object = entry.object->reference();
+		// While dup2() replaces a slot, the number refers to its previous object
+		if (entry.object && (entry.claimed || entry.slot == slot_of(fd))) {
+			object = entry.object->reference();
+		}
 	}
-
-	ReleaseSRWLockShared(&_lock);
 	return object ? std::move(object) : adopt(fd);
 }
 
@@ -258,10 +258,15 @@ Reference<Object> Table::adopt(int fd)
 	// Nobody may close the number while the handle is duplicated: Windows soon gives its value to something else
 	claim(fd);
 	const intptr_t slot = slot_of(fd);
-	AcquireSRWLockShared(&_lock);
-	const Entry &entry = _entries[fd];
-	Reference<Object> known = entry.object && entry.slot == slot ? entry.object->reference() : Reference<Object>();
-	ReleaseSRWLockShared(&_lock);
+	Reference<Object> known;
+	{
+		const SharedLockGuard guard(_lock);
+		const Entry &entry = _entries[fd];
+
+		if (entry.object && entry.slot == slot) {
+			known = entry.object->reference();
+		}
+	}
 
 	if (known) { // another thread has met it first
 		release_claim(fd);
@@ -295,17 +300,14 @@ Reference<Object> Table::adopt(int fd)
  */
 Object *Table::share(int fd)
 {
-	AcquireSRWLockShared(&_lock);
+	const SharedLockGuard guard(_lock);
 	Object *const object = _entries[fd].object;
 
 	if (object) {
 		object->_references.fetch_add(1);
 		object->_descriptors.fetch_add(1);
-	}
 
-	ReleaseSRWLockShared(&_lock);
-
-	if (!object) {
+	} else {
 		errno = EBADF; // another thread has closed the descriptor
 	}
 
@@ -315,23 +317,24 @@ Object *Table::share(int fd)
 /** Waits until no other thread changes the slot of a number. After that the caller may. */
 void Table::claim(int fd)
 {
-	AcquireSRWLockExclusive(&_lock);
+	const LockGuard guard(_lock);
 
-	while (_entries[fd].claimed) {
+	while (_entries[fd].claimed && !is_alone()) {
 		SleepConditionVariableSRW(&_claim_ended, &_lock, INFINITE, 0); // another thread changes it
 	}
 
 	_entries[fd].claimed = true;
-	ReleaseSRWLockExclusive(&_lock);
 }
 
 /** Ends a claim and says what the number refers to: an object, whose descriptor this is, or nothing. */
 void Table::publish(int fd, Object *object, bool close_on_exec)
 {
-	AcquireSRWLockExclusive(&_lock);
-	Object *const previous = _entries[fd].object;
-	_entries[fd] = Entry{object, object ? _get_osfhandle(fd) : 0, false, close_on_exec};
-	ReleaseSRWLockExclusive(&_lock);
+	Object *previous;
+	{
+		const LockGuard guard(_lock);
+		previous = _entries[fd].object;
+		_entries[fd] = Entry{object, object ? _get_osfhandle(fd) : 0, false, close_on_exec};
+	}
 	WakeAllConditionVariable(&_claim_ended);
 
 	if (previous) {
@@ -342,9 +345,10 @@ void Table::publish(int fd, Object *object, bool close_on_exec)
 /** Ends a claim without a change. */
 void Table::release_claim(int fd)
 {
-	AcquireSRWLockExclusive(&_lock);
-	_entries[fd].claimed = false;
-	ReleaseSRWLockExclusive(&_lock);
+	{
+		const LockGuard guard(_lock);
+		_entries[fd].claimed = false;
+	}
 	WakeAllConditionVariable(&_claim_ended);
 }
 
@@ -420,10 +424,11 @@ int Table::close(int fd)
 	}
 
 	claim(fd);
-	AcquireSRWLockExclusive(&_lock);
-	Object *const object = _entries[fd].object;
-	_entries[fd].object = nullptr; // from here on the number is closed for other threads
-	ReleaseSRWLockExclusive(&_lock);
+	Object *object;
+	{
+		const LockGuard guard(_lock);
+		object = std::exchange(_entries[fd].object, nullptr); // from here on the number is closed for other threads
+	}
 
 	const int result = close_slot(fd); // fails if the number is not open
 	publish(fd, nullptr, false);
@@ -461,17 +466,14 @@ void Table::release()
 
 bool Table::close_on_exec(int fd)
 {
-	AcquireSRWLockShared(&_lock);
-	const bool value = _entries[fd].close_on_exec;
-	ReleaseSRWLockShared(&_lock);
-	return value;
+	const SharedLockGuard guard(_lock);
+	return _entries[fd].close_on_exec;
 }
 
 void Table::set_close_on_exec(int fd, bool value)
 {
-	AcquireSRWLockExclusive(&_lock);
+	const LockGuard guard(_lock);
 	_entries[fd].close_on_exec = value;
-	ReleaseSRWLockExclusive(&_lock);
 }
 
 Object::Object(Kind object_kind, int open_flags) :

@@ -39,6 +39,8 @@
 
 #pragma once
 
+#include "error.h"
+#include "lock.h"
 #include "wait.h"
 
 #include <errno.h>
@@ -55,48 +57,12 @@
 
 #include <atomic>
 
-extern "C" BOOLEAN NTAPI RtlDllShutdownInProgress(void); // no header has it
-
 namespace px4_posix
 {
 namespace threads
 {
 
 struct Thread;
-
-/**
- * Whether the calling thread is the last one of a process that ends.
- *
- * Windows first stops all other threads, wherever they are, and then runs the destructors of the static
- * objects in its DLLs. PX4 can be in one of them. A stopped thread may own any lock and may have left
- * any list half changed. But nobody is left to lock out or to wake, so the layer does neither.
- */
-inline bool is_alone() { return RtlDllShutdownInProgress(); }
-
-/** Owns an SRWLOCK for a section that only moves memory. */
-class Locked
-{
-public:
-	explicit Locked(SRWLOCK &lock) : _lock(is_alone() ? nullptr : & lock)
-	{
-		if (_lock) {
-			AcquireSRWLockExclusive(_lock);
-		}
-	}
-
-	~Locked()
-	{
-		if (_lock) {
-			ReleaseSRWLockExclusive(_lock);
-		}
-	}
-
-	Locked(const Locked &) = delete;
-	Locked &operator=(const Locked &) = delete;
-
-private:
-	SRWLOCK *const _lock;
-};
 
 /**
  * What a thread blocks on, and how others end that.
@@ -238,13 +204,6 @@ inline bool is_cancelled(const Thread &self)
 
 /** Ends the calling thread: cleanup handlers, destructors of the objects on its stack, destructors of its data. */
 [[noreturn]] void exit_thread(Thread &self, void *result);
-
-/** Sets errno and returns -1. */
-inline int fail_with(int error)
-{
-	errno = error;
-	return -1;
-}
 
 inline bool has_passed(const Deadline &deadline)
 {

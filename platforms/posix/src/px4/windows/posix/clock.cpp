@@ -170,7 +170,7 @@ clockid_t clock_of(pthread_t id) { return FIRST_THREAD_CLOCK | static_cast<clock
 /** The processor time of the thread that a clock belongs to, or -1 if there is no such clock. */
 int64_t thread_clock_ns(clockid_t clock)
 {
-	Locked guard(threads_lock);
+	const LockGuard guard(threads_lock);
 
 	for (const Thread *thread = all_threads; thread; thread = thread->next) {
 		if (clock_of(thread->id) == clock && find(thread->id)) {
@@ -191,7 +191,7 @@ int clock_gettime(clockid_t clock, struct timespec *now)
 	const int64_t ns = is_clock(clock) ? clock_ns(clock) : thread_clock_ns(clock);
 
 	if (ns < 0) {
-		return fail_with(EINVAL);
+		return fail(EINVAL);
 	}
 
 	*now = to_timespec(ns);
@@ -201,7 +201,7 @@ int clock_gettime(clockid_t clock, struct timespec *now)
 int clock_getres(clockid_t clock, struct timespec *resolution)
 {
 	if (!is_clock(clock) && thread_clock_ns(clock) < 0) {
-		return fail_with(EINVAL);
+		return fail(EINVAL);
 	}
 
 	int64_t ns = 100;
@@ -230,7 +230,7 @@ int clock_getres(clockid_t clock, struct timespec *resolution)
 int clock_settime(clockid_t clock, const struct timespec *now)
 {
 	// A flight simulation does not set the clock of the computer, whatever its privileges are
-	return fail_with(clock == CLOCK_REALTIME && is_valid(now) ? EPERM : EINVAL);
+	return fail(clock == CLOCK_REALTIME && is_valid(now) ? EPERM : EINVAL);
 }
 
 int clock_getcpuclockid(int pid, clockid_t *clock)
@@ -245,7 +245,7 @@ int clock_getcpuclockid(int pid, clockid_t *clock)
 
 int pthread_getcpuclockid(pthread_t id, clockid_t *clock)
 {
-	Locked guard(threads_lock);
+	const LockGuard guard(threads_lock);
 
 	if (!find(id)) {
 		return ESRCH;
@@ -302,7 +302,7 @@ int getrusage(int who, struct rusage *usage)
 		time = {children_user_ns, children_system_ns};
 
 	} else {
-		return fail_with(EINVAL);
+		return fail(EINVAL);
 	}
 
 	*usage = {};
@@ -394,7 +394,7 @@ int setpriority(int which, id_t who, int value)
 
 	const bool done = SetPriorityClass(process, priority_class);
 	CloseHandle(process);
-	return done ? 0 : fail_with(EACCES);
+	return done ? 0 : fail(EACCES);
 }
 
 // Limits
@@ -429,7 +429,7 @@ int getrlimit(int resource, struct rlimit *limit)
 		}
 
 	default:
-		return fail_with(EINVAL);
+		return fail(EINVAL);
 	}
 
 	limit->rlim_max = limit->rlim_cur;
@@ -441,15 +441,15 @@ int setrlimit(int resource, const struct rlimit *limit)
 	struct rlimit present;
 
 	if (getrlimit(resource, &present) != 0 || limit->rlim_cur > limit->rlim_max) {
-		return fail_with(EINVAL);
+		return fail(EINVAL);
 	}
 
 	if (limit->rlim_max > present.rlim_max) {
-		return fail_with(EPERM);
+		return fail(EPERM);
 	}
 
 	// Windows has no lower limit that a process could give itself
-	return limit->rlim_cur == present.rlim_cur && limit->rlim_max == present.rlim_max ? 0 : fail_with(EINVAL);
+	return limit->rlim_cur == present.rlim_cur && limit->rlim_max == present.rlim_max ? 0 : fail(EINVAL);
 }
 
 // Sleeps
@@ -487,7 +487,7 @@ int clock_nanosleep(clockid_t clock, int flags, const struct timespec *request, 
 int nanosleep(const struct timespec *request, struct timespec *remaining)
 {
 	const int error = clock_nanosleep(CLOCK_MONOTONIC, 0, request, remaining);
-	return error ? fail_with(error) : 0;
+	return error ? fail(error) : 0;
 }
 
 int usleep(unsigned int microseconds)

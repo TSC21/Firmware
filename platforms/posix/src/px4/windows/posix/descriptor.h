@@ -83,6 +83,7 @@
 #pragma once
 
 #include "error.h"
+#include "lock.h"
 #include "wait.h"
 
 #include <sys/types.h>

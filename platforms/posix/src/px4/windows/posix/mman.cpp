@@ -73,13 +73,6 @@ struct Mapping {
 SRWLOCK lock = SRWLOCK_INIT;
 std::map<char *, Mapping> mappings;
 
-class Locked
-{
-public:
-	Locked() { AcquireSRWLockExclusive(&lock); }
-	~Locked() { ReleaseSRWLockExclusive(&lock); }
-};
-
 size_t round_up(size_t size) { return (size + kPage - 1) / kPage * kPage; }
 
 DWORD page_protection(int protection, bool is_copy)
@@ -198,7 +191,7 @@ void *fail_to_map(int error)
 
 void *map_memory(char *address, size_t size, int protection, int flags)
 {
-	const Locked guard;
+	const LockGuard guard(lock);
 
 	if (flags & MAP_FIXED) {
 		return renew(address, address + size) && protect(address, address + size, protection) ? address : fail_to_map(EINVAL);
@@ -217,7 +210,7 @@ void *map_memory(char *address, size_t size, int protection, int flags)
 /** Reads a part of a file into anonymous memory. What a private mapping shows of later changes to the file is open in POSIX. */
 void *copy_file(char *address, size_t size, int protection, File &file, off_t offset)
 {
-	const Locked guard;
+	const LockGuard guard(lock);
 
 	if (!renew(address, address + size)) {
 		return fail_to_map(EINVAL);
@@ -250,7 +243,7 @@ void *map_file(size_t size, int protection, bool is_copy, File &file, off_t offs
 		return fail_to_map(errno_from_windows(GetLastError()));
 	}
 
-	const Locked guard;
+	const LockGuard guard(lock);
 	char *const base = static_cast<char *>(MapViewOfFile(section.get(), is_copy ? FILE_MAP_COPY : can_write ? FILE_MAP_WRITE : FILE_MAP_READ,
 					       static_cast<DWORD>(start >> 32), static_cast<DWORD>(start), 0));
 
@@ -329,7 +322,7 @@ int px4_posix_munmap(void *address, size_t length)
 	}
 
 	char *const begin = static_cast<char *>(address);
-	const Locked guard;
+	const LockGuard guard(lock);
 	for_each_part(begin, begin + round_up(length), [](char *base, Mapping & mapping, size_t first, size_t last) {
 		std::fill(mapping.pages.begin() + first, mapping.pages.begin() + last, false);
 
@@ -356,7 +349,7 @@ int px4_posix_mprotect(void *address, size_t length, int protection)
 
 	char *const begin = static_cast<char *>(address);
 	char *const end = begin + round_up(length);
-	const Locked guard;
+	const LockGuard guard(lock);
 	return !is_mapped(begin, end) ? fail(ENOMEM) : protect(begin, end, protection) ? 0 : fail(EACCES);
 }
 
@@ -368,7 +361,7 @@ int px4_posix_msync(void *address, size_t length, int flags)
 
 	char *const begin = static_cast<char *>(address);
 	char *const end = begin + round_up(length);
-	const Locked guard;
+	const LockGuard guard(lock);
 	bool is_done = true;
 
 	if (!is_mapped(begin, end)) {
@@ -406,7 +399,7 @@ int px4_posix_munlock(const void *address, size_t length)
 {
 	const uintptr_t first = reinterpret_cast<uintptr_t>(address) / kPage * kPage;
 	const uintptr_t last = round_up(reinterpret_cast<uintptr_t>(address) + length);
-	const Locked guard;
+	const LockGuard guard(lock);
 
 	if (!is_mapped(reinterpret_cast<char *>(first), reinterpret_cast<char *>(last))) {
 		return fail(ENOMEM);
@@ -422,7 +415,7 @@ int px4_posix_madvise(void *address, size_t length, int advice)
 		return EINVAL;
 	}
 
-	const Locked guard;
+	const LockGuard guard(lock);
 
 	if (!is_mapped(static_cast<char *>(address), static_cast<char *>(address) + round_up(length))) {
 		return ENOMEM;

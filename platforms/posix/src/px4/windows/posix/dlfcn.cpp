@@ -37,6 +37,7 @@
  * <dlfcn.h>.
  */
 
+#include "lock.h"
 #include "path.h"
 
 #include <px4_posix/files.h>
@@ -211,10 +212,10 @@ int px4_posix_dladdr(const void *address, Dl_info *information)
 	}
 
 	name.resize(GetModuleFileNameW(module, &name[0], PATH_MAX));
-	AcquireSRWLockExclusive(&lock);
-	const std::string &kept = *names.insert(to_posix(name)).first;
-	ReleaseSRWLockExclusive(&lock);
-	*information = {kept.c_str(), module, nullptr, nullptr};
+	{
+		const LockGuard guard(lock);
+		*information = {names.insert(to_posix(name)).first->c_str(), module, nullptr, nullptr};
+	}
 	find_symbol(reinterpret_cast<const char *>(module), static_cast<const char *>(address), *information);
 	return 1;
 }

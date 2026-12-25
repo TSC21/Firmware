@@ -44,6 +44,8 @@
 #define PX4_POSIX_RUNTIME_STDLIB // <stdlib.h> declares the functions of the runtime in this file,
 #define PX4_POSIX_RUNTIME_STDIO  // and so does <stdio.h>, because perror() is in both
 
+#include "lock.h"
+
 #include <errno.h>
 #include <malloc.h>
 #include <stdint.h>
@@ -54,7 +56,7 @@
 #include <atomic>
 #include <unordered_map>
 
-#include <windows.h>
+using px4_posix::LockGuard;
 
 namespace
 {
@@ -72,13 +74,6 @@ Blocks &blocks()
 	static Blocks *const all = new Blocks;
 	return *all;
 }
-
-class Locked
-{
-public:
-	Locked() { AcquireSRWLockExclusive(&lock); }
-	~Locked() { count = blocks().size(); ReleaseSRWLockExclusive(&lock); }
-};
 
 bool can_be_aligned(void *memory) { return count != 0 && reinterpret_cast<uintptr_t>(memory) % (2 * kUsualAlignment) == 0; }
 
@@ -102,8 +97,9 @@ extern "C" void *px4_posix_aligned_alloc(size_t alignment, size_t size)
 		return nullptr;
 	}
 
-	const Locked guard;
+	const LockGuard guard(lock);
 	blocks()[memory] = size;
+	count = blocks().size();
 	return memory;
 }
 
@@ -125,9 +121,10 @@ extern "C" int px4_posix_posix_memalign(void **memory, size_t alignment, size_t 
 extern "C" void px4_posix_free(void *memory)
 {
 	if (can_be_aligned(memory)) {
-		const Locked guard;
+		const LockGuard guard(lock);
 
 		if (blocks().erase(memory) != 0) {
+			count = blocks().size();
 			_aligned_free(memory);
 			return;
 		}
@@ -141,7 +138,7 @@ extern "C" void *px4_posix_realloc(void *memory, size_t size)
 	size_t old_size = SIZE_MAX;
 
 	if (can_be_aligned(memory)) {
-		const Locked guard;
+		const LockGuard guard(lock);
 		const auto found = blocks().find(memory);
 		old_size = found != blocks().end() ? found->second : SIZE_MAX;
 	}
