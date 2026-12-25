@@ -311,7 +311,7 @@ auto with_locks_of(HANDLE file, Function function)
 	const uint64_t index = static_cast<uint64_t>(information.nFileIndexHigh) << 32 | information.nFileIndexLow;
 	const uint64_t volume = information.dwVolumeSerialNumber;
 
-	AcquireSRWLockExclusive(&list_lock);
+	const LockGuard guard(list_lock);
 	auto found = std::find_if(list.begin(), list.end(), [&](const RecordLocks * locks) { return locks->is_for(volume, index); });
 
 	if (found == list.end()) {
@@ -328,7 +328,6 @@ auto with_locks_of(HANDLE file, Function function)
 	}
 
 	list_size = list.size();
-	ReleaseSRWLockExclusive(&list_lock);
 	return result;
 }
 

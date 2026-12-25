@@ -163,29 +163,23 @@ off_t find_data(HANDLE handle, off_t offset, bool wants_hole)
 class File::PositionKeeper
 {
 public:
-	explicit PositionKeeper(File &file) : _file(file)
+	explicit PositionKeeper(File &file) : _guard(file._position), _file(file)
 	{
-		AcquireSRWLockExclusive(&_file._position);
 		SetFilePointerEx(_file.handle(), LARGE_INTEGER{}, &_position, FILE_CURRENT);
 	}
 
-	~PositionKeeper()
-	{
-		SetFilePointerEx(_file.handle(), _position, nullptr, FILE_BEGIN);
-		ReleaseSRWLockExclusive(&_file._position);
-	}
+	~PositionKeeper() { SetFilePointerEx(_file.handle(), _position, nullptr, FILE_BEGIN); }
 
 private:
+	const LockGuard _guard;
 	File &_file;
 	LARGE_INTEGER _position{};
 };
 
 ssize_t File::read(void *buffer, size_t count)
 {
-	AcquireSRWLockExclusive(&_position);
-	const ssize_t result = read_file(handle(), buffer, count, nullptr);
-	ReleaseSRWLockExclusive(&_position);
-	return result;
+	const LockGuard guard(_position);
+	return read_file(handle(), buffer, count, nullptr);
 }
 
 ssize_t File::write(const void *buffer, size_t count)
@@ -193,20 +187,19 @@ ssize_t File::write(const void *buffer, size_t count)
 	const bool appends = flags & O_APPEND;
 	const bool needs_guard = appends && is_wine(); // it looks for the end and writes there in two steps
 	OVERLAPPED at_end = at_offset(-1); // Windows finds the end itself, so that several writers do not meet
-	OVERLAPPED guard = at_offset(kAppendGuard);
-	AcquireSRWLockExclusive(&_position);
+	OVERLAPPED append_guard = at_offset(kAppendGuard);
+	const LockGuard guard(_position);
 
 	if (needs_guard) {
-		LockFileEx(handle(), LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &guard);
+		LockFileEx(handle(), LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &append_guard);
 	}
 
 	const ssize_t result = write_file(handle(), buffer, count, appends ? &at_end : nullptr);
 
 	if (needs_guard) {
-		UnlockFileEx(handle(), 0, 1, 0, &guard);
+		UnlockFileEx(handle(), 0, 1, 0, &append_guard);
 	}
 
-	ReleaseSRWLockExclusive(&_position);
 	return result;
 }
 
@@ -229,7 +222,7 @@ off_t File::seek(off_t offset, int whence)
 {
 	static_assert(SEEK_SET == FILE_BEGIN && SEEK_CUR == FILE_CURRENT && SEEK_END == FILE_END, "the numbers are the same");
 	LARGE_INTEGER result{};
-	AcquireSRWLockExclusive(&_position);
+	const LockGuard guard(_position);
 
 	if (whence == SEEK_DATA || whence == SEEK_HOLE) {
 		result.QuadPart = find_data(handle(), offset, whence == SEEK_HOLE);
@@ -249,7 +242,6 @@ off_t File::seek(off_t offset, int whence)
 		}
 	}
 
-	ReleaseSRWLockExclusive(&_position);
 	return result.QuadPart;
 }
 

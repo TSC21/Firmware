@@ -159,16 +159,6 @@ private:
 namespace
 {
 
-class Lock
-{
-public:
-	explicit Lock(SRWLOCK &lock) : _lock(lock) { AcquireSRWLockExclusive(&_lock); }
-	~Lock() { ReleaseSRWLockExclusive(&_lock); }
-
-private:
-	SRWLOCK &_lock;
-};
-
 /** Copies the path of an address, which need not end with a null byte. False with errno. */
 bool copy_path(const sockaddr *address, unsigned int length, sockaddr_un &target)
 {
@@ -220,7 +210,7 @@ bool UnixSocket::connect_pair(UnixSocket &first, UnixSocket &second)
 
 int UnixSocket::bind(const sockaddr *address, unsigned int length)
 {
-	const Lock lock(_connection_lock);
+	const LockGuard guard(_connection_lock);
 	sockaddr_un name;
 	Path path;
 
@@ -282,7 +272,7 @@ bool UnixSocket::offer_pipes(bool is_first)
 
 int UnixSocket::listen(int)
 {
-	const Lock lock(_connection_lock);
+	const LockGuard guard(_connection_lock);
 
 	if (_state == State::listening) {
 		return 0;
@@ -328,7 +318,7 @@ bool UnixSocket::has_client()
 
 Socket *UnixSocket::accept(Address &peer)
 {
-	const Lock lock(_connection_lock);
+	const LockGuard guard(_connection_lock);
 
 	if (_state != State::listening) {
 		errno = EINVAL;
@@ -358,7 +348,7 @@ Socket *UnixSocket::accept(Address &peer)
 
 int UnixSocket::connect(const sockaddr *address, unsigned int length)
 {
-	const Lock lock(_connection_lock);
+	const LockGuard guard(_connection_lock);
 
 	switch (_state) {
 	case State::connecting:
@@ -420,14 +410,14 @@ int UnixSocket::open_pipes()
 
 int UnixSocket::own_address(Address &address)
 {
-	const Lock lock(_connection_lock);
+	const LockGuard guard(_connection_lock);
 	copy_name(_own, address);
 	return 0;
 }
 
 int UnixSocket::peer_address(Address &address)
 {
-	const Lock lock(_connection_lock);
+	const LockGuard guard(_connection_lock);
 
 	if (_state != State::connected) {
 		return fail(ENOTCONN);
@@ -553,7 +543,7 @@ int UnixSocket::set_option(int level, int name, const void *, unsigned int lengt
 short UnixSocket::poll(short events)
 {
 	if (_state == State::connecting) {
-		const Lock lock(_connection_lock);
+		const LockGuard guard(_connection_lock);
 
 		if (_state == State::connecting && open_pipes() != 0 && errno != EINPROGRESS) {
 			_error = errno;
@@ -565,7 +555,7 @@ short UnixSocket::poll(short events)
 		return 0;
 
 	case State::listening: {
-			const Lock lock(_connection_lock);
+			const LockGuard guard(_connection_lock);
 			return has_client() ? READABLE : 0;
 		}
 

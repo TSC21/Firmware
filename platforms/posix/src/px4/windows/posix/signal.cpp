@@ -222,8 +222,8 @@ int send(pthread_t id, const siginfo_t &info, QueuedSignal *reserved = nullptr)
 	const sigset_t bit = bit_of(number);
 	Thread &self = current();
 	{
-		Locked threads_guard(threads_lock);
-		Locked guard(signals_lock);
+		const LockGuard threads_guard(threads_lock);
+		const LockGuard guard(signals_lock);
 		Thread *target = id ? find(id) : nullptr;
 		PendingSignals &pending = id && target ? target->pending : process_pending;
 
@@ -327,8 +327,8 @@ siginfo_t make_info(int number, int code, union sigval value = {})
  */
 bool take_back(int number, siginfo_t &info)
 {
-	Locked threads_guard(threads_lock);
-	Locked guard(signals_lock);
+	const LockGuard threads_guard(threads_lock);
+	const LockGuard guard(signals_lock);
 
 	for (const Thread *thread = all_threads; thread; thread = thread->next) {
 		if (!thread->ended && !(thread->blocked & bit_of(number))) {
@@ -359,7 +359,7 @@ BOOL WINAPI on_console_event(DWORD event)
 
 	if (take_back(number, info)) {
 		{
-			Locked guard(signals_lock);
+			const LockGuard guard(signals_lock);
 			add(self.pending, info, nullptr);
 		}
 		self.blocked = ~bit_of(number);
@@ -551,7 +551,7 @@ int wait_for_signal(sigset_t wanted, siginfo_t *info, const Deadline &deadline, 
 		{
 			// While `awaited` is set, a sender gives this thread the signal. So the last look at the
 			// pending signals and the end of the wait have to be one step
-			Locked guard(signals_lock);
+			const LockGuard guard(signals_lock);
 			const bool found = take(self.pending, wanted, taken) || take(process_pending, wanted, taken);
 			self.awaited = found || error ? 0 : wanted;
 
@@ -584,7 +584,7 @@ int wait_for_signal(sigset_t wanted, siginfo_t *info, const Deadline &deadline, 
 	}
 
 	if (error) {
-		return fail_with(error);
+		return fail(error);
 	}
 
 	if (info) {
@@ -599,7 +599,7 @@ int wait_for_signal(sigset_t wanted, siginfo_t *info, const Deadline &deadline, 
 void send_signal_of_timer(QueuedSignal &signal, int expirations)
 {
 	{
-		Locked guard(signals_lock);
+		const LockGuard guard(signals_lock);
 
 		if (signal.used) {
 			signal.overruns = static_cast<int>(std::min<int64_t>(DELAYTIMER_MAX, static_cast<int64_t>(signal.overruns) + expirations));
@@ -614,13 +614,13 @@ void send_signal_of_timer(QueuedSignal &signal, int expirations)
 
 int overruns_of_timer(const QueuedSignal &signal)
 {
-	Locked guard(signals_lock);
+	const LockGuard guard(signals_lock);
 	return signal.delivered_overruns;
 }
 
 bool is_waiting(const QueuedSignal &signal)
 {
-	Locked guard(signals_lock);
+	const LockGuard guard(signals_lock);
 	return signal.used;
 }
 
@@ -636,13 +636,13 @@ bool has_signals(const Thread &self)
 		return false; // nearly always, and without a lock
 	}
 
-	Locked guard(threads_lock);
+	const LockGuard guard(threads_lock);
 	return signals_for(self);
 }
 
 void look_for_signals_again()
 {
-	Locked guard(threads_lock);
+	const LockGuard guard(threads_lock);
 
 	for (Thread *thread = process_pending.set ? all_threads : nullptr; thread; thread = thread->next) {
 		thread->bell.ring();
@@ -657,8 +657,8 @@ Handled run_signal_handlers(Thread &self)
 		siginfo_t info;
 		struct sigaction action;
 		{
-			Locked threads_guard(threads_lock);
-			Locked guard(signals_lock);
+			const LockGuard threads_guard(threads_lock);
+			const LockGuard guard(signals_lock);
 			const sigset_t wanted = signals_for(self);
 
 			if (!take(self.pending, wanted, info) && !take(process_pending, wanted, info)) {
@@ -700,7 +700,7 @@ using namespace px4_posix::threads;
 int sigaction(int number, const struct sigaction *action, struct sigaction *old_action)
 {
 	if (!is_signal(number) || (action && (NEVER_BLOCKED & bit_of(number)))) {
-		return fail_with(EINVAL);
+		return fail(EINVAL);
 	}
 
 	connect_to_windows();
@@ -710,8 +710,8 @@ int sigaction(int number, const struct sigaction *action, struct sigaction *old_
 		SetConsoleCtrlHandler(nullptr, FALSE);
 	}
 
-	Locked threads_guard(threads_lock);
-	Locked guard(signals_lock);
+	const LockGuard threads_guard(threads_lock);
+	const LockGuard guard(signals_lock);
 
 	if (old_action) {
 		*old_action = actions[number];
@@ -760,7 +760,7 @@ int pthread_kill(pthread_t id, int number)
 	}
 
 	if (number == 0) {
-		Locked guard(threads_lock);
+		const LockGuard guard(threads_lock);
 		return find(id) ? 0 : ESRCH;
 	}
 
@@ -772,7 +772,7 @@ int pthread_kill(pthread_t id, int number)
 int px4_posix_raise(int number)
 {
 	const int error = pthread_kill(pthread_self(), number);
-	return error ? fail_with(error) : 0;
+	return error ? fail(error) : 0;
 }
 
 namespace
@@ -822,13 +822,13 @@ int send_to_process(pid_t pid, int number, int code, union sigval value)
 int kill(pid_t pid, int number)
 {
 	const int error = send_to_process(pid, number, SI_USER, {});
-	return error ? fail_with(error) : 0;
+	return error ? fail(error) : 0;
 }
 
 int sigqueue(pid_t pid, int number, union sigval value)
 {
 	const int error = send_to_process(pid, number, SI_QUEUE, value);
-	return error ? fail_with(error) : 0;
+	return error ? fail(error) : 0;
 }
 
 // Masks
@@ -861,7 +861,7 @@ int pthread_sigmask(int how, const sigset_t *set, sigset_t *old_set)
 int sigprocmask(int how, const sigset_t *set, sigset_t *old_set)
 {
 	const int error = pthread_sigmask(how, set, old_set);
-	return error ? fail_with(error) : 0;
+	return error ? fail(error) : 0;
 }
 
 int sigpending(sigset_t *set)
@@ -896,7 +896,7 @@ int sigwaitinfo(const sigset_t *set, siginfo_t *info) { return wait_for_signal(*
 int sigtimedwait(const sigset_t *set, siginfo_t *info, const struct timespec *timeout)
 {
 	if (timeout && !is_valid(timeout)) {
-		return fail_with(EINVAL);
+		return fail(EINVAL);
 	}
 
 	return wait_for_signal(*set, info, timeout ? deadline_after(deadline_at(CLOCK_MONOTONIC, *timeout).ns) : NEVER, false);
@@ -919,7 +919,7 @@ int sigfillset(sigset_t *set)
 int sigaddset(sigset_t *set, int number)
 {
 	if (!is_signal(number)) {
-		return fail_with(EINVAL);
+		return fail(EINVAL);
 	}
 
 	*set |= bit_of(number);
@@ -929,7 +929,7 @@ int sigaddset(sigset_t *set, int number)
 int sigdelset(sigset_t *set, int number)
 {
 	if (!is_signal(number)) {
-		return fail_with(EINVAL);
+		return fail(EINVAL);
 	}
 
 	*set &= ~bit_of(number);
@@ -939,7 +939,7 @@ int sigdelset(sigset_t *set, int number)
 int sigismember(const sigset_t *set, int number)
 {
 	if (!is_signal(number)) {
-		return fail_with(EINVAL);
+		return fail(EINVAL);
 	}
 
 	return (*set & bit_of(number)) != 0;

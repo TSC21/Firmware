@@ -50,6 +50,7 @@
 
 #include "path.h"
 #include "environment.h"
+#include "lock.h"
 
 #include <px4_posix/files.h>
 #include <px4_posix/host.h>
@@ -129,14 +130,11 @@ void load()
 	environ = variables.data();
 }
 
-class Locked
-{
-public:
-	Locked() { AcquireSRWLockExclusive(&lock); load(); }
-	~Locked() { ReleaseSRWLockExclusive(&lock); }
-};
-
-const bool is_loaded_before_main = (Locked(), true); // for programs that look at `environ`
+const bool is_loaded_before_main = [] { // for programs that look at `environ`
+	const LockGuard guard(lock);
+	load();
+	return true;
+}();
 
 bool is_path(const char *name) { return _stricmp(name, "PATH") == 0; }
 
@@ -259,7 +257,8 @@ using namespace px4_posix;
 
 char *px4_posix_getenv(const char *name)
 {
-	const Locked guard;
+	const LockGuard guard(lock);
+	load();
 	const size_t length = strlen(name);
 
 	for (char **variable = environ; *variable != nullptr; variable++) {
@@ -287,7 +286,8 @@ int px4_posix_setenv(const char *name, const char *value, int overwrite)
 		return fail(ENOMEM);
 	}
 
-	const Locked guard;
+	const LockGuard guard(lock);
+	load();
 
 	if (!mirror(name, value)) {
 		return -1;
@@ -303,7 +303,8 @@ int px4_posix_unsetenv(const char *name)
 		return fail(EINVAL);
 	}
 
-	const Locked guard;
+	const LockGuard guard(lock);
+	load();
 	mirror(name, nullptr);
 	replace(name, strlen(name), nullptr);
 	return 0;
@@ -318,7 +319,8 @@ int px4_posix_putenv(char *text)
 	}
 
 	const std::string name(text, static_cast<size_t>(end - text));
-	const Locked guard;
+	const LockGuard guard(lock);
+	load();
 
 	if (!mirror(name.c_str(), end + 1)) {
 		return -1;

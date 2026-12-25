@@ -36,7 +36,9 @@
 
 #pragma once
 
-#include <windows.h>
+#include "lock.h"
+
+#include <utility>
 
 namespace px4_posix
 {
@@ -73,26 +75,19 @@ public:
 	class Use
 	{
 	public:
-		explicit Use(GuardedHandle &owner) : handle(owner._handle), _lock(owner._lock) { AcquireSRWLockExclusive(&_lock); }
-		~Use() { ReleaseSRWLockExclusive(&_lock); }
-
-		Use(const Use &) = delete;
-		Use &operator=(const Use &) = delete;
+		explicit Use(GuardedHandle &owner) : handle(owner._handle), _guard(owner._lock) {}
 
 		const HANDLE &handle;
 
 	private:
-		SRWLOCK &_lock;
+		const LockGuard _guard;
 	};
 
 private:
 	HANDLE exchange(HANDLE handle)
 	{
-		AcquireSRWLockExclusive(&_lock);
-		const HANDLE previous = _handle;
-		_handle = handle;
-		ReleaseSRWLockExclusive(&_lock);
-		return previous;
+		const LockGuard guard(_lock);
+		return std::exchange(_handle, handle);
 	}
 
 	SRWLOCK _lock = SRWLOCK_INIT;

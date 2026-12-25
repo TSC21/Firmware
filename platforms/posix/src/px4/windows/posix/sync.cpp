@@ -219,7 +219,7 @@ int sleep_in(Queue &queue, Sleeper &sleeper, const Deadline &deadline, For what)
 	}
 
 	{
-		Locked guard(queue.lock);
+		const LockGuard guard(queue.lock);
 
 		if (sleeper.woken.load(std::memory_order_relaxed)) {
 			return 0;
@@ -352,7 +352,7 @@ int lock_mutex(pthread_mutex_t *mutex, Lock how, const Deadline &deadline)
 		Sleeper sleeper(mutex, current());
 		Queue &queue = queue_of(mutex);
 		{
-			Locked guard(queue.lock);
+			const LockGuard guard(queue.lock);
 			state = word.load(std::memory_order_relaxed);
 
 			if (is_free(state) || (!(state & WAITING)
@@ -386,7 +386,7 @@ void free_mutex(pthread_mutex_t *mutex, int64_t state, int64_t new_attributes)
 	Queue &queue = queue_of(mutex);
 	Thread *next = nullptr;
 	{
-		Locked guard(queue.lock);
+		const LockGuard guard(queue.lock);
 		Sleeper *first = queue.find(mutex);
 
 		if (new_attributes & NOT_RECOVERABLE) {
@@ -584,7 +584,7 @@ int wait_cond(pthread_cond_t *cond, pthread_mutex_t *mutex, const Deadline &dead
 	Sleeper sleeper(cond, self);
 	Queue &queue = queue_of(cond);
 	{
-		Locked guard(queue.lock);
+		const LockGuard guard(queue.lock);
 		const int64_t state = initial_as_zero(word_of(cond).load(std::memory_order_relaxed));
 
 		if (state == DESTROYED) {
@@ -617,7 +617,7 @@ int wake_cond(pthread_cond_t *cond, bool all)
 	Queue &queue = queue_of(cond);
 	Thread *chosen = nullptr;
 	{
-		Locked guard(queue.lock);
+		const LockGuard guard(queue.lock);
 		Sleeper *first = queue.find(cond);
 
 		if (all || !first || !queue.find(cond, first)) {
@@ -651,7 +651,7 @@ int pthread_cond_init(pthread_cond_t *cond, const pthread_condattr_t *attr)
 
 int pthread_cond_destroy(pthread_cond_t *cond)
 {
-	Locked guard(queue_of(cond).lock);
+	const LockGuard guard(queue_of(cond).lock);
 
 	if (queue_of(cond).find(cond)) {
 		return EBUSY;
@@ -748,7 +748,7 @@ int take(sem_t *semaphore, Lock how, const Deadline &deadline)
 		Sleeper sleeper(semaphore, current());
 		Queue &queue = queue_of(semaphore);
 		{
-			Locked guard(queue.lock);
+			const LockGuard guard(queue.lock);
 			state = word.load(std::memory_order_relaxed);
 
 			if (state != SEM_WAITING && (state != 0
@@ -776,7 +776,7 @@ int wait_semaphore(sem_t *semaphore, const Deadline &deadline)
 		exit_thread(current(), PTHREAD_CANCELED);
 	}
 
-	return error ? fail_with(error) : 0;
+	return error ? fail(error) : 0;
 }
 
 } // namespace
@@ -786,11 +786,11 @@ int wait_semaphore(sem_t *semaphore, const Deadline &deadline)
 int sem_init(sem_t *semaphore, int pshared, unsigned int value)
 {
 	if (value > SEM_VALUE_MAX) {
-		return fail_with(EINVAL);
+		return fail(EINVAL);
 	}
 
 	if (pshared) {
-		return fail_with(ENOSYS); // WaitOnAddress() works within one process
+		return fail(ENOSYS); // WaitOnAddress() works within one process
 	}
 
 	word_of(semaphore).store(value, std::memory_order_relaxed);
@@ -799,14 +799,14 @@ int sem_init(sem_t *semaphore, int pshared, unsigned int value)
 
 int sem_destroy(sem_t *semaphore)
 {
-	Locked guard(queue_of(semaphore).lock);
+	const LockGuard guard(queue_of(semaphore).lock);
 
 	if (word_of(semaphore).load(std::memory_order_relaxed) == DESTROYED) {
-		return fail_with(EINVAL);
+		return fail(EINVAL);
 	}
 
 	if (queue_of(semaphore).find(semaphore)) {
-		return fail_with(EBUSY);
+		return fail(EBUSY);
 	}
 
 	word_of(semaphore).store(DESTROYED, std::memory_order_relaxed);
@@ -818,13 +818,13 @@ int sem_wait(sem_t *semaphore) { return wait_semaphore(semaphore, NEVER); }
 int sem_clockwait(sem_t *semaphore, clockid_t clock, const struct timespec *deadline)
 {
 	if (!can_wait_for(clock)) {
-		return fail_with(EINVAL);
+		return fail(EINVAL);
 	}
 
 	// POSIX: a time that is not valid does not matter if the semaphore is available
 	const bool valid = is_valid(deadline);
 	const int result = wait_semaphore(semaphore, valid ? deadline_at(clock, *deadline) : PASSED);
-	return result && errno == ETIMEDOUT && !valid ? fail_with(EINVAL) : result;
+	return result && errno == ETIMEDOUT && !valid ? fail(EINVAL) : result;
 }
 
 int sem_timedwait(sem_t *semaphore, const struct timespec *deadline)
@@ -835,7 +835,7 @@ int sem_timedwait(sem_t *semaphore, const struct timespec *deadline)
 int sem_trywait(sem_t *semaphore)
 {
 	const int error = take(semaphore, Lock::try_only, NEVER);
-	return error ? fail_with(error) : 0;
+	return error ? fail(error) : 0;
 }
 
 int sem_post(sem_t *semaphore)
@@ -845,14 +845,14 @@ int sem_post(sem_t *semaphore)
 
 	for (;;) {
 		if (state == DESTROYED) {
-			return fail_with(EINVAL);
+			return fail(EINVAL);
 		}
 
 		if (state & SEM_WAITING) {
 			Queue &queue = queue_of(semaphore);
 			Thread *chosen = nullptr;
 			{
-				Locked guard(queue.lock);
+				const LockGuard guard(queue.lock);
 				Sleeper *first = queue.find(semaphore);
 
 				if (!first || !queue.find(semaphore, first)) {
@@ -873,7 +873,7 @@ int sem_post(sem_t *semaphore)
 		}
 
 		if (state == SEM_VALUE_MAX) {
-			return fail_with(EOVERFLOW);
+			return fail(EOVERFLOW);
 		}
 
 		if (word.compare_exchange_weak(state, state + 1, std::memory_order_release, std::memory_order_relaxed)) {
@@ -887,7 +887,7 @@ int sem_getvalue(sem_t *semaphore, int *value)
 	const int64_t state = word_of(semaphore).load(std::memory_order_relaxed);
 
 	if (state == DESTROYED) {
-		return fail_with(EINVAL);
+		return fail(EINVAL);
 	}
 
 	*value = static_cast<int>(state & SEM_VALUE);
@@ -958,7 +958,7 @@ int lock_rwlock(pthread_rwlock_t *lock, bool writer, Lock how, const Deadline &d
 		sleeper.writer = writer;
 		Queue &queue = queue_of(lock);
 		{
-			Locked guard(queue.lock);
+			const LockGuard guard(queue.lock);
 
 			// Only if the lock is still as it was above
 			if (!word.compare_exchange_strong(raw, state | SLEEPERS, std::memory_order_relaxed)) {
@@ -1083,7 +1083,7 @@ int pthread_rwlock_unlock(pthread_rwlock_t *lock)
 		}
 
 		Queue &queue = queue_of(lock);
-		Locked guard(queue.lock);
+		const LockGuard guard(queue.lock);
 
 		// While there are only readers, another one may come in. The id of a writer keeps everybody out
 		if (is_writing(state) || word.compare_exchange_strong(state, me | SLEEPERS, std::memory_order_acq_rel,
@@ -1125,7 +1125,7 @@ int pthread_barrier_init(pthread_barrier_t *barrier, const pthread_barrierattr_t
 
 int pthread_barrier_destroy(pthread_barrier_t *barrier)
 {
-	Locked guard(queue_of(barrier).lock);
+	const LockGuard guard(queue_of(barrier).lock);
 
 	if (word_of(barrier).load(std::memory_order_relaxed) >= ARRIVED) {
 		return EBUSY;
@@ -1141,7 +1141,7 @@ int pthread_barrier_wait(pthread_barrier_t *barrier)
 	Sleeper sleeper(barrier, current());
 	Queue &queue = queue_of(barrier);
 	{
-		Locked guard(queue.lock);
+		const LockGuard guard(queue.lock);
 		const int64_t state = word.load(std::memory_order_relaxed);
 
 		if (state == DESTROYED) {
@@ -1241,7 +1241,7 @@ public:
 	void end(long state)
 	{
 		Queue &queue = queue_of(_once);
-		Locked guard(queue.lock);
+		const LockGuard guard(queue.lock);
 		reinterpret_cast<OnceState *>(_once)->store(state, std::memory_order_release);
 		queue.wake_all(_once);
 		_once = nullptr;
@@ -1289,7 +1289,7 @@ int pthread_once(pthread_once_t *once, void (*init)(void))
 		Sleeper sleeper(once, current());
 		Queue &queue = queue_of(once);
 		{
-			Locked guard(queue.lock);
+			const LockGuard guard(queue.lock);
 
 			if (word.load(std::memory_order_relaxed) != RUNNING) {
 				continue;

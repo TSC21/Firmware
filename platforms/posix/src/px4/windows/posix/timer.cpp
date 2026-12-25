@@ -136,7 +136,7 @@ void *serve(void *)
 		pthread_testcancel(); // see stop_timers()
 		int64_t left = INT64_MAX;
 		{
-			Locked guard(timers_lock);
+			const LockGuard guard(timers_lock);
 
 			for (Timer &timer : timers) {
 				if (timer.id && timer.due.ns != NEVER.ns) {
@@ -193,19 +193,19 @@ void px4_posix::threads::stop_timers()
 int timer_create(clockid_t clock, struct sigevent *event, timer_t *id)
 {
 	if (!can_wait_for(clock)) {
-		return fail_with(clock == CLOCK_PROCESS_CPUTIME_ID || clock == CLOCK_THREAD_CPUTIME_ID ? ENOTSUP : EINVAL);
+		return fail(clock == CLOCK_PROCESS_CPUTIME_ID || clock == CLOCK_THREAD_CPUTIME_ID ? ENOTSUP : EINVAL);
 	}
 
 	if (event && (event->sigev_notify < SIGEV_SIGNAL || event->sigev_notify > SIGEV_THREAD
 		      || (event->sigev_notify == SIGEV_SIGNAL && (event->sigev_signo < 1 || event->sigev_signo >= NSIG)))) {
-		return fail_with(EINVAL);
+		return fail(EINVAL);
 	}
 
-	Locked guard(timers_lock);
+	const LockGuard guard(timers_lock);
 	Timer *timer = std::find_if(std::begin(timers), std::end(timers), [](const Timer & t) { return !t.id && !is_waiting(t.signal); });
 
 	if (timer == std::end(timers)) {
-		return fail_with(EAGAIN);
+		return fail(EAGAIN);
 	}
 
 	*timer = Timer{};
@@ -231,11 +231,11 @@ int timer_create(clockid_t clock, struct sigevent *event, timer_t *id)
 
 int timer_delete(timer_t id)
 {
-	Locked guard(timers_lock);
+	const LockGuard guard(timers_lock);
 	Timer *timer = find_timer(id);
 
 	if (!timer) {
-		return fail_with(EINVAL);
+		return fail(EINVAL);
 	}
 
 	timer->id = 0; // a signal that waits for delivery keeps the entry until then
@@ -245,14 +245,14 @@ int timer_delete(timer_t id)
 int timer_settime(timer_t id, int flags, const struct itimerspec *value, struct itimerspec *old_value)
 {
 	if (!is_valid(&value->it_value) || !is_valid(&value->it_interval) || value->it_value.tv_sec < 0 || value->it_interval.tv_sec < 0) {
-		return fail_with(EINVAL);
+		return fail(EINVAL);
 	}
 
-	Locked guard(timers_lock);
+	const LockGuard guard(timers_lock);
 	Timer *timer = find_timer(id);
 
 	if (!timer) {
-		return fail_with(EINVAL);
+		return fail(EINVAL);
 	}
 
 	if (old_value) {
@@ -268,7 +268,7 @@ int timer_settime(timer_t id, int flags, const struct itimerspec *value, struct 
 
 		if (!service) {
 			timer->due = NEVER;
-			return fail_with(EAGAIN);
+			return fail(EAGAIN);
 		}
 	}
 
@@ -278,11 +278,11 @@ int timer_settime(timer_t id, int flags, const struct itimerspec *value, struct 
 
 int timer_gettime(timer_t id, struct itimerspec *value)
 {
-	Locked guard(timers_lock);
+	const LockGuard guard(timers_lock);
 	const Timer *timer = find_timer(id);
 
 	if (!timer) {
-		return fail_with(EINVAL);
+		return fail(EINVAL);
 	}
 
 	*value = remaining(*timer);
@@ -291,7 +291,7 @@ int timer_gettime(timer_t id, struct itimerspec *value)
 
 int timer_getoverrun(timer_t id)
 {
-	Locked guard(timers_lock);
+	const LockGuard guard(timers_lock);
 	const Timer *timer = find_timer(id);
-	return timer ? overruns_of_timer(timer->signal) : fail_with(EINVAL);
+	return timer ? overruns_of_timer(timer->signal) : fail(EINVAL);
 }

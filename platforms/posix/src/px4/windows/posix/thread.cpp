@@ -155,7 +155,7 @@ void destroy_specific(Thread &self)
 			void *value = nullptr;
 			void (*destructor)(void *) = nullptr;
 			{
-				Locked guard(keys_lock);
+				const LockGuard guard(keys_lock);
 				unsigned int newest = 0;
 
 				for (int i = 0; i < PTHREAD_KEYS_MAX; i++) {
@@ -197,7 +197,7 @@ void finish(Thread &self)
 	destroy_specific(self);
 	abandon_robust_mutexes(self);
 	{
-		Locked guard(threads_lock);
+		const LockGuard guard(threads_lock);
 		self.ended = true;
 	}
 
@@ -271,7 +271,7 @@ void recycle(Thread *thread)
 /** A record for a new thread, not yet in the list. Null if there is no memory. */
 Thread *new_record()
 {
-	Locked guard(threads_lock);
+	const LockGuard guard(threads_lock);
 
 	// Detached threads that are gone by now
 	for (Thread *thread = all_threads; thread;) {
@@ -297,7 +297,7 @@ Thread *new_record()
 
 void add_to_list(Thread &thread)
 {
-	Locked guard(threads_lock);
+	const LockGuard guard(threads_lock);
 	thread.id = ++last_id;
 	thread.next = all_threads;
 	all_threads = &thread;
@@ -486,7 +486,7 @@ int create(pthread_t *id, const pthread_attr_t &attr, void *(*start)(void *), vo
 	}
 
 	if (!handle) {
-		Locked guard(threads_lock);
+		const LockGuard guard(threads_lock);
 		created->next = unused;
 		unused = created;
 		return EAGAIN;
@@ -517,7 +517,7 @@ Thread *px4_posix::threads::create_service_thread(void *(*start)(void *))
 		return nullptr;
 	}
 
-	Locked guard(threads_lock);
+	const LockGuard guard(threads_lock);
 	return find(id); // it never ends, so the record stays
 }
 
@@ -534,7 +534,7 @@ int pthread_join(pthread_t id, void **result)
 	pthread_testcancel();
 	Thread *thread;
 	{
-		Locked guard(threads_lock);
+		const LockGuard guard(threads_lock);
 		thread = find(id);
 
 		if (!thread) {
@@ -560,7 +560,7 @@ int pthread_join(pthread_t id, void **result)
 	} while (waited != 0 && !is_cancelled(self));
 
 	{
-		Locked guard(threads_lock);
+		const LockGuard guard(threads_lock);
 		self.joins = nullptr;
 		thread->joined = false;
 
@@ -579,7 +579,7 @@ int pthread_join(pthread_t id, void **result)
 
 int pthread_detach(pthread_t id)
 {
-	Locked guard(threads_lock);
+	const LockGuard guard(threads_lock);
 	Thread *thread = find(id);
 
 	if (!thread) {
@@ -604,7 +604,7 @@ int pthread_num_processors_np(void) { return static_cast<int>(GetActiveProcessor
 
 int pthread_setname_np(pthread_t id, const char *name)
 {
-	Locked guard(threads_lock);
+	const LockGuard guard(threads_lock);
 	Thread *thread = find(id);
 
 	if (!thread) {
@@ -628,7 +628,7 @@ int pthread_setname_np(pthread_t id, const char *name)
 
 int pthread_getname_np(pthread_t id, char *name, size_t size)
 {
-	Locked guard(threads_lock);
+	const LockGuard guard(threads_lock);
 	const Thread *thread = find(id);
 
 	if (!thread) {
@@ -656,7 +656,7 @@ void px4_posix_end_thread(void)
 
 int px4_posix_get_threads(pthread_t *ids, int count)
 {
-	Locked guard(threads_lock);
+	const LockGuard guard(threads_lock);
 	int found = 0;
 
 	for (const Thread *thread = all_threads; thread; thread = thread->next) {
@@ -698,7 +698,7 @@ void px4_posix_release_threads(void)
 
 int pthread_cancel(pthread_t id)
 {
-	Locked guard(threads_lock);
+	const LockGuard guard(threads_lock);
 	Thread *thread = find(id);
 
 	if (!thread) {
@@ -902,7 +902,7 @@ int pthread_attr_setstacksize(pthread_attr_t *attr, size_t size)
 
 int pthread_getschedparam(pthread_t id, int *policy, struct sched_param *param)
 {
-	Locked guard(threads_lock);
+	const LockGuard guard(threads_lock);
 	const Thread *thread = find(id);
 
 	if (!thread) {
@@ -944,7 +944,7 @@ bool process_exists(pid_t pid)
 
 int pthread_setschedparam(pthread_t id, int policy, const struct sched_param *param)
 {
-	Locked guard(threads_lock);
+	const LockGuard guard(threads_lock);
 	return find(id) ? check_policy(policy, param) : ESRCH;
 }
 
@@ -986,7 +986,7 @@ int sched_setscheduler(pid_t pid, int policy, const struct sched_param *param)
 	}
 
 	const int error = check_policy(policy, param);
-	return error ? fail_with(error) : SCHED_OTHER; // the one before
+	return error ? fail(error) : SCHED_OTHER; // the one before
 }
 
 int sched_setparam(pid_t pid, const struct sched_param *param) { return sched_setscheduler(pid, SCHED_OTHER, param); }
@@ -1012,7 +1012,7 @@ int sched_yield(void)
 
 int pthread_key_create(pthread_key_t *key, void (*destructor)(void *))
 {
-	Locked guard(keys_lock);
+	const LockGuard guard(keys_lock);
 
 	for (unsigned int i = 0; i < PTHREAD_KEYS_MAX; i++) {
 		if (keys[i].version % 2 == 0) {
@@ -1029,7 +1029,7 @@ int pthread_key_create(pthread_key_t *key, void (*destructor)(void *))
 
 int pthread_key_delete(pthread_key_t key)
 {
-	Locked guard(keys_lock);
+	const LockGuard guard(keys_lock);
 
 	if (key >= PTHREAD_KEYS_MAX || keys[key].version % 2 == 0) {
 		return EINVAL;

@@ -123,7 +123,7 @@ DWORD Watch::start(HANDLE event, HANDLE operation_event)
 	Object &object = *_object;
 	_waiter.event = event;
 	_waiter.operation_event = operation_event;
-	AcquireSRWLockExclusive(&object._waiters_lock);
+	const LockGuard guard(object._waiters_lock);
 	_waiter.next = object._waiters;
 	object._waiters = &_waiter;
 	const short events = object._watched ? object._watched_events | _waiter.events : _waiter.events;
@@ -138,10 +138,8 @@ DWORD Watch::start(HANDLE event, HANDLE operation_event)
 		object._look_again = object.watch(_waiter, events);
 	}
 
-	const DWORD look_again = object._look_again;
 	_handle = _waiter.handle;
-	ReleaseSRWLockExclusive(&object._waiters_lock);
-	return look_again;
+	return object._look_again;
 }
 
 void Watch::stop()
@@ -151,7 +149,7 @@ void Watch::stop()
 	}
 
 	Object &object = *_object;
-	AcquireSRWLockExclusive(&object._waiters_lock);
+	const LockGuard guard(object._waiters_lock);
 	Waiter **link = &object._waiters;
 
 	while (*link != &_waiter) {
@@ -169,8 +167,6 @@ void Watch::stop()
 			SetEvent(waiter->event);
 		}
 	}
-
-	ReleaseSRWLockExclusive(&object._waiters_lock);
 }
 
 DWORD Object::watch(Waiter &, short)
@@ -184,13 +180,11 @@ void Object::unwatch(Waiter &)
 
 void Object::wake()
 {
-	AcquireSRWLockShared(&_waiters_lock);
+	const SharedLockGuard guard(_waiters_lock);
 
 	for (Waiter *waiter = _waiters; waiter; waiter = waiter->next) {
 		SetEvent(waiter->event);
 	}
-
-	ReleaseSRWLockShared(&_waiters_lock);
 }
 
 namespace

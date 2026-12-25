@@ -76,16 +76,6 @@ bool is_ours()
 	return px4_posix_get_host() == nullptr;
 }
 
-class Lock
-{
-public:
-	explicit Lock(SRWLOCK &lock) : _lock(lock) { AcquireSRWLockExclusive(&_lock); }
-	~Lock() { ReleaseSRWLockExclusive(&_lock); }
-
-private:
-	SRWLOCK &_lock;
-};
-
 /** The console of this process. All its descriptors share the attributes and the input. */
 class ConsoleDevice
 {
@@ -191,7 +181,7 @@ void ConsoleDevice::restore()
 
 int ConsoleDevice::prepare_output()
 {
-	const Lock lock(_output_lock);
+	const LockGuard guard(_output_lock);
 
 	if (_output != INVALID_HANDLE_VALUE) {
 		return 0;
@@ -219,7 +209,7 @@ int ConsoleDevice::prepare_output()
 
 int ConsoleDevice::prepare_input()
 {
-	const Lock lock(_input_lock);
+	const LockGuard guard(_input_lock);
 
 	if (_input != INVALID_HANDLE_VALUE) {
 		return 0;
@@ -258,7 +248,7 @@ void ConsoleDevice::set_input_mode()
 
 struct termios ConsoleDevice::attributes()
 {
-	const Lock lock(_input_lock);
+	const LockGuard guard(_input_lock);
 	return _attributes;
 }
 
@@ -272,7 +262,7 @@ int ConsoleDevice::set_attributes(const struct termios &attributes)
 		return -1; // the console is gone
 	}
 
-	const Lock lock(_input_lock);
+	const LockGuard guard(_input_lock);
 
 	if ((_attributes.c_lflag & ICANON) && !(attributes.c_lflag & ICANON) && !_line.empty()) {
 		_ready.push_back(_line); // what is typed already can be read at once
@@ -325,7 +315,7 @@ ssize_t ConsoleDevice::write(const char *text, size_t length)
 
 ssize_t ConsoleDevice::print(const std::string &text)
 {
-	const Lock lock(_output_lock);
+	const LockGuard guard(_output_lock);
 	std::string bytes = _incomplete + text;
 	_incomplete = bytes.substr(bytes.size() - incomplete_bytes(bytes));
 	bytes.resize(bytes.size() - _incomplete.size());
@@ -603,14 +593,14 @@ size_t ConsoleDevice::ready_bytes() const
 
 size_t ConsoleDevice::available_bytes()
 {
-	const Lock lock(_input_lock);
+	const LockGuard guard(_input_lock);
 	take_events();
 	return ready_bytes();
 }
 
 bool ConsoleDevice::is_readable(size_t bytes)
 {
-	const Lock lock(_input_lock);
+	const LockGuard guard(_input_lock);
 	take_events();
 	const bool is_at_end = !_ready.empty() && _ready.front().empty();
 	return is_at_end || ready_bytes() >= bytes;
@@ -618,7 +608,7 @@ bool ConsoleDevice::is_readable(size_t bytes)
 
 ssize_t ConsoleDevice::read(void *buffer, size_t count)
 {
-	const Lock lock(_input_lock);
+	const LockGuard guard(_input_lock);
 	take_events();
 
 	if (_ready.empty()) {
@@ -638,7 +628,7 @@ ssize_t ConsoleDevice::read(void *buffer, size_t count)
 
 void ConsoleDevice::discard_input()
 {
-	const Lock lock(_input_lock);
+	const LockGuard guard(_input_lock);
 	FlushConsoleInputBuffer(_input);
 	_ready.clear();
 	_line.clear();

@@ -37,6 +37,7 @@
  * Functions of the C library that the runtimes of Windows do not have.
  */
 
+#include "lock.h"
 #include "path.h"
 
 #include <px4_posix/files.h>
@@ -504,17 +505,14 @@ Random &generator()
 
 long px4_posix_random(void)
 {
-	AcquireSRWLockExclusive(&random_lock);
-	const long value = generator().next();
-	ReleaseSRWLockExclusive(&random_lock);
-	return value;
+	const LockGuard guard(random_lock);
+	return generator().next();
 }
 
 void px4_posix_srandom(unsigned int seed)
 {
-	AcquireSRWLockExclusive(&random_lock);
+	const LockGuard guard(random_lock);
 	generator().seed(seed);
-	ReleaseSRWLockExclusive(&random_lock);
 }
 
 int px4_posix_rand_r(unsigned int *seed)
@@ -767,20 +765,18 @@ int log_mask = LOG_UPTO(LOG_DEBUG);
 void px4_posix_openlog(const char *name, int options, int facility)
 {
 	(void)facility; // nobody sorts the messages by it
-	AcquireSRWLockExclusive(&log_lock);
+	const LockGuard guard(log_lock);
 	log_name = name != nullptr ? name : "";
 	log_options = options;
-	ReleaseSRWLockExclusive(&log_lock);
 }
 
 void px4_posix_closelog(void) { px4_posix_openlog(nullptr, 0, 0); }
 
 int px4_posix_setlogmask(int mask)
 {
-	AcquireSRWLockExclusive(&log_lock);
+	const LockGuard guard(log_lock);
 	const int old_mask = log_mask;
 	log_mask = mask != 0 ? mask : log_mask;
-	ReleaseSRWLockExclusive(&log_lock);
 	return old_mask;
 }
 
@@ -806,16 +802,19 @@ void px4_posix_vsyslog(int priority, const char *format, va_list arguments)
 	char text[1024];
 	vsnprintf(text, sizeof(text), full_format.c_str(), arguments);
 
-	AcquireSRWLockShared(&log_lock);
-	const bool is_wanted = (log_mask & LOG_MASK(LOG_PRI(priority))) != 0;
-	const bool is_printed = (log_options & LOG_PERROR) != 0;
-	std::string line = log_name;
+	bool is_wanted;
+	bool is_printed;
+	std::string line;
+	{
+		const SharedLockGuard guard(log_lock);
+		is_wanted = (log_mask & LOG_MASK(LOG_PRI(priority))) != 0;
+		is_printed = (log_options & LOG_PERROR) != 0;
+		line = log_name;
 
-	if (log_options & LOG_PID) {
-		line += '[' + std::to_string(GetCurrentProcessId()) + ']';
+		if (log_options & LOG_PID) {
+			line += '[' + std::to_string(GetCurrentProcessId()) + ']';
+		}
 	}
-
-	ReleaseSRWLockShared(&log_lock);
 	line += (line.empty() ? "" : ": ") + std::string(text) + '\n';
 
 	if (is_wanted) {

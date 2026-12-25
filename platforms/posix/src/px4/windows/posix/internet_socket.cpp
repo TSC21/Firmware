@@ -190,11 +190,10 @@ private:
 	class Use
 	{
 	public:
-		explicit Use(InternetSocket &socket) : _lock(socket._lock) { AcquireSRWLockShared(&_lock); }
-		~Use() { ReleaseSRWLockShared(&_lock); }
+		explicit Use(InternetSocket &socket) : _guard(socket._lock) {}
 
 	private:
-		SRWLOCK &_lock;
+		const SharedLockGuard _guard;
 	};
 
 	bool is_stream() const { return type == SOCK_STREAM; }
@@ -231,21 +230,19 @@ InternetSocket::InternetSocket(SOCKET socket, int socket_domain, int socket_type
 {
 	u_long on = 1;
 	ioctlsocket(_socket, FIONBIO, &on);
-	AcquireSRWLockExclusive(&_list_lock);
+	const LockGuard guard(_list_lock);
 	_next = _list;
 	_list = this;
-	ReleaseSRWLockExclusive(&_list_lock);
 }
 
 InternetSocket::~InternetSocket()
 {
-	AcquireSRWLockExclusive(&_list_lock);
+	const LockGuard guard(_list_lock);
 	InternetSocket **link = &_list;
 
 	while (*link != this) { link = &(*link)->_next; }
 
 	*link = _next;
-	ReleaseSRWLockExclusive(&_list_lock);
 }
 
 /** Closes every socket and keeps the locks, so that no thread is in a call of Winsock from now on. */
@@ -832,10 +829,9 @@ void InternetSocket::unwatch(Waiter &)
 
 void InternetSocket::close()
 {
-	AcquireSRWLockExclusive(&_lock);
+	const LockGuard guard(_lock);
 	closesocket(_socket);
 	_socket = INVALID_SOCKET;
-	ReleaseSRWLockExclusive(&_lock);
 }
 
 static std::atomic<bool> winsock_runs{false};
@@ -848,14 +844,12 @@ void start_winsock()
 		return;
 	}
 
-	AcquireSRWLockExclusive(&lock);
+	const LockGuard guard(lock);
 
 	if (!winsock_runs) {
 		WSADATA data;
 		winsock_runs = WSAStartup(MAKEWORD(2, 2), &data) == 0;
 	}
-
-	ReleaseSRWLockExclusive(&lock);
 }
 
 void end_winsock()

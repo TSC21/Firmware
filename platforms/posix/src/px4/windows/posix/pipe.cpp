@@ -98,7 +98,7 @@ public:
 
 	~ReadingEnd() override
 	{
-		const Lock lock(*_link);
+		const LockGuard guard(_link->lock);
 		_link->reader = nullptr;
 		CloseHandle(_handle);
 	}
@@ -107,7 +107,7 @@ public:
 
 	ssize_t read(void *buffer, size_t count) override
 	{
-		const Lock lock(*_link);
+		const LockGuard guard(_link->lock); // so that what available() reports is still there when it is read
 		const int64_t available = this->available();
 
 		if (available <= 0) {
@@ -169,17 +169,6 @@ public:
 private:
 	static constexpr DWORD kLookAgain = 10;
 
-	/** One reader at a time, so that what available() reports is still there when it is read. */
-	class Lock
-	{
-	public:
-		explicit Lock(Link &link) : _link(link) { AcquireSRWLockExclusive(&_link.lock); }
-		~Lock() { ReleaseSRWLockExclusive(&_link.lock); }
-
-	private:
-		Link &_link;
-	};
-
 	/** The bytes in the pipe, or -1 if there will be no more. */
 	int64_t available() const
 	{
@@ -217,10 +206,8 @@ public:
 
 	ssize_t write(const void *buffer, size_t count) override
 	{
-		AcquireSRWLockExclusive(&_writing);
-		const ssize_t result = write_what_fits(buffer, count);
-		ReleaseSRWLockExclusive(&_writing);
-		return result;
+		const LockGuard guard(_writing);
+		return write_what_fits(buffer, count);
 	}
 
 	short poll(short events) override
@@ -259,9 +246,11 @@ private:
 
 		room = state.writable;
 		DWORD used = 0;
-		AcquireSRWLockShared(&_link->lock);
-		const bool is_reader_here = _link->reader != nullptr && PeekNamedPipe(_link->reader, nullptr, 0, nullptr, &used, nullptr);
-		ReleaseSRWLockShared(&_link->lock);
+		bool is_reader_here;
+		{
+			const SharedLockGuard guard(_link->lock);
+			is_reader_here = _link->reader != nullptr && PeekNamedPipe(_link->reader, nullptr, 0, nullptr, &used, nullptr);
+		}
 
 		if (is_reader_here) {
 			// Wine always reports the whole capacity as free, or none in version 9 (server/named_pipe.c)
