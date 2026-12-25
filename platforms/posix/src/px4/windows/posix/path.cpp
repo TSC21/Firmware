@@ -323,6 +323,17 @@ std::string to_posix(std::wstring name)
 	return to_utf8(name);
 }
 
+bool take_backslashes(std::wstring &path)
+{
+	const bool is_of_windows = path[0] == L'\\' || (is_drive(path.c_str()) && path[2] == L'\\');
+
+	if (is_of_windows) {
+		std::replace(path.begin(), path.end(), L'\\', L'/');
+	}
+
+	return path.find(L'\\') == std::wstring::npos;
+}
+
 bool translate(int folder, const char *path, Path &result, Purpose purpose)
 {
 	if (path == nullptr || *path == '\0') {
@@ -345,6 +356,11 @@ bool translate(int folder, const char *path, Path &result, Purpose purpose)
 	std::wstring wide;
 
 	if (!to_wide(path, wide)) {
+		errno = purpose == Purpose::create ? EILSEQ : ENOENT;
+		return false;
+	}
+
+	if (!take_backslashes(wide)) {
 		errno = purpose == Purpose::create ? EILSEQ : ENOENT;
 		return false;
 	}

@@ -61,9 +61,13 @@
  * between a PowerShell and an MSYS2 or Cygwin shell of the same user, and two users of one computer
  * do not meet.
  *
- * A backslash separates names like a slash, because Windows does not allow it in a name. The other
- * characters it does not allow are < > : " | ? * and those below 32. A file with one of them in its
- * name cannot exist: looking for it gives ENOENT, and creating it EILSEQ, the error of POSIX.1-2024
+ * A path that starts like one of Windows, with C:\ or \\server, may have backslashes in place of the
+ * slashes. In any other path only a slash separates names, as in POSIX. Programs rely on that: PX4
+ * looks for "/../" in the paths that it gets for the file transfer of MAVLink, and "/..\..\file" must
+ * not lead out of the folder.
+ *
+ * Windows does not allow \ < > : " | ? * and characters below 32 in a name. A file with one of them in
+ * its name cannot exist: looking for it gives ENOENT, and creating it EILSEQ, the error of POSIX.1-2024
  * for a name that a file system cannot store.
  */
 
@@ -128,6 +132,9 @@ bool to_wide(const char *text, std::wstring &wide);
 /** UTF-8 for UTF-16. */
 std::string to_utf8(const wchar_t *wide, size_t length);
 inline std::string to_utf8(const std::wstring &wide) { return to_utf8(wide.data(), wide.size()); }
+
+/** Makes slashes of the backslashes in a path that starts like one of Windows. False if any other path has one, see above. */
+bool take_backslashes(std::wstring &path);
 
 struct Path {
 	std::wstring name;     ///< for the functions of Windows

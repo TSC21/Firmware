@@ -769,7 +769,11 @@ int px4_posix_symlink(const char *target, int folder, const char *path)
 
 	// The text of the link. "/tmp" and the like mean something to this layer only
 	std::wstring text;
-	to_wide(is_rooted ? to_posix(to.name).c_str() : target, text);
+
+	if (!to_wide(is_rooted ? to_posix(to.name).c_str() : target, text) || !take_backslashes(text)) {
+		return fail(EILSEQ);
+	}
+
 	std::replace(text.begin(), text.end(), L'/', L'\\');
 
 	const DWORD attributes = GetFileAttributesW(to.name.c_str());
