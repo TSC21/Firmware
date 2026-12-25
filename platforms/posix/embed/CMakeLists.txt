@@ -1,0 +1,82 @@
+############################################################################
+#
+#   Copyright (c) 2026 PX4 Development Team. All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions
+# are met:
+#
+# 1. Redistributions of source code must retain the above copyright
+#    notice, this list of conditions and the following disclaimer.
+# 2. Redistributions in binary form must reproduce the above copyright
+#    notice, this list of conditions and the following disclaimer in
+#    the documentation and/or other materials provided with the
+#    distribution.
+# 3. Neither the name PX4 nor the names of its contributors may be
+#    used to endorse or promote products derived from this software
+#    without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+# "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+# LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+# FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+# COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+# INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+# BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
+# OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
+# AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+# LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+# ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+#
+############################################################################
+
+# PX4 as a library inside another program: same modules as the px4 executable,
+# host.cpp and vehicle.cpp in place of main.cpp.
+
+# What the startup script needs to find the commands. The library carries the text and writes it into the vehicle's folder.
+px4_posix_generate_alias(
+	OUT ${CMAKE_CURRENT_BINARY_DIR}/px4-alias.sh
+	MODULE_LIST ${module_libraries}
+	PREFIX ${PX4_SHELL_COMMAND_PREFIX}
+	)
+file(READ ${CMAKE_CURRENT_BINARY_DIR}/px4-alias.sh alias_script)
+file(CONFIGURE OUTPUT alias_script.h CONTENT "static const char alias_script[] = R\"sh(@alias_script@)sh\";\n" @ONLY)
+
+# for the simulator modules, also in the px4 executable of this build
+target_sources(px4_layer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lockstep_host.cpp)
+
+add_library(px4_embed SHARED
+	border.cpp
+	host.cpp
+	vehicle.cpp
+	../apps.cpp
+	)
+
+target_compile_definitions(px4_embed PRIVATE PX4_EMBED_BUILD MODULE_NAME="px4")
+target_include_directories(px4_embed
+	PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
+	PRIVATE ${CMAKE_CURRENT_BINARY_DIR}
+	${CMAKE_BINARY_DIR}/mavlink
+	${CMAKE_BINARY_DIR}/mavlink/${CONFIG_MAVLINK_DIALECT}
+	)
+target_compile_options(px4_embed PRIVATE
+	-Wno-address-of-packed-member -Wno-cast-align -Wno-double-promotion -Wno-shadow # MAVLink
+	)
+# It defines functions of the C library. A compiler that knows them as built-in functions makes them visible outside.
+set_source_files_properties(border.cpp PROPERTIES COMPILE_OPTIONS "-fno-builtin;-U_FORTIFY_SOURCE")
+target_link_libraries(px4_embed PRIVATE ${module_libraries} m parameters px4_shell uORB ${CMAKE_DL_LIBS})
+set_target_properties(px4_embed PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
+if(APPLE)
+	target_link_options(px4_embed PRIVATE LINKER:-exported_symbol,_px4_embed_*)
+else()
+	target_link_options(px4_embed PRIVATE
+		-static-libstdc++ # the program may bring its own
+		LINKER:-Bsymbolic
+		LINKER:-z,defs
+		LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/exports.map
+		)
+	set_target_properties(px4_embed PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/exports.map)
+endif()
+add_dependencies(px4_embed mavlink_c_generate)
