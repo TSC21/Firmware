@@ -150,15 +150,11 @@ void *serve(void *)
 
 					if (timer.due.ns != NEVER.ns) {
 						left = std::min(left, std::max<int64_t>(0, timer.due.ns - now));
-
-						if (timer.due.clock == CLOCK_REALTIME) {
-							left = std::min(left, NS_PER_S); // somebody may set the clock
-						}
 					}
 				}
 			}
 		}
-		self.bell.wait(seen, deadline_after(left));
+		self.bell.wait(seen, deadline_after(left)); // for a second at most, so it notices that somebody has set the clock
 	}
 }
 
