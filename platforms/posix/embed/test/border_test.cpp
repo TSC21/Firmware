@@ -69,9 +69,11 @@ int main(int argc, char **argv)
 {
 	char library[PATH_MAX];
 	char work_dir[PATH_MAX];
+	char start_folder[PATH_MAX];
 
 	// GIVEN: a program with its own environment, random numbers and working folder
-	if (argc < 3 || realpath(argv[1], library) == nullptr || realpath(argv[2], work_dir) == nullptr || chdir("/") != 0) {
+	if (argc < 3 || realpath(argv[1], library) == nullptr || realpath(argv[2], work_dir) == nullptr || chdir("/") != 0
+	    || getcwd(start_folder, sizeof(start_folder)) == nullptr) {
 		return 1;
 	}
 
@@ -136,7 +138,7 @@ int main(int argc, char **argv)
 	unlink(file.c_str());
 	check(function<int(const char *)>("guest_write_file")("guest.txt") == 0 && access(file.c_str(), R_OK) == 0, "files are in its folder");
 	char folder[PATH_MAX] = "";
-	check(getcwd(folder, sizeof(folder)) != nullptr && std::string{folder} == "/", "the program's working folder stays");
+	check(getcwd(folder, sizeof(folder)) != nullptr && std::string{folder} == start_folder, "the program's working folder stays");
 
 	// WHEN: it leaks 10 MB and is unloaded
 	// THEN: the memory is back

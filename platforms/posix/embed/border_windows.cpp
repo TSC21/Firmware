@@ -129,6 +129,7 @@ int open(const Settings &new_settings)
 	}
 
 	open_log(settings);
+	setvbuf(stdout, nullptr, _IOLBF, BUFSIZ); // each line at once, as on a terminal
 	return 0;
 }
 

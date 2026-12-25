@@ -106,7 +106,7 @@ void *load_copy(const std::string &folder, bool keep, std::string &file, std::st
 
 	std::string path = folder + "/.px4_embed-XXXXXX";
 	const int from = open(self.dli_fname, O_RDONLY);
-	const int to = mkstemp(&path[0]);
+	int to = mkstemp(&path[0]);
 	bool copied = (from >= 0) && (to >= 0);
 	std::vector<char> buffer(1 << 16); // several vehicles can start at the same time
 
@@ -132,6 +132,8 @@ void *load_copy(const std::string &folder, bool keep, std::string &file, std::st
 		const std::string open_file = "/proc/self/fd/" + std::to_string(to);
 #else
 		const std::string open_file = path;
+		close(to); // Windows does not load a file that somebody can write to
+		to = -1;
 #endif
 		library = dlopen(keep ? path.c_str() : open_file.c_str(), RTLD_NOW | RTLD_LOCAL);
 
@@ -146,11 +148,11 @@ void *load_copy(const std::string &folder, bool keep, std::string &file, std::st
 
 	if (to >= 0) {
 		close(to);
+	}
 
-		// Windows does not remove the file of a library that is loaded
-		if (!keep && unlink(path.c_str()) != 0) {
-			file = path;
-		}
+	// Windows does not remove the file of a library that is loaded
+	if (!keep && unlink(path.c_str()) != 0) {
+		file = path;
 	}
 
 	return library;
