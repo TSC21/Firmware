@@ -58,6 +58,8 @@
 #include <memory>
 #include <thread>
 
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations" // Apple advises against sprintf(), tmpnam() and vsprintf()
+
 using conformance::exists;
 using conformance::Fd;
 using conformance::Handler;
@@ -533,9 +535,6 @@ TEST_F(Stream, TemporaryFilesHaveNoNameOrANewOne)
 	EXPECT_STREQ(data, "temporary");
 
 	char name[L_tmpnam] {};
-#ifdef __GNUC__
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-#endif
 	EXPECT_EQ(tmpnam(name), name);
 	EXPECT_FALSE(exists(name));
 }
