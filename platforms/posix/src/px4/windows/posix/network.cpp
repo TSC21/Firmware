@@ -116,9 +116,9 @@ unsigned int interface_flags(const IP_ADAPTER_ADDRESSES &adapter)
 	case IF_TYPE_SOFTWARE_LOOPBACK:
 		return flags | LOOPBACK;
 
-	case IF_TYPE_PPP: // LCOV_EXCL_START -- a modem or a tunnel, which not every computer has
+	case IF_TYPE_PPP:
 	case IF_TYPE_TUNNEL:
-		return flags | POINT_TO_POINT; // LCOV_EXCL_STOP
+		return flags | POINT_TO_POINT;
 
 	default:
 		return flags | BROADCAST;
@@ -207,7 +207,7 @@ std::vector<Interface> list_interfaces()
 	} while (error == ERROR_BUFFER_OVERFLOW);
 
 	if (error != ERROR_SUCCESS) {
-		return result; // LCOV_EXCL_LINE -- the computer has no network at all
+		return result; // the computer has no network at all
 	}
 
 	for (const IP_ADAPTER_ADDRESSES *adapter = reinterpret_cast<IP_ADAPTER_ADDRESSES *>(memory.get()); adapter; adapter = adapter->Next) {

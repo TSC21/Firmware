@@ -233,7 +233,7 @@ int errno_from_windows(unsigned long error)
 		}
 	}
 
-	return EIO; // LCOV_EXCL_LINE -- an error that no test has met
+	return EIO;
 }
 
 int fail_windows(unsigned long error)

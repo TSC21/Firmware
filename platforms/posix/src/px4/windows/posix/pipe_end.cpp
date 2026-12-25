@@ -144,7 +144,7 @@ ssize_t PipeReader::read(void *buffer, size_t count, bool peek, bool &truncated)
 	const Use use(*this);
 
 	if (use.handle == INVALID_HANDLE_VALUE) {
-		return fail(EBADF); // LCOV_EXCL_LINE -- only if another thread calls close() at this moment
+		return fail(EBADF); // another thread has called close()
 	}
 
 	const PipeState state = pipe_state(use.handle);
@@ -166,7 +166,7 @@ ssize_t PipeReader::read(void *buffer, size_t count, bool peek, bool &truncated)
 
 	if (!ReadFile(use.handle, buffer, size, nullptr, &operation) && GetLastError() != ERROR_IO_PENDING
 	    && GetLastError() != ERROR_MORE_DATA) {
-		return GetLastError() == ERROR_BROKEN_PIPE ? 0 : fail_windows(); // LCOV_EXCL_LINE -- the peer ends at this moment
+		return GetLastError() == ERROR_BROKEN_PIPE ? 0 : fail_windows(); // the peer has ended
 	}
 
 	if (GetOverlappedResult(use.handle, &operation, &transferred, TRUE)) {
@@ -174,7 +174,7 @@ ssize_t PipeReader::read(void *buffer, size_t count, bool peek, bool &truncated)
 	}
 
 	if (GetLastError() != ERROR_MORE_DATA) {
-		return fail_windows(); // LCOV_EXCL_LINE -- close() in another thread
+		return fail_windows(); // another thread has called close()
 	}
 
 	// The rest of the message would be the next one
@@ -260,7 +260,7 @@ short PipeWriter::poll()
 	}
 
 	if (knows_room() && now.writable < PIPE_BUF) {
-		return 0; // LCOV_EXCL_LINE -- not under Wine, where the coverage is measured
+		return 0;
 	}
 
 	// There can be too little room for the message or the block of the last write, and under Wine a write
@@ -274,7 +274,7 @@ HANDLE create_pipe_server(const wchar_t *name, bool reads, bool messages, bool i
 	OwnerOnly access;
 
 	if (!access.is_valid()) {
-		return INVALID_HANDLE_VALUE; // LCOV_EXCL_LINE -- a process has a user
+		return INVALID_HANDLE_VALUE;
 	}
 
 	// Open for both directions, because the state of the pipe cannot be read with the right to write only
@@ -287,9 +287,9 @@ HANDLE create_pipe_server(const wchar_t *name, bool reads, bool messages, bool i
 
 	// Wine ignores FILE_FLAG_FIRST_PIPE_INSTANCE, but tells that the name existed
 	if (is_first && pipe != INVALID_HANDLE_VALUE && GetLastError() == ERROR_ALREADY_EXISTS) {
-		CloseHandle(pipe); // LCOV_EXCL_START -- somebody has guessed 128 random bits
+		CloseHandle(pipe); // a name from 128 random bits is taken
 		SetLastError(ERROR_ACCESS_DENIED);
-		return INVALID_HANDLE_VALUE; // LCOV_EXCL_STOP
+		return INVALID_HANDLE_VALUE;
 	}
 
 	return pipe;
@@ -330,18 +330,18 @@ bool create_pipe(PipeReader &reader, PipeWriter &writer, bool messages)
 	const std::wstring name = random_pipe_name();
 	const HANDLE server = create_pipe_server(name.c_str(), true, messages, true);
 
-	if (server == INVALID_HANDLE_VALUE) { // LCOV_EXCL_START -- Windows has no handles left
+	if (server == INVALID_HANDLE_VALUE) { // Windows has no handles left
 		fail_windows();
 		return false;
-	} // LCOV_EXCL_STOP
+	}
 
 	const HANDLE client = open_pipe(name.c_str(), false, messages);
 
-	if (client == INVALID_HANDLE_VALUE) { // LCOV_EXCL_START -- as above
+	if (client == INVALID_HANDLE_VALUE) {
 		fail_windows();
 		CloseHandle(server);
 		return false;
-	} // LCOV_EXCL_STOP
+	}
 
 	reader.open(server);
 	writer.open(client);

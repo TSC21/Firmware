@@ -241,7 +241,7 @@ bool SerialPort::set_up()
 	settings.DCBlength = sizeof(settings);
 
 	if (!GetCommState(use.handle, &settings)) {
-		return false; // LCOV_EXCL_LINE -- it is no serial port
+		return false; // it is no serial port
 	}
 
 	// A new terminal has 8 bits, no parity, one stop bit and no flow control, and MAVLink and uXRCE-DDS rely on that.
@@ -285,7 +285,7 @@ ssize_t SerialPort::read(void *buffer, size_t count)
 	const int bytes = available(use.handle);
 
 	if (bytes < 0) {
-		return 0; // LCOV_EXCL_LINE -- the device is unplugged. On other systems too, that is the end of the data
+		return 0; // the device is unplugged. On other systems too, that is the end of the data
 	}
 
 	if (bytes == 0) {
@@ -298,7 +298,7 @@ ssize_t SerialPort::read(void *buffer, size_t count)
 
 	if (!ReadFile(use.handle, buffer, static_cast<DWORD>(std::min<size_t>(count, bytes)), &transferred, &operation)
 	    && (GetLastError() != ERROR_IO_PENDING || !GetOverlappedResult(use.handle, &operation, &transferred, TRUE))) {
-		return 0; // LCOV_EXCL_LINE -- the device is unplugged
+		return 0; // the device is unplugged
 	}
 
 	return transferred ? static_cast<ssize_t>(transferred) : fail(EAGAIN);
@@ -334,8 +334,8 @@ ssize_t SerialPort::write(const void *buffer, size_t count)
 		part.operation = OVERLAPPED{};
 
 		if (!WriteFile(use.handle, part.data, static_cast<DWORD>(size), nullptr, &part.operation) && GetLastError() != ERROR_IO_PENDING) {
-			part.operation.Internal = 0; // LCOV_EXCL_LINE -- the device is unplugged. See operation_started()
-			return written ? static_cast<ssize_t>(written) : fail(EIO); // LCOV_EXCL_LINE -- the same
+			part.operation.Internal = 0; // the device is unplugged. See operation_started()
+			return written ? static_cast<ssize_t>(written) : fail(EIO);
 		}
 
 		written += size;
@@ -354,9 +354,9 @@ int SerialPort::set_lines(int lines, int mask)
 		return fail_windows();
 	}
 
-	_lines = (_lines & ~mask) | (lines & mask); // LCOV_EXCL_START -- a pseudo terminal, with which Wine is tested, has no such lines
+	_lines = (_lines & ~mask) | (lines & mask);
 	return 0;
-} // LCOV_EXCL_STOP
+}
 
 int SerialPort::ioctl(unsigned long request, void *argument)
 {
@@ -377,7 +377,7 @@ int SerialPort::ioctl(unsigned long request, void *argument)
 			COMSTAT status;
 
 			if (!ClearCommError(use.handle, &errors, &status)) {
-				return fail(EIO); // LCOV_EXCL_LINE -- the device is unplugged
+				return fail(EIO); // the device is unplugged
 			}
 
 			*value = static_cast<int>(status.cbOutQue);
@@ -392,11 +392,9 @@ int SerialPort::ioctl(unsigned long request, void *argument)
 				return fail_windows();
 			}
 
-			// LCOV_EXCL_START -- as in set_lines()
 			*value = _lines | ((status & MS_CTS_ON) ? TIOCM_CTS : 0) | ((status & MS_DSR_ON) ? TIOCM_DSR : 0)
 				 | ((status & MS_RLSD_ON) ? TIOCM_CD : 0) | ((status & MS_RING_ON) ? TIOCM_RI : 0);
 			return 0;
-			// LCOV_EXCL_STOP
 		}
 
 	case TIOCMSET:
@@ -429,7 +427,7 @@ int SerialPort::get_attributes(struct termios &attributes)
 	settings.DCBlength = sizeof(settings);
 
 	if (!GetCommState(use.handle, &settings)) {
-		return fail(EIO); // LCOV_EXCL_LINE -- the device is unplugged
+		return fail(EIO); // the device is unplugged
 	}
 
 	attributes = {};
@@ -468,7 +466,7 @@ int SerialPort::set_attributes(const struct termios &attributes)
 	settings.DCBlength = sizeof(settings);
 
 	if (!GetCommState(use.handle, &settings)) {
-		return fail(EIO); // LCOV_EXCL_LINE -- the device is unplugged
+		return fail(EIO); // the device is unplugged
 	}
 
 	const DCB previous = settings;
@@ -497,7 +495,7 @@ int SerialPort::set_attributes(const struct termios &attributes)
 
 	// Setting the state again makes some drivers drop bytes or change the modem lines
 	if (memcmp(&settings, &previous, sizeof(settings)) != 0 && !SetCommState(use.handle, &settings)) {
-		return GetLastError() == ERROR_INVALID_PARAMETER ? fail(EINVAL) : fail(EIO); // LCOV_EXCL_LINE -- Wine takes all settings
+		return GetLastError() == ERROR_INVALID_PARAMETER ? fail(EINVAL) : fail(EIO);
 	}
 
 	_minimum = attributes.c_cc[VMIN];
@@ -556,7 +554,7 @@ short SerialPort::poll(short)
 	const int bytes = available(use.handle);
 
 	if (bytes < 0) {
-		return READABLE | WRITABLE | BROKEN | HUNG_UP; // LCOV_EXCL_LINE -- the device is unplugged
+		return READABLE | WRITABLE | BROKEN | HUNG_UP; // the device is unplugged
 	}
 
 	return static_cast<short>((bytes >= readable_bytes() ? READABLE : 0) | (has_room() ? WRITABLE : 0));
@@ -601,7 +599,7 @@ void SerialPort::close()
 		}
 
 		while (has_parts()) {
-			SwitchToThread(); // LCOV_EXCL_LINE -- mostly it has ended already, as in end_operation()
+			SwitchToThread(); // mostly it has ended already, as in end_operation()
 		}
 
 		// POSIX discards what nobody has read. The driver of Windows does that by itself, but not Wine
@@ -635,25 +633,21 @@ Terminal *open_serial_port(const char *path, int flags)
 	const HANDLE port = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
 
 	if (port == INVALID_HANDLE_VALUE) {
-		// LCOV_EXCL_START -- another program has it open, which Wine allows
 		// Windows opens a port only once, and says that access is denied if it is open already
 		const DWORD error = GetLastError();
 		errno = error == ERROR_ACCESS_DENIED ? EBUSY : error == ERROR_FILE_NOT_FOUND ? ENXIO : errno_from_windows(error);
 		is_open[number] = false;
 		return nullptr;
-		// LCOV_EXCL_STOP
 	}
 
 	SerialPort *const object = new SerialPort(port, number, flags);
 
 	if (!object->set_up()) {
-		// LCOV_EXCL_START -- it is no serial port
 		fail_windows();
 		const int error = errno;
 		discard(object);
 		errno = error;
 		return nullptr;
-		// LCOV_EXCL_STOP
 	}
 
 	return object;

@@ -77,7 +77,7 @@ int eai_from_windows(int error)
 	case WSAESOCKTNOSUPPORT:
 		return EAI_SOCKTYPE;
 
-	case WSATRY_AGAIN: // LCOV_EXCL_START -- the answer comes from a name server, or Windows has no memory
+	case WSATRY_AGAIN:
 		return EAI_AGAIN;
 
 	case ERROR_NOT_ENOUGH_MEMORY:
@@ -88,7 +88,7 @@ int eai_from_windows(int error)
 
 	default:
 		return EAI_FAIL;
-	} // LCOV_EXCL_STOP
+	}
 }
 
 /** An element of the list that getaddrinfo() returns, in one block of memory. */

@@ -352,7 +352,7 @@ Ends make_pipe()
 		      : CreateFileW(name.c_str(), GENERIC_WRITE | FILE_READ_ATTRIBUTES, 0, nullptr, OPEN_EXISTING, 0, nullptr));
 
 	if (!writer) {
-		fail_windows(); // LCOV_EXCL_LINE -- Windows has no handles left
+		fail_windows(); // Windows has no handles left
 	}
 
 	return {std::move(reader), std::move(writer)};
@@ -437,7 +437,7 @@ int px4_posix_pipe(int fds[2], int flags)
 	Ends ends = make_pipe();
 
 	if (!ends.writer) {
-		return -1; // LCOV_EXCL_LINE -- Windows has no handles left
+		return -1; // Windows has no handles left
 	}
 
 	const auto link = std::make_shared<Link>();

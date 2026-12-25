@@ -529,7 +529,7 @@ int px4_posix_setsockopt(int fd, int level, int name, const void *value, socklen
 				const int seconds = wanted.l_onoff ? std::max(wanted.l_linger, 0) : -1;
 
 				if (socket->set_linger(seconds) != 0) {
-					return -1; // LCOV_EXCL_LINE -- Winsock takes it for connections only, Wine for all
+					return -1; // Winsock takes it for connections only
 				}
 
 				socket->linger = seconds;
