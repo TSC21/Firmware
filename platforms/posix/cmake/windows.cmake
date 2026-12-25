@@ -9,10 +9,10 @@
 #					and clang --target=*-windows-msvc, which takes the options of GCC
 #   neither				MinGW-w64: GCC, or clang --target=*-windows-gnu
 
-# Windows ends a command line after 32767 characters, and most programs a file name after 259. The
-# generators get lists of files on their command lines, and the build has file names of 200 characters
-# in its own directory. So the path of PX4 has to be short.
-set(PX4_WINDOWS_MAX_PATH_LENGTH 50)
+# Most programs for Windows end a file name after 259 characters. Below the directory of PX4 there are names
+# with up to 194, the longest ones in .git. And Windows ends a command line after 32767 characters. The one of
+# the uORB generator has 24400 with a path of 60. So the path of PX4 has to be short.
+set(PX4_WINDOWS_MAX_PATH_LENGTH 60)
 string(LENGTH "${PX4_SOURCE_DIR}" path_length)
 
 if(CMAKE_HOST_WIN32 AND path_length GREATER PX4_WINDOWS_MAX_PATH_LENGTH)
@@ -200,6 +200,10 @@ function(px4_windows_nested_project out_var)
 			find_program(PX4_MINGW_MAKE NAMES mingw32-make make REQUIRED)
 			list(APPEND args -DCMAKE_MAKE_PROGRAM=${PX4_MINGW_MAKE} CMAKE_GENERATOR "MinGW Makefiles")
 		endif()
+
+		# A short directory, because the project checks the compiler 120 characters below it. In its usual one the
+		# names of these files are too long if the path of PX4 has more than about 40 characters
+		list(APPEND args BINARY_DIR ${PX4_BINARY_DIR}/dds)
 	endif()
 
 	set(${out_var} ${args} PARENT_SCOPE)
