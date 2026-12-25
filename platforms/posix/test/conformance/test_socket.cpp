@@ -41,6 +41,7 @@
 #include "reference_gaps.h"
 #include "processes.h"
 #include "sockets.h"
+#include "threads.h"
 
 #include <fcntl.h>
 #include <limits.h>
@@ -1672,6 +1673,59 @@ TEST_F(UnixSocket, IsFoundByItsName)
 
 	EXPECT_EQ(shutdown(server, SHUT_RDWR), 0);
 	EXPECT_EQ(receive(client, 1), "");
+}
+
+TEST_F(UnixSocket, EveryClientEndsTheWaitOfTheServer)
+{
+	// GIVEN: a server that waits for clients and for the end of eight connections, as the one of px4 does
+	constexpr int kClients = 1000;
+	const Fd listener{socket(AF_UNIX, SOCK_STREAM, 0)};
+	ASSERT_EQ(bind_name(listener, "server"), 0) << strerror(errno);
+	ASSERT_EQ(listen(listener, 1), 0);
+	const std::vector<conformance::UnixPair> connections(8);
+	std::vector<pollfd> entries{{listener, POLLIN, 0}};
+
+	for (const conformance::UnixPair &connection : connections) {
+		entries.push_back({connection.first, POLLHUP, 0});
+	}
+
+	// WHEN: a client connects at any moment of that wait
+	std::atomic<int> round{0};
+	const conformance::Thread clients([&] {
+		const sockaddr_un address = named("server");
+
+		for (int i = 1; i <= kClients; i++)
+		{
+			const Fd client{socket(AF_UNIX, SOCK_STREAM, 0)};
+
+			while (round < i) {
+				std::this_thread::yield();
+			}
+
+			if (round > kClients) {
+				return;
+			}
+
+			conformance::spin(i % 100 * 0.007);
+			EXPECT_EQ(connect(client, generic(address), sizeof(address)), 0) << strerror(errno);
+			EXPECT_EQ(receive(client, 1), "");
+		}
+	});
+
+	// THEN: the server hears of it at once
+	double longest = 0;
+
+	for (int i = 1; i <= kClients && longest < 2000; i++) {
+		const Stopwatch time;
+		round = i;
+		EXPECT_EQ(poll(entries.data(), static_cast<nfds_t>(entries.size()), 4000), 1);
+		longest = std::max(longest, time.ms());
+		const Fd server{accept(listener, nullptr, nullptr)};
+		EXPECT_GE(server, 0);
+	}
+
+	EXPECT_LT(longest, 2000);
+	round = kClients + 1;
 }
 
 TEST_F(UnixSocket, WhatAProcessHasSentArrivesAfterItsEnd)

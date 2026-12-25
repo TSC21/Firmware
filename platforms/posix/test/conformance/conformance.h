@@ -173,6 +173,12 @@ private:
 	std::chrono::steady_clock::time_point _start{std::chrono::steady_clock::now()};
 };
 
+/** Lets a time pass that is shorter than any sleep. */
+inline void spin(double ms)
+{
+	for (const Stopwatch time; time.ms() < ms;) {}
+}
+
 using ChildFunction = int (*)(const std::vector<std::string> &args);
 
 struct Child {

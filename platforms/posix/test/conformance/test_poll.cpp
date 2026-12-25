@@ -39,6 +39,7 @@
 
 #include "reference_gaps.h"
 #include "sockets.h"
+#include "threads.h"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -46,6 +47,8 @@
 #include <sys/select.h>
 #include <sys/time.h>
 
+#include <algorithm>
+#include <atomic>
 #include <functional>
 #include <thread>
 
@@ -365,6 +368,51 @@ TEST_F(Poll, SeveralThreadsCanWaitForTheSameDescriptor)
 	for (std::thread &thread : threads) {
 		thread.join();
 	}
+}
+
+TEST_F(Poll, AThreadThatWaitsForTheSameDescriptorTakesNoEventAway)
+{
+	// GIVEN: a thread that waits for five pipes
+	constexpr int kRounds = 300;
+	const Pipe active;
+	const std::vector<Pipe> quiet(4);
+	std::vector<pollfd> entries{{active.reader, POLLIN, 0}};
+
+	for (const Pipe &pipe : quiet) {
+		entries.push_back({pipe.reader, POLLIN, 0});
+	}
+
+	// WHEN: one gets data at any moment of that wait, and another thread begins to wait for something else of a quiet one
+	std::atomic<int> round{0};
+	const conformance::Thread other([&] {
+		const int shared = quiet.back().reader;
+
+		for (int i = 1; i <= kRounds; i++)
+		{
+			while (round < i) {
+				std::this_thread::yield();
+			}
+
+			conformance::spin(i % 100 * 0.003);
+			EXPECT_EQ(write(active.writer, "x", 1), 1);
+			EXPECT_EQ(events_of(shared, POLLPRI, 1), 0);
+		}
+	});
+
+	// THEN: the data always ends the wait
+	double longest = 0;
+
+	for (int i = 1; i <= kRounds && longest < 2000; i++) {
+		const Stopwatch time;
+		round = i;
+		EXPECT_EQ(poll(entries.data(), static_cast<nfds_t>(entries.size()), 4000), 1);
+		longest = std::max(longest, time.ms());
+		char byte;
+		EXPECT_EQ(read(active.reader, &byte, 1), 1);
+	}
+
+	EXPECT_LT(longest, 2000);
+	round = kRounds;
 }
 
 #ifndef LACKS_PPOLL
