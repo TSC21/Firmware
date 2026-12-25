@@ -45,9 +45,8 @@
  * their arrival, for all objects that share it.
  *
  * A thread that has to wait puts a Sleeper, which is on its own stack, into the queue. Under the lock
- * of the queue it looks at the object once more and sets WAITING. Whoever changes an object in a way
- * that a sleeper waits for finds WAITING and takes the lock as well. So one of the two sees the other,
- * and no wake-up is lost.
+ * of the queue it looks at the object once more and sets WAITING. A thread that changes the object
+ * sees WAITING and takes the lock too. So one of the two sees the other, and no wake-up is lost.
  *
  * To wake a sleeper means, under the lock, to take it out of the queue and to set `woken`. This is
  * the last access to the sleeper, whose function may return at any time from then on. A sleeper
@@ -55,8 +54,8 @@
  * `woken` again. If it has been woken in the meantime, the wake-up counts: it is never lost.
  *
  * It follows that:
- *  - A sleeper wakes up only if somebody has chosen it. pthread_cond_wait() has no spurious wake-ups,
- *    and px4_sem_wait() relies on that, because it has no loop around it.
+ *  - A sleeper wakes up only if another thread has chosen it. pthread_cond_wait() has no spurious
+ *    wake-ups, and px4_sem_wait() relies on that, because it has no loop around it.
  *  - The last access to an object is before its sleepers can run. A thread that has come out of
  *    pthread_mutex_lock(), sem_wait(), pthread_cond_wait() or pthread_barrier_wait() may destroy the
  *    object and free its memory, even if the thread that has woken it is still in its call.
@@ -139,7 +138,7 @@ public:
 		return sleeper;
 	}
 
-	/** Wakes a sleeper. The caller rings its bell, best after the lock is free. */
+	/** Wakes a sleeper. The caller notifies its thread, best after the lock is free. */
 	Thread &wake(Sleeper &sleeper)
 	{
 		remove(sleeper);
@@ -151,7 +150,7 @@ public:
 	void wake_all(const void *object)
 	{
 		while (Sleeper *sleeper = find(object)) {
-			wake(*sleeper).bell.ring();
+			wake(*sleeper).wakeup.notify();
 		}
 	}
 
@@ -190,7 +189,7 @@ int sleep_in(Queue &queue, Sleeper &sleeper, const Deadline &deadline, For what)
 	int result = 0;
 
 	while (!result) {
-		const uint32_t seen = self.bell.news();
+		const uint32_t seen = self.wakeup.notifications();
 
 		if (sleeper.woken.load(std::memory_order_acquire)) {
 			return 0;
@@ -214,7 +213,7 @@ int sleep_in(Queue &queue, Sleeper &sleeper, const Deadline &deadline, For what)
 			result = ETIMEDOUT;
 
 		} else {
-			self.bell.wait(seen, deadline);
+			self.wakeup.wait(seen, deadline);
 		}
 	}
 
@@ -248,10 +247,10 @@ int sleep_in(Queue &queue, Sleeper &sleeper, const Deadline &deadline, For what)
 // zeroed is a free mutex of the normal type.
 //
 //   free -> held       compare and swap by the thread that locks (acquire)
-//   held -> free       compare and swap by the owner if nobody waits, otherwise under the lock of the
+//   held -> free       compare and swap by the owner if no thread waits, otherwise under the lock of the
 //                      queue, where it also wakes the thread that waits longest (release)
 //   WAITING is set     under the lock of the queue, while the mutex is held
-//   WAITING is removed under the lock of the queue, by an owner who finds no other sleeper
+//   WAITING is removed under the lock of the queue, by an owner that finds no other sleeper
 //
 // A thread that was woken does not own the mutex: it tries again, and a thread that comes by at the
 // right time may be faster. Handing the mutex over would make every contended lock wait for a
@@ -259,7 +258,7 @@ int sleep_in(Queue &queue, Sleeper &sleeper, const Deadline &deadline, For what)
 
 constexpr int64_t TYPE = 3;                      // PTHREAD_MUTEX_NORMAL, _ERRORCHECK, _RECURSIVE
 constexpr int64_t ROBUST = 1 << 2;
-constexpr int64_t OWNER_DIED = 1 << 3;           // nobody has called pthread_mutex_consistent() since
+constexpr int64_t OWNER_DIED = 1 << 3;           // pthread_mutex_consistent() has not been called since
 constexpr int64_t NOT_RECOVERABLE = 1 << 4;
 constexpr int64_t WAITING = 1 << 5;
 constexpr int64_t ATTRIBUTES = 0xff;
@@ -404,7 +403,7 @@ void free_mutex(pthread_mutex_t *mutex, int64_t state, int64_t new_attributes)
 	}
 
 	if (next) {
-		next->bell.ring();
+		next->wakeup.notify();
 	}
 }
 
@@ -633,7 +632,7 @@ int wake_cond(pthread_cond_t *cond, bool all)
 	}
 
 	if (chosen) {
-		chosen->bell.ring();
+		chosen->wakeup.notify();
 	}
 
 	return 0;
@@ -709,8 +708,8 @@ int pthread_condattr_setclock(pthread_condattr_t *attr, clockid_t clock)
 // Semaphores
 //
 // The word has the value and SEM_WAITING, which is set only while the value is 0. sem_post() gives its
-// unit to the thread that waits longest and leaves the value at 0. So nobody else can take the unit,
-// and threads get units in the order in which they came.
+// unit to the thread that waits longest and leaves the value at 0. So no other thread can take the
+// unit, and threads get units in the order in which they came.
 
 namespace px4_posix
 {
@@ -865,11 +864,11 @@ int sem_post(sem_t *semaphore)
 			}
 
 			if (chosen) {
-				chosen->bell.ring();
+				chosen->wakeup.notify();
 				return 0;
 			}
 
-			continue; // all who waited have given up
+			continue; // all threads that waited have given up
 		}
 
 		if (state == SEM_VALUE_MAX) {
@@ -900,8 +899,8 @@ int sem_getvalue(sem_t *semaphore, int *value)
 // thread that writes. The initialiser -1 stands for 0.
 //
 // Readers come first, as in glibc: a thread that reads may lock again for reading while a writer waits,
-// because POSIX allows a thread several read locks. So a reader waits for a writer only, and as long
-// as somebody reads, the queue has writers only.
+// because POSIX allows a thread several read locks. So a reader waits for a writer only, and as long as
+// a thread reads, the queue has writers only.
 //
 // The thread that unlocks hands the lock over: it writes the new holders into the word before it wakes
 // them. A thread that was woken holds the lock.
@@ -987,7 +986,7 @@ int lock_rwlock_until(pthread_rwlock_t *lock, bool writer, clockid_t clock, cons
 	return result == ETIMEDOUT && !valid ? EINVAL : result;
 }
 
-/** Gives a lock that nobody else can change to the first sleeper, and if this one reads, to all who want to read. */
+/** Gives a lock that no other thread can change to the first sleeper, and if this one reads, to all that want to read. */
 void hand_over_rwlock(pthread_rwlock_t *lock, Queue &queue)
 {
 	Sleeper *const first = queue.find(lock);
@@ -999,7 +998,7 @@ void hand_over_rwlock(pthread_rwlock_t *lock, Queue &queue)
 			state++;
 
 		} else if (sleeper != first) {
-			state |= SLEEPERS; // somebody stays
+			state |= SLEEPERS; // some threads stay in the queue
 		}
 	}
 
@@ -1009,7 +1008,7 @@ void hand_over_rwlock(pthread_rwlock_t *lock, Queue &queue)
 		Sleeper *next = to_writer ? nullptr : queue.find(lock, sleeper);
 
 		if (sleeper->writer == to_writer) {
-			queue.wake(*sleeper).bell.ring();
+			queue.wake(*sleeper).wakeup.notify();
 		}
 
 		sleeper = next;
@@ -1085,7 +1084,7 @@ int pthread_rwlock_unlock(pthread_rwlock_t *lock)
 		Queue &queue = queue_of(lock);
 		const LockGuard guard(queue.lock);
 
-		// While there are only readers, another one may come in. The id of a writer keeps everybody out
+		// While there are only readers, another one may come in. The id of a writer keeps all others out
 		if (is_writing(state) || word.compare_exchange_strong(state, me | SLEEPERS, std::memory_order_acq_rel,
 				std::memory_order_relaxed)) {
 			hand_over_rwlock(lock, queue);

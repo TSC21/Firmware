@@ -282,7 +282,7 @@ void *px4_posix_mmap(void *address, size_t length, int protection, int flags, in
 	}
 
 	if (flags & MAP_ANONYMOUS) {
-		return map_memory(static_cast<char *>(address), size, protection, flags); // nobody else can share it, because there is no fork()
+		return map_memory(static_cast<char *>(address), size, protection, flags); // no other process can share it, because there is no fork()
 	}
 
 	const Reference<File> file = find<File>(fd, ENODEV);
@@ -453,7 +453,7 @@ int px4_posix_shm_unlink(const char *name)
 	const std::string path = object_path(name);
 	glob_t removed;
 
-	// What an earlier call could not remove, and nobody has mapped any more
+	// What an earlier call could not remove, and no program has mapped any more
 	if (px4_posix_glob("/tmp/removed-shm-*", 0, nullptr, &removed) == 0) {
 		for (size_t i = 0; i < removed.gl_pathc; i++) { px4_posix_unlink(AT_FDCWD, removed.gl_pathv[i], 0); }
 

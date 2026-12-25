@@ -47,7 +47,7 @@
  * a thread whose lifetime has ended gives ESRCH and never reaches another thread.
  *
  * A record lives until pthread_join() or, for a detached thread, until Windows reports that the thread
- * is gone. Its memory is then kept for the next thread and never freed, see Bell.
+ * is gone. Its memory is then kept for the next thread and never freed, see Wakeup.
  *
  *
  * The end of a thread
@@ -103,7 +103,7 @@ std::atomic<int> alive{1};    ///< threads of the program: the main thread and t
 
 // After px4_posix_release_threads() Windows holds nothing for the layer any more. Destructors of static
 // objects may still call it, all on the thread that unloads the library, and share this record. It has
-// no destructor and no timer, because nobody knows who uses it last. The next pthread_create() ends that
+// no destructor and no timer, because any use of it can be the last. The next pthread_create() ends that
 std::atomic<Thread *> last_thread{nullptr};
 
 DWORD main_thread_id()
@@ -291,7 +291,7 @@ Thread *new_record()
 	}
 
 	unused = thread->next;
-	new (static_cast<ThreadState *>(thread)) ThreadState; // all but the bell
+	new (static_cast<ThreadState *>(thread)) ThreadState; // all but `wakeup`
 	return thread;
 }
 
@@ -356,7 +356,7 @@ void call_start(Thread &self)
 
 #endif
 
-/** For an exception that nobody catches Windows calls a function of the host, which ends the host. So none gets that far. */
+/** For an exception that is not caught Windows calls a function of the host, which ends the host. So none gets that far. */
 void call_start_in_host(Thread &self)
 {
 	try {
@@ -679,7 +679,7 @@ void px4_posix_release_threads(void)
 	stop_timers();
 	destroy_thread_local_objects(current());
 	Thread *last = new (memory) Thread;
-	last->bell.use_no_timer();
+	last->wakeup.use_no_timer();
 	last_thread.store(last);
 	FlsFree(fls_index.exchange(FLS_OUT_OF_INDEXES)); // calls foreign_thread_ends() for the threads of the host
 	TlsFree(tls_index.exchange(TLS_OUT_OF_INDEXES));
@@ -706,7 +706,7 @@ int pthread_cancel(pthread_t id)
 	}
 
 	thread->cancelled.store(true);
-	thread->bell.ring();
+	thread->wakeup.notify();
 	return 0;
 }
 

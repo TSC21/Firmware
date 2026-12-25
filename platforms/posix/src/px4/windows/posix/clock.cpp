@@ -464,7 +464,7 @@ int clock_nanosleep(clockid_t clock, int flags, const struct timespec *request, 
 		return EINVAL;
 	}
 
-	// How long a relative sleep takes does not depend on somebody setting the clock
+	// Setting the clock does not change how long a relative sleep takes
 	const Deadline time = deadline_at(clock, *request);
 	const Deadline deadline = absolute ? time : deadline_after(time.ns);
 	pthread_testcancel();

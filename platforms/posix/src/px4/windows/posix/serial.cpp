@@ -152,7 +152,7 @@ public:
 
 	int get_size(struct winsize &size) override
 	{
-		size = {}; // nobody knows what is connected
+		size = {}; // unknown
 		return 0;
 	}
 
@@ -602,7 +602,7 @@ void SerialPort::close()
 			SwitchToThread(); // mostly it has ended already, as in end_operation()
 		}
 
-		// POSIX discards what nobody has read. The driver of Windows does that by itself, but not Wine
+		// POSIX discards what has not been read. The driver of Windows does that by itself, but not Wine
 		PurgeComm(use.handle, PURGE_RXCLEAR);
 	}
 

@@ -40,7 +40,7 @@
  * bytes tells when data arrives, and poll() can wait for that. The writing end is synchronous, because
  * code that calls the C runtime directly has to be able to write to it: std::cout does, after dup2()
  * has put a pipe on descriptor 1. So writes must not start before there is room, and there is no event
- * for that. Who waits for room in a full pipe looks again every few milliseconds.
+ * for that. A thread that waits for room in a full pipe looks again every few milliseconds.
  */
 
 #include "file.h"
@@ -140,7 +140,7 @@ public:
 	{
 		const int64_t available = this->available();
 
-		// The end is there as soon as nobody can write any more, also if there is something left to read
+		// The end is there as soon as no program can write any more, also if there is something left to read
 		const bool has_ended = available < 0 || (available > 0 && !pipe_state(_handle).is_connected);
 		return static_cast<short>((available > 0 ? events &READABLE : 0) | (has_ended ? HUNG_UP : 0));
 	}
@@ -176,7 +176,7 @@ private:
 		return PeekNamedPipe(_handle, nullptr, 0, nullptr, &count, nullptr) ? static_cast<int64_t>(count) : -1;
 	}
 
-	/** Whether ReadFile() waits. Asked when a wait begins, because Windows answers only when nobody reads with the handle. */
+	/** Whether ReadFile() waits. Asked when a wait begins, because Windows answers only while no thread reads with the handle. */
 	bool is_synchronous()
 	{
 		if (_mode == Mode::unknown) {
@@ -224,7 +224,7 @@ public:
 	DWORD watch(Waiter &, short) override { return 1; }
 
 private:
-	/** How much can be written without blocking. False if nobody can read it any more. */
+	/** How much can be written without blocking. False if the other end is closed. */
 	bool find_room(size_t &room)
 	{
 		PipeInformation state{};

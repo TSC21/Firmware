@@ -68,7 +68,7 @@ extern const char stream_mark = 0;
 namespace
 {
 
-// Whoever holds this mutex may lock a stream, but not the other way round
+// A thread that holds this mutex may lock a stream, but not the other way round
 pthread_mutex_t list_mutex = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
 Stream *streams = &px4_posix_stdin;
 std::atomic<bool> is_ending{false};
@@ -99,7 +99,7 @@ void finish()
 	for (Stream *stream = streams; stream != nullptr; stream = stream->next) {
 		// A thread that waits for input keeps its stream locked, but has nothing to write
 		const bool has_stream = stream->filled != 0 ? lock_soon(stream->mutex) : pthread_mutex_trylock(&stream->mutex) == 0;
-		stream->flush(); // in any case: nobody else will
+		stream->flush(); // in any case: there is no later chance
 
 		if (has_stream) {
 			stream->stop_reading();
@@ -317,7 +317,7 @@ ssize_t Memory::write(const char *from, size_t count)
 		_length = _position;
 
 		if (_length < _capacity) {
-			_data[_length] = '\0'; // not a part of the content, but whoever sees the memory finds the end
+			_data[_length] = '\0'; // not a part of the content, but the end of the text for a program that reads the memory
 		}
 	}
 

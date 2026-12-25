@@ -214,7 +214,7 @@ PX4_POSIX_INLINE void *reallocarray(void *memory, size_t count, size_t size)
 }
 
 PX4_POSIX_INLINE char *realpath(const char *path, char *resolved) { return px4_posix_realpath(path, resolved); }
-PX4_POSIX_INLINE char *secure_getenv(const char *name) { return px4_posix_getenv(name); } // nobody gains rights by starting a program
+PX4_POSIX_INLINE char *secure_getenv(const char *name) { return px4_posix_getenv(name); } // starting a program gives no rights here
 
 PX4_POSIX_INLINE int setenv(const char *name, const char *value, int overwrite)
 {

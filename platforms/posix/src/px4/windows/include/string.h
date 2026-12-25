@@ -126,7 +126,7 @@ PX4_POSIX_INLINE char *strndup(const char *text, size_t size) { return px4_posix
 PX4_POSIX_INLINE char *strsep(char **text, const char *separators) { return px4_posix_strsep(text, separators); }
 PX4_POSIX_INLINE char *strsignal(int signal) { return px4_posix_strsignal(signal); }
 
-#ifndef __MINGW32__ // mingw-w64 declares it, whatever anybody defines
+#ifndef __MINGW32__ // mingw-w64 always declares it
 PX4_POSIX_INLINE char *strtok_r(char *text, const char *separators, char **next) { return strtok_s(text, separators, next); }
 #endif
 

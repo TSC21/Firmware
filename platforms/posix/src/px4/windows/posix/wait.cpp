@@ -34,7 +34,7 @@
 /**
  * @file wait.cpp
  *
- * How a thread blocks and how others end that, see wait.h and Bell in thread.h.
+ * How a thread blocks and how others end that, see wait.h and Wakeup in thread.h.
  */
 
 #include "thread.h"
@@ -54,7 +54,7 @@ namespace px4_posix
 namespace threads
 {
 
-Bell::~Bell()
+Wakeup::~Wakeup()
 {
 	for (const HANDLE handle : {_timer, _event}) {
 		if (handle) {
@@ -63,9 +63,9 @@ Bell::~Bell()
 	}
 }
 
-void Bell::ring()
+void Wakeup::notify()
 {
-	_news.fetch_add(1);
+	_notifications.fetch_add(1);
 
 	if (is_alone()) {
 		return;
@@ -76,18 +76,18 @@ void Bell::ring()
 		SetEvent(_event);
 
 	} else {
-		WakeByAddressSingle(&_news);
+		WakeByAddressSingle(&_notifications);
 	}
 }
 
-DWORD Bell::wait(uint32_t seen, const Deadline &deadline, const HANDLE *objects, DWORD count)
+DWORD Wakeup::wait(uint32_t seen, const Deadline &deadline, const HANDLE *objects, DWORD count)
 {
 	if (count == 0 && deadline.ns == NEVER.ns) {
 		if (is_alone()) { // this wait has no end
 			TerminateProcess(GetCurrentProcess(), EXIT_BY_SIGNAL | SIGABRT);
 		}
 
-		WaitOnAddress(&_news, &seen, sizeof(seen), INFINITE);
+		WaitOnAddress(&_notifications, &seen, sizeof(seen), INFINITE);
 		return count;
 	}
 
@@ -115,7 +115,7 @@ DWORD Bell::wait(uint32_t seen, const Deadline &deadline, const HANDLE *objects,
 			return count;
 		}
 
-		// Nobody tells a waiting thread that the system time was set, or that the computer has slept, which
+		// A waiting thread is not told that the system time was set, or that the computer has slept, which
 		// QueryPerformanceCounter() counts and a relative timer does not: look again every second
 		LARGE_INTEGER due;
 		due.QuadPart = -((std::min(left, NS_PER_S) + 99) / 100);
@@ -129,7 +129,7 @@ DWORD Bell::wait(uint32_t seen, const Deadline &deadline, const HANDLE *objects,
 	DWORD result = count;
 	_on_objects.store(true);
 
-	if (_news.load() == seen) {
+	if (_notifications.load() == seen) {
 		result = WaitForMultipleObjects(count + 1 + has_deadline, all, FALSE, INFINITE);
 	}
 
@@ -182,7 +182,7 @@ int wait_for(const HANDLE *objects, DWORD count, const Deadline &deadline, Resta
 	const Mask during_the_wait(self, mask);
 
 	for (;;) {
-		const uint32_t seen = self.bell.news();
+		const uint32_t seen = self.wakeup.notifications();
 		int end = 0;
 
 		if (handlers == Handlers::run ? run_handlers(restart) : is_cancelled(self) || has_signals(self)) {
@@ -193,7 +193,7 @@ int wait_for(const HANDLE *objects, DWORD count, const Deadline &deadline, Resta
 		}
 
 		// The objects come first: they are looked at once more before the wait ends for another reason
-		const DWORD result = !end ? self.bell.wait(seen, deadline, objects, count)
+		const DWORD result = !end ? self.wakeup.wait(seen, deadline, objects, count)
 				     : count ? WaitForMultipleObjects(count, objects, FALSE, 0) : WAIT_TIMEOUT;
 
 		if (result < count) {

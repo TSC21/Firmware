@@ -39,7 +39,7 @@
  * LockFileEx() differs from both in four ways:
  *
  *  - Its locks keep others from reading and writing. So the layer locks bytes far behind the end of
- *    any file, where nobody reads or writes: byte n of the file stands for byte 2^62 + n.
+ *    any file, where no program reads or writes: byte n of the file stands for byte 2^62 + n.
  *  - Its locks belong to a handle, a record lock to the process. So the layer has one handle for each
  *    file with record locks, and a list of what this process has locked.
  *  - It cannot change a part of a lock, or turn one kind into the other. The layer takes the old lock
@@ -168,7 +168,7 @@ public:
 		}
 
 		if (wanted.empty()) {
-			return change_to(wanted); // nobody can be in the way
+			return change_to(wanted); // no other lock can be in the way
 		}
 
 		const Guard guard(_file.get());
@@ -181,7 +181,7 @@ public:
 		const Guard guard(_file.get());
 
 		if (!guard) {
-			return fail(ENOLCK); // somebody has stopped in the middle of such a call
+			return fail(ENOLCK); // another process has stopped in the middle of such a call
 		}
 
 		const Ranges own = _ranges;
@@ -242,7 +242,7 @@ private:
 		return true;
 	}
 
-	/** The first byte of a range that somebody has locked, or the last byte if nobody has. */
+	/** The first byte of a range that another process has locked, or the last byte if there is none. */
 	int64_t first_locked(int64_t begin, int64_t end, bool is_exclusive) const
 	{
 		int64_t from = begin;

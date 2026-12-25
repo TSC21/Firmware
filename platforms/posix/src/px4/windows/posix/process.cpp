@@ -736,7 +736,7 @@ int px4_posix_waitid(int kind, id_t id, siginfo_t *information, int options)
 		std::shared_ptr<Child> child;
 
 		if (!(options & WEXITED) || (options & ~(WEXITED | WSTOPPED | WCONTINUED | WNOHANG | WNOWAIT)) || (kind != P_ALL && kind != P_PID)) {
-			return fail(EINVAL); // children never stop, so nobody can wait for that alone
+			return fail(EINVAL); // children never stop, so there is nothing to wait for
 		}
 
 		result = wait_for_end(kind == P_ALL ? -1 : static_cast<pid_t>(id), options, child);

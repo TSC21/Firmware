@@ -2,7 +2,7 @@ Small scripts for ShellTest.cpp, in the order of chapter 2 of the POSIX shell st
 title, and a line with its result ends it: the exit status, "error" if there is a message, and the output. "refused" stands for
 a script that this shell cannot run. A script runs with the arguments "first" and "second one" in a folder that has only the
 file "script". Those with "unix:" need programs, paths or permissions that Windows does not have, and those
-with "user:" permissions that hold for everyone but root.
+with "user:" permissions that hold for every user but root.
 
 The results are those of dash. For a new script, write any result and run the test on Linux: it shows what dash does.
 
@@ -713,7 +713,7 @@ $c$c$c$c$c$c$c$c$c$c$c$c$c$c$c$c$c$c$c$c$c$c$c$c$c$c$c$c$c$c
 E
 echo end
 ==> 0 "140001\nend\n"
-#### 2.7.4 a here-document that nobody reads
+#### 2.7.4 a here-document that no command reads
 true <<E; echo a
 b
 E

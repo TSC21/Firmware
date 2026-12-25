@@ -35,7 +35,7 @@
  * @file file.h
  *
  * <sys/file.h>: flock(), a lock on a whole file that belongs to an open file and its duplicates. As on
- * Linux it is independent of the locks of fcntl(), and nobody is kept from reading or writing.
+ * Linux it is independent of the locks of fcntl(), and it keeps no program from reading or writing.
  */
 
 #pragma once

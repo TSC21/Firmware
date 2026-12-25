@@ -59,7 +59,7 @@ namespace
 {
 
 struct Timer {
-	uintptr_t id{0};             ///< 0 while nobody uses the entry
+	uintptr_t id{0};             ///< 0 while the entry is free
 	clockid_t clock;
 	struct sigevent event;
 	Deadline due;                ///< NEVER if the timer is not armed
@@ -104,7 +104,7 @@ void expire(Timer &timer, int expirations)
 			attr = *timer.event.sigev_notify_attributes;
 		}
 
-		pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED); // nobody knows its id
+		pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED); // its id stays unknown
 		pthread_t thread;
 
 		if (notification) {
@@ -122,7 +122,7 @@ void *serve(void *)
 	Thread &self = current();
 
 	for (;;) {
-		const uint32_t seen = self.bell.news();
+		const uint32_t seen = self.wakeup.notifications();
 		pthread_testcancel(); // see stop_timers()
 		int64_t left = INT64_MAX;
 		{
@@ -145,7 +145,7 @@ void *serve(void *)
 				}
 			}
 		}
-		self.bell.wait(seen, deadline_after(left)); // for a second at most, so it notices that somebody has set the clock
+		self.wakeup.wait(seen, deadline_after(left)); // for a second at most, to notice that the clock was set
 	}
 }
 
@@ -176,7 +176,7 @@ void px4_posix::threads::stop_timers()
 		pthread_cancel(service->id);
 		pthread_join(service->id, nullptr);
 		service = nullptr;
-		timers_lock = SRWLOCK_INIT; // a host ends the thread in expire() if nobody handles the signal of a timer
+		timers_lock = SRWLOCK_INIT; // a host ends the thread in expire() if the signal of a timer has no handler
 	}
 }
 
@@ -262,7 +262,7 @@ int timer_settime(timer_t id, int flags, const struct itimerspec *value, struct 
 		}
 	}
 
-	service->bell.ring();
+	service->wakeup.notify();
 	return 0;
 }
 

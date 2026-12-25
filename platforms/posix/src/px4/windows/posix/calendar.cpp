@@ -341,13 +341,13 @@ Zone current_zone()
 	static Zone zone;
 	static char value[256]; // of TZ when `zone` was read
 	static bool is_read = false;
-	static char names[2][sizeof(zone.names[0])]; // others may read them at any time through tzname and tm_zone
+	static char names[2][sizeof(zone.names[0])]; // other threads may read them at any time through tzname and tm_zone
 
 	const char *text = getenv("TZ");
 	const LockGuard guard(lock);
 
 	if (!is_read || !text || strncmp(text, value, sizeof(value)) != 0) {
-		is_read = text != nullptr; // somebody may change the zone of Windows at any time
+		is_read = text != nullptr; // the zone of Windows can change at any time
 
 		if (!text) {
 			read_zone_of_windows(zone);
@@ -904,7 +904,7 @@ time_t px4_posix_mktime(struct tm *time)
 {
 	const int64_t local = put_together(*time);
 	const Zone zone = zone_at(local);
-	int64_t result = local - zone.offsets[time->tm_isdst > 0]; // the caller is taken at his word
+	int64_t result = local - zone.offsets[time->tm_isdst > 0]; // as the caller says
 
 	if (time->tm_isdst < 0 && is_daylight_time(zone, result)) {
 		// In the last hour of daylight saving time both are right, and in the hour that is left out in spring none is
