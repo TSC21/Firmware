@@ -64,6 +64,9 @@ pyros-genmsg = "*"
 [activation.env]
 # The generators read and write UTF-8 files without naming the encoding
 PYTHONUTF8 = "1"
+# ccache takes the list of headers from the compiler and does not run the preprocessor, which would
+# make the first build a third slower on Windows
+CCACHE_DEPEND = "1"
 
 # GCC (MinGW-w64, UCRT): complete, needs nothing else on the computer
 [feature.gcc.dependencies]
