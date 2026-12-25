@@ -188,7 +188,11 @@ if(WIN32)
 	target_sources(unit-test_values PRIVATE absent.cpp)
 
 	# What the layer promises beyond POSIX. Only files with this name include headers of Windows
-	px4_add_unit_gtest(SRC test_windows_threads.cpp LINKLIBS posix_conformance)
+	file(GLOB windows_topics RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS test_windows_*.cpp)
+
+	foreach(source ${windows_topics})
+		px4_add_unit_gtest(SRC ${source} LINKLIBS posix_conformance)
+	endforeach()
 
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND PROJECT_NAME STREQUAL "px4_posix_conformance")
 	# The same file has to fail where those functions exist, or it would prove nothing
