@@ -1,0 +1,106 @@
+name: PX4 in a long directory
+
+# Fork only. LANES=long-directory-lanes.yml tools/win-build port-long COMMIT gcc. The job of long-directory-lane.diff alone
+
+on:
+  push:
+    branches: ['ci/build-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PX4_SBOM_DISABLE: 1
+  CCACHE_DISABLE: 1 # nothing is kept between runs, so it only costs time
+  # A download of git that stands still ends after a minute and is tried again. Some took 5 to 20 min
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
+  ALL_TESTS: ${{ false }}
+  HELP: You need no Windows computer, see https://docs.px4.io/main/en/dev_setup/dev_env_windows_native_maintenance#ci_failure
+
+jobs:
+  native:
+    runs-on: windows-2022 # with Visual Studio 2022
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: [gcc, msvc, clang]
+    defaults:
+      run:
+        shell: powershell # of every Windows 10 and 11
+        working-directory: ${{ env.DIRECTORY }}
+    env:
+      # With D:\a\PX4-Autopilot\PX4-Autopilot in front, 60 characters: the longest path that the build allows
+      DIRECTORY: firstname.lastname/Documents/projects
+      ENVIRONMENT: ${{ matrix.toolchain == 'gcc' && 'default' || matrix.toolchain }}
+      BUILD_DIR: firstname.lastname/Documents/projects/build/px4_sitl_sih${{ matrix.toolchain != 'gcc' && format('_{0}', matrix.toolchain) || '' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: ${{ env.DIRECTORY }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      # A new computer has Windows and Git on its PATH. The runner's compilers, make and Python would
+      # hide what the toolchain lacks. And there a file name ends after 259 characters
+      - name: Install Pixi
+        env:
+          PIXI_VERSION: 0.87.0
+        run: |
+          reg.exe add HKLM\SYSTEM\CurrentControlSet\Control\FileSystem /v LongPathsEnabled /t REG_DWORD /d 0 /f
+          irm -useb https://pixi.sh/install.ps1 | iex
+          $path = "$env:USERPROFILE\.pixi\bin", "$env:SystemRoot\System32", $env:SystemRoot,
+            "$env:SystemRoot\System32\WindowsPowerShell\v1.0", "$env:ProgramFiles\Git\cmd" -join ';'
+          "PATH=$path" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      # Twice, because a download breaks off now and then. Pixi keeps what has arrived
+      - name: The directory
+        run: |
+          "RESULT INFO the directory has $((Get-Location).Path.Length) characters: $((Get-Location).Path)"
+          Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem LongPathsEnabled | Format-List LongPathsEnabled
+
+      - name: Install the toolchain
+        run: |
+          $install = 'install', '--locked', '-m', 'Tools\setup\windows', '-e', $env:ENVIRONMENT
+          pixi $install
+          if ($LASTEXITCODE) { pixi $install }
+
+      - name: Build px4_sitl_sih
+        run: pixi run --locked -m Tools\setup\windows -e $env:ENVIRONMENT make px4_sitl_sih
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: px4-windows-${{ matrix.toolchain }}
+          path: |
+            ${{ env.BUILD_DIR }}/bin/px4.exe
+            ${{ env.BUILD_DIR }}/bin/px4-alias.sh
+            ${{ env.BUILD_DIR }}/etc
+          if-no-files-found: error
+          retention-days: 1
+
+      # With the echo of cmd, because PowerShell sends a byte order mark first
+      - name: Start PX4 and end it at its prompt
+        timeout-minutes: 3
+        run: cmd /c "echo shutdown| pixi run --locked -m Tools\setup\windows -e $env:ENVIRONMENT make px4_sitl_sih sihsim_quadx"
+
+      - name: Run the conformance suite
+        run: >
+          pixi run --locked -m Tools\setup\windows -e $env:ENVIRONMENT
+          ctest --build-and-test platforms\posix\test\conformance build\conformance --build-generator Ninja
+          --build-options -DCMAKE_BUILD_TYPE=Release --test-command ctest -j 4 --output-on-failure
+
+      # With the conformance suite once more, as a part of PX4's build
+      - name: Run PX4's unit tests
+        if: env.ALL_TESTS == 'true' && matrix.toolchain == 'gcc'
+        timeout-minutes: 60
+        run: pixi run --locked -m Tools\setup\windows -e $env:ENVIRONMENT make tests
+
+      - name: Say where to get help
+        if: failure()
+        run: echo "::error title=What to do about a failed Windows job::$env:HELP"
+
