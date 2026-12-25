@@ -459,13 +459,6 @@ ssize_t Stream::receive(char *data, size_t count)
 
 bool Stream::send(const char *data, size_t count)
 {
-	const struct px4_posix_host *const host = px4_posix_get_host();
-
-	if (host != nullptr && (this == &px4_posix_stdout || this == &px4_posix_stderr)) {
-		host->write(host->context, this == &px4_posix_stdout ? STDOUT_FILENO : STDERR_FILENO, data, count);
-		return true;
-	}
-
 	while (count > 0) {
 		const ssize_t length = memory != nullptr ? memory->write(data, count)
 				       : px4_posix_write(fd, data, std::min<size_t>(count, INT_MAX));
