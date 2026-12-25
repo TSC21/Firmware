@@ -71,6 +71,16 @@ short events_of(int fd, short events, int timeout_ms = 0)
 	return entry.revents;
 }
 
+/**
+ * A time from 0 to `longest`, for something that has to happen while a thread begins to wait. Most of the times are
+ * short, because that takes some microseconds on Windows and a hundred times as long under Wine.
+ */
+double short_time(int round, double longest)
+{
+	const double part = round % 100 * 0.01;
+	return longest * part * part;
+}
+
 /** Runs a function in another thread after some time. */
 class Later
 {
@@ -290,6 +300,48 @@ TEST_F(Poll, AShutdownInAnotherThreadWakesTheServer)
 	EXPECT_TRUE(events_of(pair.first, POLLHUP, 10000) & POLLHUP);
 	EXPECT_LT(time.ms(), 2000);
 }
+
+#ifndef LACKS_HANGUP_WAKEUP
+TEST_F(Poll, HearsOfTheEndOfAClientWhoseDataAnotherThreadTakes)
+{
+	bool is_missed = false;
+
+	for (int round = 0; round < 400 && !is_missed; round++) {
+		// GIVEN: a thread that waits for the end of its clients, as in the server of px4, and one that reads from a client
+		conformance::UnixPair clients[3];
+		pollfd entries[] {{clients[0].first, POLLHUP, 0}, {clients[1].first, POLLHUP, 0}, {clients[2].first, POLLHUP, 0}};
+		std::atomic<bool> begins{false};
+		std::atomic<int> ready{-1};
+		conformance::Thread server([&] {
+			begins = true;
+			ready = poll(entries, 3, 2000);
+		});
+		conformance::Thread reader([&] {
+			char data;
+			EXPECT_EQ(read(clients[0].first, &data, 1), 1);
+		});
+
+		while (!begins) {
+			std::this_thread::yield();
+		}
+
+		// WHEN: the client sends something at some moment in which the first thread begins to wait, and ends later
+		conformance::spin(short_time(round, 0.5));
+		EXPECT_EQ(write(clients[0].second, "x", 1), 1);
+		reader.join();
+		usleep(1000);
+		const Stopwatch time;
+		clients[0].second.reset();
+		server.join();
+
+		// THEN: the first thread hears of it
+		EXPECT_EQ(ready, 1);
+		is_missed = time.ms() > 1000;
+	}
+
+	EXPECT_FALSE(is_missed);
+}
+#endif
 
 TEST_F(Poll, FilesAreAlwaysReady)
 {
