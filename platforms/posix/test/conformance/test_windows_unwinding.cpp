@@ -208,6 +208,32 @@ TEST(WindowsUnwinding, NoHandlerForExceptionsKeepsAThread)
 	EXPECT_EQ(alive, 0);
 }
 
+TEST(WindowsUnwinding, AnExceptionRunsTheCleanupHandlersOnItsWay)
+{
+	static int handled;
+	handled = 0;
+
+	// WHEN: an exception leaves the block of a cleanup handler, and the thread ends later
+	EXPECT_EQ(result_of([] {
+		try
+		{
+			const std::function<void()> throws = [] { throw std::runtime_error("one of the program"); };
+			pthread_cleanup_push([](void *) { handled++; }, nullptr);
+			throws();
+			pthread_cleanup_pop(0);
+
+		} catch (const std::exception &)
+		{
+			handled *= 10;
+		}
+
+		below(3, leave);
+	}), kResult);
+
+	// THEN: the handler has run once, before the exception was caught
+	EXPECT_EQ(handled, 10);
+}
+
 TEST(WindowsUnwinding, HasTwoLimits)
 {
 	// WHEN: a std::thread ends itself with pthread_exit()

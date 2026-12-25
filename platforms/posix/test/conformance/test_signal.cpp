@@ -54,6 +54,7 @@
 
 #include <functional>
 #include <set>
+#include <stdexcept>
 
 using conformance::Blocked;
 using conformance::BlockingCall;
@@ -533,6 +534,43 @@ TEST(Signal, WaitCanHaveATimeLimit)
 	EXPECT_EQ(info.si_value.sival_int, 42);
 }
 
+TEST(Signal, EachWaitingThreadGetsOne)
+{
+	// GIVEN: four threads that wait for the same signal
+	const Blocked blocked{SIGRTMIN};
+	static std::atomic<int> waiting, values;
+	waiting = values = 0;
+	std::vector<Thread> threads;
+
+	for (int i = 0; i < 4; i++) {
+		threads.emplace_back([] {
+			const sigset_t set = set_of({SIGRTMIN});
+			const timespec long_time{10, 0};
+			siginfo_t info{};
+			waiting++;
+			EXPECT_EQ(sigtimedwait(&set, &info, &long_time), SIGRTMIN);
+			values += info.si_value.sival_int;
+		});
+	}
+
+	while (waiting < 4) {
+		usleep(1000);
+	}
+
+	usleep(20000);
+
+	// WHEN: the process gets four signals at once
+	for (int value : {1, 10, 100, 1000}) {
+		sigval each{};
+		each.sival_int = value;
+		EXPECT_EQ(sigqueue(getpid(), SIGRTMIN, each), 0);
+	}
+
+	// THEN: every thread comes back with one of them
+	threads.clear();
+	EXPECT_EQ(values, 1111);
+}
+
 TEST(Signal, RealTimeSignalsAreQueuedWithTheirValues)
 {
 	static_assert(_POSIX_RTSIG_MAX >= 8, "the minimum of POSIX");
@@ -776,6 +814,113 @@ TEST(Signal, LocksAreNotInterrupted)
 	waiter.join();
 	joiner.join();
 	EXPECT_EQ(wrong, 0);
+}
+
+TEST(Signal, AHandlerCanWaitForAThreadThatNeedsTheSameLock)
+{
+	// GIVEN: a thread that waits for a mutex, and a handler that interrupts it and reads from a pipe
+	static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+	static int reader;
+	static std::atomic<bool> reads;
+	const Pipe pipe;
+	reader = pipe.reader;
+	reads = false;
+	const Handler handler(SIGUSR1, SA_RESTART, [](int) {
+		char c;
+		reads = true;
+		EXPECT_EQ(read(reader, &c, 1), 1);
+	});
+	const auto lock_and_unlock = [] {
+		EXPECT_EQ(pthread_mutex_lock(&mutex), 0);
+		EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
+	};
+	ASSERT_EQ(pthread_mutex_lock(&mutex), 0);
+	const Thread first(lock_and_unlock);
+	usleep(20000);
+	EXPECT_EQ(pthread_kill(first.id(), SIGUSR1), 0);
+
+	while (!reads) {
+		usleep(1000);
+	}
+
+	// WHEN: another thread wants the mutex as well, and somebody unlocks it
+	std::atomic<bool> has_had_it{false};
+	const Thread second([&] {
+		lock_and_unlock();
+		has_had_it = true;
+	});
+	usleep(20000);
+	EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
+
+	// THEN: it gets the mutex, although the thread in the handler has waited for a longer time
+	for (int i = 0; i < 2000 && !has_had_it; i++) {
+		usleep(1000);
+	}
+
+	EXPECT_TRUE(has_had_it);
+	EXPECT_EQ(write(pipe.writer, "x", 1), 1); // ends the handler
+}
+
+CHILD(ends_its_main_thread)
+{
+	// GIVEN: a thread that could handle a signal
+	static std::atomic<bool> handled{false}, is_sent{false};
+	pthread_t thread;
+	struct sigaction action {};
+	action.sa_handler = [](int) { handled = true; };
+	EXPECT_EQ(sigaction(SIGUSR1, &action, nullptr), 0);
+	EXPECT_EQ(pthread_create(&thread, nullptr, [](void *argument) {
+		for (int i = 0; i < 5000 && !handled; i++) {
+			usleep(1000);
+		}
+
+		_exit(handled ? 0 : 1);
+		return argument;
+	}, nullptr), 0);
+
+	// WHEN: the process gets the signal while its main thread computes, and that thread ends then
+	EXPECT_EQ(pthread_create(&thread, nullptr, [](void *argument) {
+		const sigset_t set = set_of({SIGUSR1});
+		EXPECT_EQ(pthread_sigmask(SIG_BLOCK, &set, nullptr), 0);
+		EXPECT_EQ(kill(getpid(), SIGUSR1), 0);
+		is_sent = true;
+		return argument;
+	}, nullptr), 0);
+
+	while (!is_sent) {}
+
+	pthread_exit(nullptr);
+}
+
+TEST(Signal, OneForTheProcessOutlivesTheMainThread)
+{
+	// THEN: one of the threads handles it
+	EXPECT_EQ(exit_code(status_of_child(spawn("ends_its_main_thread"))), 0);
+}
+
+CHILD(throws)
+{
+	// GIVEN: a program that handles a signal, as px4 does
+	struct sigaction action {};
+	action.sa_handler = [](int) {};
+	EXPECT_EQ(sigaction(SIGTERM, &action, nullptr), 0);
+
+	// WHEN: nobody catches an exception
+	if (args[0] == "thread") {
+		Thread([] { throw std::runtime_error("nobody catches this one"); }).join();
+	}
+
+	throw std::runtime_error("nobody catches this one");
+}
+
+TEST(Signal, AnExceptionThatNobodyCatchesIsAnAbort)
+{
+	// THEN: std::terminate() ends the program, and not Windows with a code of its own
+	for (const char *where : {"main", "thread"}) {
+		const int status = status_of_child(spawn("throws", {where}));
+		EXPECT_TRUE(WIFSIGNALED(status)) << where;
+		EXPECT_EQ(WTERMSIG(status), SIGABRT) << where;
+	}
 }
 
 TEST(Signal, PollCanTakeAMaskForItsTime)
