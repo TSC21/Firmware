@@ -255,13 +255,20 @@ function(px4_msvc_translate_targets directory)
 		# options of single source files
 		get_property(sources TARGET ${target} PROPERTY SOURCES)
 		get_property(source_dir TARGET ${target} PROPERTY SOURCE_DIR)
+		get_property(binary_dir TARGET ${target} PROPERTY BINARY_DIR)
 
 		foreach(source IN LISTS sources)
 			if(source MATCHES "^\\$<")
 				continue()
 			endif()
 
-			get_filename_component(source "${source}" ABSOLUTE BASE_DIR ${source_dir})
+			if(NOT IS_ABSOLUTE "${source}")
+				if(EXISTS "${source_dir}/${source}")
+					set(source "${source_dir}/${source}")
+				else()
+					set(source "${binary_dir}/${source}") # a generated file
+				endif()
+			endif()
 
 			foreach(property COMPILE_OPTIONS COMPILE_FLAGS)
 				get_source_file_property(options ${source} TARGET_DIRECTORY ${target} ${property})
