@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import io
 import json
 import os
 import psutil  # type: ignore
@@ -94,6 +95,10 @@ def main() -> NoReturn:
 
     if args.force_color:
         logger_helper.force_color = True
+
+    if sys.platform == "win32" and isinstance(sys.stdout, io.TextIOWrapper):
+        # The output of PX4 can have characters that are not in the code page of Windows.
+        sys.stdout.reconfigure(errors='replace')
 
     with open(args.config_file) as json_file:
         config = json.load(json_file)
