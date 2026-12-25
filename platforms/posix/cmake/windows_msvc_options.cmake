@@ -72,12 +72,21 @@ function(px4_msvc_add_options)
 
 			/w14302 /w14311 /w14312 # a pointer cut to 32 bits: long has 32 bits here
 
+			# GNU extensions that PX4 uses and cl.exe understands
 			/wd4068 # #pragma GCC
-			/wd4127 # conditional expression is constant
 			/wd4200 # flexible array members
 			/wd4201 # anonymous structs
-			/wd4244 /wd4245 /wd4267 /wd4305 /wd4310 # conversions, -Wconversion is off for GCC too
-			/wd4324 # padding from alignas
+
+			# what PX4 doesn't ask of GCC and Clang either
+			/wd4127 # a condition that is constant
+			/wd4244 /wd4245 /wd4267 /wd4305 /wd4310 # conversions: -Wconversion
+			/wd4324 # padding for alignas(): -Wpadded
+			/wd4334 # a shift of 32 bits whose result becomes 64 bits wide
+			/wd4702 # code that is never reached: -Wunreachable-code
+			/wd4723 # a division by a float that may be zero
+			/wd4804 /wd4805 # a bool in calculations and comparisons
+
+			/wd4701 # GCC and Clang know better which variables have no value (-Wmaybe-uninitialized)
 		)
 	endif()
 
