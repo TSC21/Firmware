@@ -1,0 +1,135 @@
+/****************************************************************************
+ *
+ *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ *
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in
+ *    the documentation and/or other materials provided with the
+ *    distribution.
+ * 3. Neither the name PX4 nor the names of its contributors may be
+ *    used to endorse or promote products derived from this software
+ *    without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+ * FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+ * COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+ * INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+ * BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
+ * OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
+ * AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ * ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ *
+ ****************************************************************************/
+
+/**
+ * @file file.h
+ *
+ * The objects behind descriptors of files, folders and pipes.
+ */
+
+#pragma once
+
+#include "descriptor.h"
+#include "path.h"
+
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace px4_posix
+{
+
+/** A file on a disk, or the null device. */
+class File : public Object
+{
+public:
+	static constexpr Kind object_kind = Kind::file;
+
+	File(HANDLE handle, int open_flags) : Object(Kind::file, open_flags), _handle(handle) {}
+
+	ssize_t read(void *buffer, size_t count) override;
+	ssize_t write(const void *buffer, size_t count) override;
+	short poll(short events) override { return events & (READABLE | WRITABLE); } // a file is always ready
+	void close() override;
+	HANDLE handle() const override { return _handle.get(); }
+
+	ssize_t read_at(void *buffer, size_t count, off_t offset);
+	ssize_t write_at(const void *buffer, size_t count, off_t offset);
+	off_t seek(off_t offset, int whence);
+
+private:
+	/** Keeps the position while a function reads or writes somewhere else, and other threads away. */
+	class PositionKeeper;
+
+	const Handle _handle;
+	SRWLOCK _position = SRWLOCK_INIT; ///< held while something uses or moves the position of the handle
+};
+
+// The layer locks bytes so far behind the end of any file that nobody reads or writes there. See lock.cpp
+
+constexpr off_t kRecords = off_t{1} << 62; ///< where the locks of fcntl() begin
+constexpr off_t kGuard = kRecords - 1;     ///< for every operation on those
+constexpr off_t kWholeFile = kRecords - 2; ///< the lock of flock()
+constexpr off_t kAppendGuard = kRecords - 3;
+constexpr off_t kOwners = off_t{1} << 61;  ///< one for each process that has locks of fcntl()
+
+/** An entry of a folder. */
+struct Entry {
+	uint64_t number;
+	unsigned char type; ///< DT_REG and so on
+	std::string name;
+};
+
+/** A folder. Its content is read through <dirent.h>. In directory.cpp. */
+class Folder : public Object
+{
+public:
+	static constexpr Kind object_kind = Kind::directory;
+
+	/** @param path the name by which it has been opened, in the form of Path::name */
+	Folder(HANDLE handle, int open_flags, const std::wstring &path) : Object(Kind::directory, open_flags), _handle(handle), _path(path) {}
+
+	ssize_t read(void *, size_t) override { return fail(EISDIR); }
+	ssize_t write(const void *, size_t) override { return fail(EBADF); }
+	short poll(short events) override { return events & (READABLE | WRITABLE); }
+	HANDLE handle() const override { return _handle.get(); }
+	const std::wstring &path() const { return _path; }
+
+	/**
+	 * Gives the next entries to a function until it returns false. An entry for which it does that is
+	 * the next one again. The first call after rewind() reads the folder.
+	 *
+	 * @return false with errno if the folder cannot be read
+	 */
+	bool for_next(const std::function<bool(const Entry &)> &take);
+
+	/** The position is the number of entries before the next one. */
+	long position();
+	void set_position(long position);
+	void rewind();
+
+private:
+	bool read_entries();
+
+	const Handle _handle;
+	const std::wstring _path;
+	SRWLOCK _lock = SRWLOCK_INIT; ///< guards the members below
+	std::vector<Entry> _entries;
+	size_t _next{0};
+	bool _is_read{false};
+};
+
+/** Gives up the record locks that this process has on a file, because one of its descriptors is closed. */
+void release_locks(HANDLE file);
+
+} // namespace px4_posix

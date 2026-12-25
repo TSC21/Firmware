@@ -1,0 +1,299 @@
+/****************************************************************************
+ *
+ *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ *
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in
+ *    the documentation and/or other materials provided with the
+ *    distribution.
+ * 3. Neither the name PX4 nor the names of its contributors may be
+ *    used to endorse or promote products derived from this software
+ *    without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+ * FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+ * COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+ * INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+ * BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
+ * OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
+ * AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ * ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ *
+ ****************************************************************************/
+
+/**
+ * @file timer.cpp
+ *
+ * timer_create() and its relatives.
+ *
+ * One thread of the layer waits for the next expiration of all timers. The first timer that is set
+ * starts it. It is no thread of the program: it takes no signals, and the program ends without it.
+ *
+ * A timer has a place for its signal of its own, so its signal never fails for lack of memory. While the
+ * signal has not been delivered, further expirations only count, for timer_getoverrun().
+ */
+
+#include "thread.h"
+
+#include <errno.h>
+#include <stdlib.h>
+#include <time.h>
+
+#include <algorithm>
+#include <iterator>
+
+using namespace px4_posix;
+using namespace px4_posix::threads;
+
+namespace
+{
+
+constexpr int64_t NS_PER_S = 1000000000;
+
+struct Timer {
+	uintptr_t id{0};             ///< 0 while nobody uses the entry
+	clockid_t clock;
+	struct sigevent event;
+	Deadline due;                ///< NEVER if the timer is not armed
+	int64_t interval;
+	QueuedSignal signal;
+};
+
+SRWLOCK timers_lock = SRWLOCK_INIT; ///< taken before all other locks of the layer
+Timer timers[TIMER_MAX];
+uintptr_t created = 0;
+Thread *service = nullptr;
+
+struct timespec to_timespec(int64_t ns)
+{
+	struct timespec time;
+	time.tv_sec = ns / NS_PER_S;
+	time.tv_nsec = static_cast<long>(ns % NS_PER_S);
+	return time;
+}
+
+/** What the thread of a SIGEV_THREAD timer gets. */
+struct Notification {
+	void (*function)(union sigval);
+	union sigval value;
+};
+
+void *notify(void *argument)
+{
+	const Notification notification = *static_cast<Notification *>(argument);
+	free(argument);
+	sigset_t none;
+	sigemptyset(&none);
+	pthread_sigmask(SIG_SETMASK, &none, nullptr); // the thread that started this one takes no signals
+	notification.function(notification.value);
+	return nullptr;
+}
+
+/** Tells the program that a timer has expired. More than one expiration if the service thread is late. */
+void expire(Timer &timer, int expirations)
+{
+	if (timer.event.sigev_notify == SIGEV_SIGNAL) {
+		send_signal_of_timer(timer.signal, expirations);
+
+	} else if (timer.event.sigev_notify == SIGEV_THREAD) {
+		Notification *notification = static_cast<Notification *>(malloc(sizeof(Notification)));
+		pthread_attr_t attr;
+		pthread_attr_init(&attr);
+
+		if (timer.event.sigev_notify_attributes) {
+			attr = *timer.event.sigev_notify_attributes;
+		}
+
+		pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED); // nobody knows its id
+		pthread_t thread;
+
+		if (notification) {
+			*notification = {timer.event.sigev_notify_function, timer.event.sigev_value};
+
+			if (pthread_create(&thread, &attr, notify, notification) != 0) {
+				free(notification);
+			}
+		}
+	}
+}
+
+void *serve(void *)
+{
+	Thread &self = current();
+
+	for (;;) {
+		const uint32_t seen = self.bell.news();
+		pthread_testcancel(); // see stop_timers()
+		int64_t left = INT64_MAX;
+		{
+			Locked guard(timers_lock);
+
+			for (Timer &timer : timers) {
+				if (timer.id && timer.due.ns != NEVER.ns) {
+					const int64_t now = clock_ns(timer.due.clock);
+
+					if (timer.due.ns <= now) {
+						const int64_t missed = timer.interval ? (now - timer.due.ns) / timer.interval : 0;
+						expire(timer, static_cast<int>(std::min<int64_t>(missed + 1, DELAYTIMER_MAX)));
+						timer.due.ns = timer.interval ? timer.due.ns + (missed + 1) * timer.interval : NEVER.ns;
+					}
+
+					if (timer.due.ns != NEVER.ns) {
+						left = std::min(left, std::max<int64_t>(0, timer.due.ns - now));
+
+						if (timer.due.clock == CLOCK_REALTIME) {
+							left = std::min(left, NS_PER_S); // somebody may set the clock
+						}
+					}
+				}
+			}
+		}
+		self.bell.wait(seen, deadline_after(left));
+	}
+}
+
+/** The timer with this id, or null. The caller holds the lock. */
+Timer *find_timer(timer_t id)
+{
+	Timer *timer = std::find_if(std::begin(timers), std::end(timers), [id](const Timer & t) { return t.id == reinterpret_cast<uintptr_t>(id); });
+	return id && timer != std::end(timers) ? timer : nullptr;
+}
+
+struct itimerspec remaining(const Timer &timer)
+{
+	struct itimerspec time {};
+
+	if (timer.due.ns != NEVER.ns) {
+		time.it_value = to_timespec(std::max<int64_t>(1, timer.due.ns - clock_ns(timer.due.clock))); // 0 means that it is not armed
+		time.it_interval = to_timespec(timer.interval);
+	}
+
+	return time;
+}
+
+} // namespace
+
+void px4_posix::threads::stop_timers()
+{
+	if (service) {
+		pthread_cancel(service->id);
+		pthread_join(service->id, nullptr);
+		service = nullptr;
+	}
+}
+
+int timer_create(clockid_t clock, struct sigevent *event, timer_t *id)
+{
+	if (!can_wait_for(clock)) {
+		return fail_with(clock == CLOCK_PROCESS_CPUTIME_ID || clock == CLOCK_THREAD_CPUTIME_ID ? ENOTSUP : EINVAL);
+	}
+
+	if (event && (event->sigev_notify < SIGEV_SIGNAL || event->sigev_notify > SIGEV_THREAD
+		      || (event->sigev_notify == SIGEV_SIGNAL && (event->sigev_signo < 1 || event->sigev_signo >= NSIG)))) {
+		return fail_with(EINVAL);
+	}
+
+	Locked guard(timers_lock);
+	Timer *timer = std::find_if(std::begin(timers), std::end(timers), [](const Timer & t) { return !t.id && !is_waiting(t.signal); });
+
+	if (timer == std::end(timers)) {
+		return fail_with(EAGAIN);
+	}
+
+	*timer = Timer{};
+	timer->id = ++created;
+	timer->clock = clock;
+	timer->due = NEVER;
+	*id = reinterpret_cast<timer_t>(timer->id);
+
+	if (event) {
+		timer->event = *event;
+
+	} else {
+		timer->event.sigev_notify = SIGEV_SIGNAL;
+		timer->event.sigev_signo = SIGALRM;
+		timer->event.sigev_value.sival_ptr = *id;
+	}
+
+	timer->signal.info.si_signo = timer->event.sigev_signo;
+	timer->signal.info.si_code = SI_TIMER;
+	timer->signal.info.si_value = timer->event.sigev_value;
+	return 0;
+}
+
+int timer_delete(timer_t id)
+{
+	Locked guard(timers_lock);
+	Timer *timer = find_timer(id);
+
+	if (!timer) {
+		return fail_with(EINVAL);
+	}
+
+	timer->id = 0; // a signal that waits for delivery keeps the entry until then
+	return 0;
+}
+
+int timer_settime(timer_t id, int flags, const struct itimerspec *value, struct itimerspec *old_value)
+{
+	if (!is_valid(&value->it_value) || !is_valid(&value->it_interval) || value->it_value.tv_sec < 0 || value->it_interval.tv_sec < 0) {
+		return fail_with(EINVAL);
+	}
+
+	Locked guard(timers_lock);
+	Timer *timer = find_timer(id);
+
+	if (!timer) {
+		return fail_with(EINVAL);
+	}
+
+	if (old_value) {
+		*old_value = remaining(*timer);
+	}
+
+	const Deadline time = deadline_at(timer->clock, value->it_value);
+	timer->interval = deadline_at(timer->clock, value->it_interval).ns;
+	timer->due = time.ns == 0 ? NEVER : flags & TIMER_ABSTIME ? time : deadline_after(time.ns);
+
+	if (!service) {
+		service = create_service_thread(serve);
+
+		if (!service) {
+			timer->due = NEVER;
+			return fail_with(EAGAIN);
+		}
+	}
+
+	service->bell.ring();
+	return 0;
+}
+
+int timer_gettime(timer_t id, struct itimerspec *value)
+{
+	Locked guard(timers_lock);
+	const Timer *timer = find_timer(id);
+
+	if (!timer) {
+		return fail_with(EINVAL);
+	}
+
+	*value = remaining(*timer);
+	return 0;
+}
+
+int timer_getoverrun(timer_t id)
+{
+	Locked guard(timers_lock);
+	const Timer *timer = find_timer(id);
+	return timer ? overruns_of_timer(timer->signal) : fail_with(EINVAL);
+}
