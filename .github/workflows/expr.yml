@@ -1,0 +1,25 @@
+name: Does ALL_TESTS arrive everywhere
+# Fork only. The three places of compile_windows.yml that ask for ALL_TESTS, once with an event that counts and once with another.
+on:
+  push:
+    branches:
+    - 'ci/flight-*'
+permissions:
+  contents: read
+env:
+  OTHER_EVENT: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+  THIS_EVENT: ${{ github.event_name == 'schedule' || github.event_name == 'push' }}
+jobs:
+  expr:
+    runs-on: ubuntu-24.04
+    strategy: {matrix: {toolchain: [gcc, msvc]}}
+    steps:
+      - if: env.OTHER_EVENT == 'true' && matrix.toolchain == 'gcc'
+        run: echo "RESULT WRONG, the step runs for another event"
+      - if: env.THIS_EVENT == 'true' && matrix.toolchain == 'gcc'
+        run: echo "RESULT the step runs for this event, ${{ matrix.toolchain }}"
+      - run: |
+          if [ "$OTHER_EVENT" != true ]; then echo "RESULT shell, other event: fixed Wine"; fi
+          if [ "$THIS_EVENT" != true ]; then echo "RESULT WRONG, shell"; else echo "RESULT shell, this event: newest Wine"; fi
+          printf 'RESULT arguments, other event: <%s>\n' '${{ env.OTHER_EVENT != 'true' && '--abort-early --model quadx --case "test_multicopter_mission.py::*"' || '' }}'
+          printf 'RESULT arguments, this event: <%s>\n' '${{ env.THIS_EVENT != 'true' && '--abort-early --model quadx --case "test_multicopter_mission.py::*"' || '' }}'
