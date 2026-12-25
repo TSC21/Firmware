@@ -1,0 +1,22 @@
+diff --git a/platforms/common/module_base.cpp b/platforms/common/module_base.cpp
+index ae408e7d280..58e52622670 100644
+--- a/platforms/common/module_base.cpp
++++ b/platforms/common/module_base.cpp
+@@ -111,17 +111,6 @@ int ModuleBase::stop_command(Descriptor &desc)
+ 	int ret = 0;
+ 	pthread_mutex_lock(&px4_modules_mutex);
+ 
+-#if defined(CONFIG_BOARD_EMBED)
+-
+-	// A task creates its object itself. A program that stops PX4 right after the start can be faster.
+-	while (is_running(desc) && desc.task_id != task_id_is_work_queue && desc.object.load() == nullptr) {
+-		pthread_mutex_unlock(&px4_modules_mutex);
+-		px4_usleep(1000);
+-		pthread_mutex_lock(&px4_modules_mutex);
+-	}
+-
+-#endif // CONFIG_BOARD_EMBED
+-
+ 	if (is_running(desc)) {
+ 		ModuleBase *object = desc.object.load();
+ 

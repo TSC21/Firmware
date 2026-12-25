@@ -1,0 +1,22 @@
+diff --git a/src/modules/logger/log_writer_file.cpp b/src/modules/logger/log_writer_file.cpp
+index 989c9cb17fe..13a451daa9a 100644
+--- a/src/modules/logger/log_writer_file.cpp
++++ b/src/modules/logger/log_writer_file.cpp
+@@ -513,7 +513,7 @@ int LogWriterFile::write_message(LogType type, void *ptr, size_t size, uint64_t
+ 			while ((ret = write(type, ptr, 0, dropout_start)) == -1) {
+ 				unlock();
+ 				notify();
+-				system_usleep(3000); // simulated time can wait for this thread, and the disk needs real time
++				px4_usleep(3000);
+ 				lock();
+ 			}
+ 		}
+@@ -527,7 +527,7 @@ int LogWriterFile::write_message(LogType type, void *ptr, size_t size, uint64_t
+ 			while ((ret = write(type, uptr, write_size, 0)) == -1) {
+ 				unlock();
+ 				notify();
+-				system_usleep(3000); // simulated time can wait for this thread, and the disk needs real time
++				px4_usleep(3000);
+ 				lock();
+ 			}
+ 

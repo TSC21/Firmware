@@ -1,0 +1,211 @@
+name: PX4 inside another program
+
+# Fork only: builds the library on Linux, macOS and Windows and runs its tests. Never part of a pull request.
+
+on:
+  push:
+    branches: ['ci/embed']
+
+permissions:
+  contents: read
+
+concurrency: {group: "${{ github.ref }}", cancel-in-progress: true}
+
+jobs:
+  fly:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, ubuntu-22.04, macos-15]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env: {CCACHE_DIR: "${{ github.workspace }}/.ccache-embed", CCACHE_MAXSIZE: 300M}
+    steps:
+      - uses: actions/checkout@v6
+        with: {submodules: recursive, fetch-depth: 0}
+      - uses: actions/cache@v4
+        with: {path: .ccache-embed, key: "embed-${{ matrix.os }}-${{ github.sha }}", restore-keys: "embed-${{ matrix.os }}-"}
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache astyle
+          python3 -m pip install --break-system-packages -r Tools/setup/requirements.txt || python3 -m pip install -r Tools/setup/requirements.txt
+      - if: runner.os == 'macOS'
+        env: {HOMEBREW_NO_AUTO_UPDATE: "1"}
+        run: |
+          ./Tools/setup/macos.sh --sim-tools
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> $GITHUB_PATH
+      - name: Build, all errors at once
+        run: make px4_sitl_embed j='4 -k 0'
+      - run: ctest --test-dir build/px4_sitl_embed/platforms/posix/embed --output-on-failure
+      - name: The Python host and the check of all symbols
+        if: success() || failure()
+        run: |
+          B=$PWD/build/px4_sitl_embed; [ "$RUNNER_OS" = macOS ] && L=$B/bin/libpx4_embed.dylib || L=$B/bin/libpx4_embed.so
+          python3 Tools/ci/probe/host.py $B/bin $B/etc $PWD/work-py
+          [ "$RUNNER_OS" = macOS ] || python3 Tools/ci/probe/check_border.py $L $B
+      - name: A hundred flights
+        run: Tools/ci/probe/hundred.sh build/px4_sitl_embed 100
+      - name: What a vehicle leaves behind on macOS
+        if: runner.os == 'macOS'
+        run: |
+          B=$PWD/build/px4_sitl_embed
+          cc -std=gnu11 -O2 -Iplatforms/posix/embed Tools/ci/probe/cycles_mac.c -o cycles_mac -L$B/bin -lpx4_embed -Wl,-rpath,$B/bin
+          ./cycles_mac $B/etc $PWD/work-mac 60 500; ls -la $B/bin/libpx4_embed.dylib; uname -m
+      - name: Log of the last vehicle
+        if: failure()
+        run: tail -n 60 build/px4_sitl_embed/platforms/posix/embed/Testing/*/px4.log
+
+  mingw:
+    name: mingw-cross
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
+    timeout-minutes: 45
+    env: {PX4_SBOM_DISABLE: 1, CCACHE_MAXSIZE: 700M, B: build/embed_mingw}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - run: git config --system --add safe.directory '*' && apt-get -o Acquire::Retries=5 update -qq && apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends g++-mingw-w64-x86-64-posix
+      - uses: actions/cache@v5
+        with: {path: ~/.cache/ccache, key: "embed-mingw-${{ github.run_id }}", restore-keys: embed-mingw-}
+      - name: Build, every error
+        run: |
+          cmake -S . -B $B -G Ninja -DCONFIG=px4_sitl_embed -DCMAKE_TOOLCHAIN_FILE=$PWD/platforms/posix/cmake/Toolchain-x86_64-w64-mingw32.cmake
+          code=0; ninja -C $B -j5 -k 0 px4_embed px4_embed_host px4_embed_test px4_embed_border_test px4_embed_border_guest romfs_gen_files_target > build.log 2>&1 || code=$?
+          python3 Tools/ci/probe/build_errors.py build.log; grep -E "undefined reference|multiple definition" build.log | sort | uniq -c | sort -rn | head -60
+          x86_64-w64-mingw32-gcc-posix -std=gnu11 -O2 -w -Iplatforms/posix/embed Tools/ci/probe/cycles_win.c -o $B/bin/cycles_win.exe -L$B/bin -lpx4_embed -lpsapi || true
+          ls -la $B/bin; cat $B/bin/px4_embed.def; exit $code
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: embed-mingw-log, path: build.log}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: embed-mingw
+          path: |
+            build/embed_mingw/bin/*.exe
+            build/embed_mingw/bin/*.dll
+            build/embed_mingw/bin/*.a
+            build/embed_mingw/bin/*.def
+            build/embed_mingw/mavlink
+            build/embed_mingw/platforms/posix/embed/*.dll
+            build/embed_mingw/etc
+            platforms/posix/embed/px4_embed.h
+            platforms/posix/embed/example
+            Tools/ci/probe
+          if-no-files-found: error
+
+  mingw-windows:
+    name: mingw-on-windows
+    needs: mingw
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: embed-mingw, path: up}
+      - name: Tests, flights, Python
+        shell: bash
+        run: |
+          cd up; B=$PWD/build/embed_mingw; W=$RUNNER_TEMP/w; mkdir -p $W; bad=0
+          run() { local n=$1 t=$2; shift 2; local s=$(date +%s) c=0; timeout -k 5 $t "$@" > $W/$n.txt 2>&1 || c=$?; echo "RESULT $n: exit $c, $(($(date +%s) - s)) s"; tail -n ${LINES_OF:-60} $W/$n.txt; [ $c = 0 ] || bad=1; }
+          run border 60 $B/bin/px4_embed_border_test.exe $(find $B/platforms -name "*border_guest.dll") $W
+          run interface 400 $B/bin/px4_embed_test.exe $B/etc $W/interface
+          run flights 400 $B/bin/px4_embed_host.exe $B/etc $W/flights 10
+          run python 200 python Tools/ci/probe/host.py $B/bin $B/etc $W/python
+          run cycles 200 $B/bin/cycles_win.exe $B/etc $W/cycles 100 500
+          Tools/ci/probe/hundred.sh build/embed_mingw 100 || bad=1
+          run stops 200 $B/bin/cycles_win.exe $B/etc $W/stops 200 0
+          [ $bad = 0 ] || for f in $W/*/px4.log; do echo "--- $f"; tail -n 25 $f || true; done
+          exit $bad
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: A program built with Visual C++, the library built with GCC
+        shell: cmd
+        run: |
+          cd up
+          lib /nologo /def:build\embed_mingw\bin\px4_embed.def /machine:x64 /out:px4_embed.lib || exit /b 1
+          cl /nologo /std:c11 /O2 /W3 /Iplatforms\posix\embed /Ibuild\embed_mingw\mavlink\common platforms\posix\embed\example\host.c px4_embed.lib /Fe:build\embed_mingw\bin\host_cl.exe || exit /b 1
+          dumpbin /nologo /dependents build\embed_mingw\bin\host_cl.exe
+          build\embed_mingw\bin\host_cl.exe build/embed_mingw/etc %RUNNER_TEMP%/w/cl 4
+
+  native:
+    # The toolchain of the guide, on Windows itself
+    name: ${{ matrix.lane }}-on-windows
+    runs-on: windows-2022
+    timeout-minutes: 75
+    strategy: {fail-fast: false, matrix: {lane: [gcc, cl, clang-cl]}}
+    env:
+      PX4_SBOM_DISABLE: 1
+      PX4_TOOLCHAIN: ${{ fromJSON('{"gcc":"gcc","cl":"msvc","clang-cl":"clang"}')[matrix.lane] }}
+      PIXI_ENV: ${{ fromJSON('{"gcc":"default","cl":"msvc","clang-cl":"clang"}')[matrix.lane] }}
+      B: build/px4_sitl_embed${{ fromJSON('{"gcc":"","cl":"_msvc","clang-cl":"_clang"}')[matrix.lane] }}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - uses: actions/cache@v5
+        with:
+          path: |
+            Tools/setup/windows/.pixi
+            ~/AppData/Local/ccache
+          key: embed-${{ matrix.lane }}-${{ hashFiles('Tools/setup/windows/pixi.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            embed-${{ matrix.lane }}-${{ hashFiles('Tools/setup/windows/pixi.lock') }}-
+            px4-lanes-${{ matrix.lane }}-${{ hashFiles('Tools/setup/windows/pixi.lock') }}-
+      - name: Setup of the guide
+        shell: cmd
+        run: powershell -ExecutionPolicy Bypass -c "irm -useb https://pixi.sh/install.ps1 | iex" && "%USERPROFILE%\.pixi\bin\pixi" install --locked -e %PIXI_ENV% -m Tools\setup\windows
+      - name: Build, every error
+        shell: cmd
+        env: {CCACHE_MAXSIZE: 700M}
+        run: |
+          echo @make px4_sitl_embed "j=5 -k 0" > %RUNNER_TEMP%\build.cmd
+          "%USERPROFILE%\.pixi\bin\pixi" run -e %PIXI_ENV% -m Tools\setup\windows cmd /c %RUNNER_TEMP%\build.cmd > build.log 2>&1
+          set code=%ERRORLEVEL%
+          python Tools\ci\probe\build_errors.py build.log
+          exit /b %code%
+      - name: ctest, as the documentation says it
+        shell: cmd
+        run: '"%USERPROFILE%\.pixi\bin\pixi" run -e %PIXI_ENV% -m Tools\setup\windows ctest --test-dir %GITHUB_WORKSPACE%/%B%/platforms/posix/embed --output-on-failure'
+      - name: A hundred flights
+        shell: bash
+        run: Tools/ci/probe/hundred.sh $B 100
+      - name: The host in Python
+        shell: cmd
+        run: |
+          dir %B:/=\%\bin\*embed*
+          python Tools\ci\probe\host.py %GITHUB_WORKSPACE%/%B%/bin %GITHUB_WORKSPACE%/%B%/etc %RUNNER_TEMP%/python
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: embed-${{ matrix.lane }}
+          path: |
+            build.log
+            ${{ env.B }}/bin/px4_embed*
+            ${{ env.B }}/bin/libpx4_embed*
+
+  without:
+    # What happens if one of the fixes that the branch brings along is missing?
+    strategy: {fail-fast: false, matrix: {fixes: ["none", "lockstep", "logger-wait", "lockstep logger-wait"]}}
+    name: "without ${{ matrix.fixes }}"
+    runs-on: ubuntu-24.04
+    if: contains(github.event.head_commit.message, 'variants')
+    timeout-minutes: 75
+    env: {CCACHE_DIR: "${{ github.workspace }}/.ccache-embed", CCACHE_MAXSIZE: 300M}
+    steps:
+      - uses: actions/checkout@v6
+        with: {submodules: recursive, fetch-depth: 0}
+      - uses: actions/cache@v4
+        with: {path: .ccache-embed, key: "embed-ubuntu-24.04-${{ github.sha }}", restore-keys: "embed-ubuntu-24.04-"}
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache astyle
+          python3 -m pip install --break-system-packages -r Tools/setup/requirements.txt
+      - name: Take the fixes out and build
+        run: |
+          for f in ${{ matrix.fixes }}; do [ $f = none ] || git apply -v Tools/ci/probe/variants/$f.patch; done
+          make px4_sitl_embed j=5
+      - name: Fly and stop
+        run: |
+          B=$PWD/build/px4_sitl_embed; V="${{ matrix.fixes }}"; cd $PWD/build
+          gcc -std=gnu11 -O2 -I../platforms/posix/embed ../Tools/ci/probe/cycles.c -o cycles -L$B/bin -lpx4_embed -Wl,-rpath,$B/bin
+          run() { local n=$1 t=$2; shift 2; local s=$(date +%s); timeout $t "$@" > out-$n.txt 2>&1; echo "RESULT without $V | $n: exit $?, $(($(date +%s) - s)) s, good $(grep -cE ' good:|start +[0-9]+ ms stop' out-$n.txt), bad $(grep -cE 'BAD|WRONG' out-$n.txt)"; }
+          run tests 900 ctest --test-dir $B/platforms/posix/embed --repeat until-fail:3 --output-on-failure
+          for i in 1 2 3; do run flights-$i 700 $B/bin/px4_embed_host $B/etc $PWD/f$i 40 & done; wait
+          for i in 1 2 3; do run stops-$i 900 ./cycles $B/etc $PWD/s$i 400 0 & done; wait
+          tail -n 4 out-*.txt
