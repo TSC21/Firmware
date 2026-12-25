@@ -1,0 +1,29 @@
+name: Review of PR 29713
+
+# Fork only. The same flight, many times, in a ThreadSanitizer build of main and of main plus the PR:
+# are the data races in the logger new? And the speed and result of the suite in a normal build.
+on: {push: {branches: ['ci/review-29713']}}
+permissions: {contents: read}
+concurrency: {group: review-29713, cancel-in-progress: true}
+jobs:
+  speed:
+    name: speed-${{ matrix.tree }}
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0', options: '--privileged --security-opt seccomp=unconfined'}
+    timeout-minutes: 60
+    strategy: {fail-fast: false, matrix: {tree: [main, pr]}}
+    env: {PX4_SBOM_DISABLE: 1, PIP_BREAK_SYSTEM_PACKAGES: 1}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 0}
+      - run: git config --system --add safe.directory '*' && git checkout -q ${{ matrix.tree == 'main' && '8fe762a4514b410efb20b5c9d3b86a7601638aaf' || '1f187a7ec7056b15d4edbbff7796a7f294c94bf3' }} && git log -1 --oneline
+      - run: make px4_sitl_default > build.log 2>&1 || (tail -40 build.log; exit 1)
+      - run: pip3 install -q -r Tools/setup/test-requirements.txt
+      - name: Fly
+        shell: bash
+        run: |
+          set +e +o pipefail
+          for m in quadx; do
+            SECONDS=0; timeout 1500 test/mavsdk_tests/mavsdk_test_runner.py --speed-factor 5 --model $m --build-dir build/px4_sitl_default/ test/mavsdk_tests/configs/sih-sitl.json --verbose > run.log 2>&1; r=$?
+            echo "SUITE ${{ matrix.tree }} $m $SECONDS s exit $r $(grep -E 'succeeded|failed' run.log | grep -c succeeded) succeeded $(grep -c "': failed" run.log) failed"; grep -E "': failed" run.log | sort | uniq -c; grep -n -E 'Traceback|Error|TimeoutError|assert ' run.log | sort -k2 | uniq -c -f1 | sort -rn | head -5 | cut -c1-200
+          done
