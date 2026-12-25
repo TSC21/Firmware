@@ -1,0 +1,54 @@
+# Fork only, never run so far. Proves the text of the commit "docs(ros2): explain the DDS agent on Windows":
+# 1. the commands of the guide build the agent, 2. px4.exe connects to it, 3. ROS 2 on Windows sees the topics of PX4.
+name: DDS agent on Windows
+on:
+  push:
+    branches: ['ci/agent-windows']
+permissions:
+  contents: read
+jobs:
+  agent:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: The commands of the guide, in a Developer PowerShell
+        run: |
+          & "$(& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath)\Common7\Tools\Launch-VsDevShell.ps1"
+          git clone -b v2.4.3 https://github.com/eProsima/Micro-XRCE-DDS-Agent.git C:\px4-agent
+          cd C:\px4-agent
+          cmake -S . -B build -DUAGENT_P2P_PROFILE=OFF -DCMAKE_INSTALL_PREFIX=C:\px4-agent\install
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build --config Release --target install
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ChildItem C:\px4-agent\install\bin
+      - name: PX4, as in the guide
+        run: |
+          git clone "https://github.com/$env:GITHUB_REPOSITORY" --branch "$env:GITHUB_REF_NAME" --depth 1 --recursive --shallow-submodules C:\px4
+          curl.exe -fsSL https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-x86_64-pc-windows-msvc.zip -o pixi.zip
+          Expand-Archive pixi.zip C:\pixi
+          Add-Content $env:GITHUB_PATH C:\pixi
+          cd C:\px4
+          C:\pixi\pixi.exe run -m Tools\setup\windows make px4_sitl_sih
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: PX4 connects to the agent
+        run: |
+          Start-Process C:\px4-agent\install\bin\MicroXRCEAgent.exe 'udp4 -p 8888 -v 4' -RedirectStandardOutput agent.log -RedirectStandardError agent.err
+          $env:PX4_SIM_MODEL = 'sihsim_quadx'
+          Start-Process C:\px4\build\px4_sitl_sih\bin\px4.exe '-d' -RedirectStandardOutput px4.log -RedirectStandardError px4.err
+          Start-Sleep 30
+          C:\px4\build\px4_sitl_sih\bin\px4-uxrce_dds_client.exe status
+          Get-Content agent.log -Tail 40
+          if (-not (Select-String -Quiet 'session established|datawriter created' agent.log)) { throw 'PX4 is not connected to the agent' }
+      # The steps of https://docs.ros.org/en/jazzy/Installation/Windows-Install-Binary.html, with the last archive for Windows
+      - name: ROS 2 sees the topics
+        run: |
+          New-Item -ItemType Directory -Force C:\pixi_ws | Out-Null; cd C:\pixi_ws
+          curl.exe -fsSL https://raw.githubusercontent.com/ros2/ros2/refs/heads/jazzy/pixi.toml -o pixi.toml
+          pixi install
+          curl.exe -fsSL https://github.com/ros2/ros2/releases/download/release-jazzy-20260128/ros2-jazzy-20260128-windows-release-amd64.zip -o ros2.zip
+          tar.exe -xf ros2.zip
+          pixi run cmd /c 'call C:\pixi_ws\ros2-windows\local_setup.bat && ros2 topic list --no-daemon --spin-time 15' | Tee-Object topics.txt
+          if (-not (Select-String -Quiet '/fmu/out/vehicle_status' topics.txt)) { throw 'ROS 2 does not see PX4' }
