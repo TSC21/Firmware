@@ -430,7 +430,7 @@ private:
 				setvbuf(stream, nullptr, _IOLBF, BUFSIZ);
 				pthread_t &thread = _threads[client];
 				_busy++;
-				EXPECT_EQ(pthread_create(&thread, nullptr, serve, stream), 0);
+				EXPECT_EQ(pthread_create(&thread, nullptr, serve, new Client{client, stream}), 0);
 				EXPECT_EQ(pthread_detach(thread), 0);
 
 				entries.push_back({client, POLLHUP, 0});
@@ -462,19 +462,27 @@ private:
 		}
 	}
 
+	/** The stream is closed as soon as the client has gone, so only a thread that knows its client is there may use it. */
+	struct Client {
+		int fd;
+		FILE *stream;
+	};
+
 	static void *serve(void *argument)
 	{
+		const Client client = *static_cast<Client *>(argument);
+		delete static_cast<Client *>(argument);
+
 		// The last thing that the thread does, also when it is cancelled
 		pthread_cleanup_push([](void *) { _instance->_busy--; }, nullptr);
-		answer(static_cast<FILE *>(argument));
+		answer(client.fd, client.stream);
 		pthread_cleanup_pop(1);
 		return nullptr;
 	}
 
 	/** Reads a command that ends with a byte below 2, answers with lines and ends with a zero and the result. */
-	static void answer(FILE *stream)
+	static void answer(int fd, FILE *stream)
 	{
-		const int fd = fileno(stream);
 		char command[256];
 		size_t length = 0;
 
