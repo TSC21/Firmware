@@ -40,8 +40,9 @@
  */
 
 #include <arpa/inet.h>
-#include <atomic>
 #include <cmath>
+#include <deque>
+#include <mutex>
 #include <netinet/in.h>
 #include <stdio.h>
 #include <string>
@@ -59,15 +60,37 @@
 static const char *etc_dir;
 static std::string work_dir;
 static int failures;
-static std::atomic<int> log_lines{0};
+
+static std::mutex log_mutex;
+static std::deque<std::string> last_log_lines;
+static int log_lines{0};
 
 static const char *const SIH[] {"PX4_SIM_MODEL=sihsim_quadx", nullptr};
 static const char *const EXTERNAL[] {"PX4_SIM_MODEL=none_iris", nullptr}; // the vehicle model is in the program
 
+static void write_log(void *, const char *line)
+{
+	const std::lock_guard<std::mutex> lock{log_mutex};
+	log_lines++;
+	last_log_lines.push_back(line);
+
+	if (last_log_lines.size() > 20) {
+		last_log_lines.pop_front();
+	}
+}
+
 static void check(bool is_true, const char *text)
 {
 	printf("  %s %s\n", is_true ? "ok   " : "WRONG", text);
-	failures += !is_true;
+
+	if (!is_true) {
+		failures++;
+		const std::lock_guard<std::mutex> lock{log_mutex};
+
+		for (const std::string &line : last_log_lines) {
+			printf("        | %s\n", line.c_str());
+		}
+	}
 }
 
 static px4_embed_config_t get_config(const char *const *environment)
@@ -77,7 +100,7 @@ static px4_embed_config_t get_config(const char *const *environment)
 	config.etc_dir = etc_dir;
 	config.work_dir = work_dir.c_str();
 	config.environment = environment;
-	config.log = [](void *, const char *) { log_lines++; };
+	config.log = write_log;
 	return config;
 }
 

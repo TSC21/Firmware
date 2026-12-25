@@ -730,7 +730,8 @@ void Vehicle::run_clock()
 		// ModuleBase gives a module 5 s of simulated time. Most need 20 ms of it, so time runs fast. A module that is
 		// late has to do something real, such as writing a file: then time nearly stops for it.
 		const hrt_abstime waited = (_stopping != nullptr) ? hrt_absolute_time() - _stopping_since : 0;
-		bool is_late = waited > 3_s && !_powered_off;
+		const bool never_ends = _powered_off && waited > 0 && strcmp(_stopping, "commander stop") == 0;
+		bool is_late = waited > 3_s && !never_ends;
 
 		if (is_late && _late != _stopping) {
 			_late = _stopping;
