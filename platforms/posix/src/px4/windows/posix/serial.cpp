@@ -183,6 +183,7 @@ private:
 	static constexpr unsigned int PARTS = 16;
 
 	bool has_room() const { return HasOverlappedIoCompleted(&_parts[_next].operation); }
+	void take_packet();
 	static int available(HANDLE port);
 	int set_lines(int lines, int mask);
 
@@ -190,11 +191,11 @@ private:
 	const int _number;
 
 	/**
-	 * Nobody asks this completion port for anything. Windows cancels the operations of a thread when it
-	 * ends, except for a handle that belongs to one, and what write() has taken has to go out.
+	 * What write() has taken has to go out, also if the calling thread ends. Windows cancels the operations
+	 * of a thread when it ends, except for those that report to a completion port and have no event. So each
+	 * part puts a packet in here, which nobody needs. write() takes them out again.
 	 */
 	const HANDLE _completion_port;
-	const HANDLE _sent; ///< WriteFile() needs an event, but nobody waits for it
 
 	Part _parts[PARTS] {};
 	unsigned int _next{0}; ///< the part that is used next, and the oldest one
@@ -209,15 +210,13 @@ SerialPort::SerialPort(HANDLE port, int number, int open_flags) :
 	Terminal(Kind::serial, open_flags),
 	_port(port),
 	_number(number),
-	_completion_port(CreateIoCompletionPort(port, nullptr, 0, 1)),
-	_sent(CreateEventW(nullptr, TRUE, FALSE, nullptr))
+	_completion_port(CreateIoCompletionPort(port, nullptr, 0, 1))
 {
 }
 
 SerialPort::~SerialPort()
 {
 	CloseHandle(_completion_port);
-	CloseHandle(_sent);
 }
 
 /** Sets what does not depend on tcsetattr(). */
@@ -281,6 +280,15 @@ ssize_t SerialPort::read(void *buffer, size_t count)
 	return transferred ? static_cast<ssize_t>(transferred) : fail(EAGAIN);
 }
 
+/** Takes one packet out of the completion port. Each part puts one in, so there are never many. */
+void SerialPort::take_packet()
+{
+	DWORD size;
+	ULONG_PTR key;
+	OVERLAPPED *operation;
+	GetQueuedCompletionStatus(_completion_port, &size, &key, &operation, 0);
+}
+
 ssize_t SerialPort::write(const void *buffer, size_t count)
 {
 	const Use use(_port);
@@ -292,7 +300,7 @@ ssize_t SerialPort::write(const void *buffer, size_t count)
 		const size_t size = std::min(count - written, sizeof(part.data));
 		std::copy_n(data + written, size, part.data);
 		part.operation = OVERLAPPED{};
-		part.operation.hEvent = without_packet(_sent);
+		take_packet();
 
 		if (!WriteFile(use.handle, part.data, static_cast<DWORD>(size), nullptr, &part.operation) && GetLastError() != ERROR_IO_PENDING) {
 			part.operation.Internal = 0; // LCOV_EXCL_LINE -- the device is unplugged. See operation_started()
