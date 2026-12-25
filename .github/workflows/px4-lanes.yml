@@ -1,0 +1,40 @@
+name: A simulator of one's own on macOS
+
+# Fork only. LANES=mac-simulator.yml EXTRA=own_simulator.py tools/win-build tech-writer-folder COMMIT gcc
+# docs/en/simulation/index.md#custom_simulator on macOS: the same test as on Linux and Windows (final-facts.yml)
+
+on:
+  push:
+    branches: ['ci/build-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PX4_SBOM_DISABLE: 1
+
+jobs:
+  mac:
+    name: mac-simulator
+    runs-on: macos-15
+    timeout-minutes: 60
+    env: {HOMEBREW_NO_AUTO_UPDATE: 1}
+    steps:
+      - uses: actions/checkout@v6
+        with: {submodules: recursive, fetch-depth: 0, persist-credentials: false}
+      - run: |
+          ./Tools/setup/macos.sh
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> $GITHUB_PATH
+      - run: |
+          python3 -m pip install --quiet pymavlink
+          make px4_sitl
+      - name: The simulator starts px4 -d for both vehicles
+        run: python3 Tools/ci/probe/own_simulator.py build/px4_sitl_default/bin
+      - name: make px4_sitl none_iris, typed by the user
+        run: |
+          (sleep 5; exec script -q make.log make px4_sitl none_iris > /dev/null 2>&1) & # with a terminal, as in a window
+          python3 Tools/ci/probe/own_simulator.py build/px4_sitl_default/bin --first-is-running || { tail -30 make.log; exit 1; }
