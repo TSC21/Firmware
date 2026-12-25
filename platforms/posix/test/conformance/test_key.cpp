@@ -65,7 +65,7 @@ TEST(Key, HasOneValuePerThread)
 	ASSERT_EQ(pthread_key_create(&key, nullptr), 0);
 	ASSERT_EQ(pthread_key_create(&second, nullptr), 0);
 	EXPECT_NE(key, second);
-	int mine, theirs;
+	int mine = 0, theirs = 0;
 
 	// THEN: every key starts with a null pointer in every thread
 	EXPECT_EQ(pthread_getspecific(key), nullptr);
