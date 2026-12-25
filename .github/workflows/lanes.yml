@@ -1,0 +1,62 @@
+name: rev-a lanes
+
+# Fork only, run 7: the new tests of patches/0010 against the layer as it was reviewed. They have to fail here, each in the
+# lanes that have the defect. Nothing else is built.
+
+on:
+  push:
+    branches: ['ci/try-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SUITE: platforms/posix/test/conformance
+  TARGETS: unit-test_signal unit-test_timer unit-test_windows_library unit-test_windows_unwinding
+  GTEST_BRIEF: 1
+  GTEST_FILTER: '*EachWaiting*:*AHandlerCanWait*:*OneForThe*:*ThatNobodyCatches*:*AnIntervalCan*:*AbortEnds*:*OnItsWay*'
+
+jobs:
+  windows:
+    name: ${{ matrix.lane }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {lane: cl, os: windows-2022, arch: x64, cc: cl, cxx: cl}
+          - {lane: clang-cl, os: windows-2022, arch: x64, cc: clang-cl, cxx: clang-cl}
+          - {lane: cl-windows-2025, os: windows-2025, arch: x64, cc: cl, cxx: cl}
+          - {lane: arm64-cl, os: windows-11-arm, arch: arm64, cc: cl, cxx: cl}
+          - {lane: arm64-clang-cl, os: windows-11-arm, arch: arm64, cc: clang-cl, cxx: clang-cl}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: "${{ matrix.arch }}"}
+      - shell: cmd
+        run: cmake -S %SUITE% -B s -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} && cmake --build s --target %TARGETS%
+      - shell: cmd
+        run: |
+          for %%t in (%TARGETS%) do (
+            echo --- %%t
+            s\%%t.exe
+            echo EXIT of %%t
+          )
+          exit /b 0
+
+  msys2:
+    name: msys2-ucrt64
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults: {run: {shell: 'msys2 {0}'}}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: msys2/setup-msys2@v2
+        with: {msystem: UCRT64, update: false, install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja git}
+      - run: cmake -S $SUITE -B s -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build s --target $TARGETS
+      - run: for t in $TARGETS; do echo "--- $t"; s/$t.exe || echo "EXIT $? of $t"; done
