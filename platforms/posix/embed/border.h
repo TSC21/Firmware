@@ -84,6 +84,9 @@ void log(const char *line);
 void open_log(const Settings &settings);
 void close_log();
 
+/** Write what the exception says that nobody has caught */
+void log_exception();
+
 /** Cuts what PX4 prints into lines for the log */
 class LogStream
 {

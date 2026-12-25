@@ -41,6 +41,7 @@
 #include "border.h"
 #include "alias_script.h" // generated
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <memory>
@@ -692,6 +693,7 @@ void Vehicle::run_clock()
 {
 	name_this_thread("clock");
 	static constexpr hrt_abstime interval = 4_ms;
+	int wakeups = 250; // for threads that go to sleep in wall time at the moment when simulated time starts
 	Lock lock{_mutex};
 
 	while (!_stop_clock) {
@@ -710,11 +712,18 @@ void Vehicle::run_clock()
 			request_step(lock, input, input_size);
 
 		} else {
+			// Without the simulator only timers and commands are left, which do not mind how far time jumps
+			const hrt_abstime step = _end_simulator ? 25 * interval : interval;
 			lock.unlock();
 			struct timespec ts;
-			abstime_to_ts(&ts, hrt_absolute_time() + interval);
+			abstime_to_ts(&ts, hrt_absolute_time() + step);
 			px4_clock_settime(CLOCK_MONOTONIC, &ts);
-			border::wake_sleepers();
+
+			if (wakeups > 0) {
+				wakeups--;
+				border::wake_sleepers();
+			}
+
 			lock.lock();
 		}
 

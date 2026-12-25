@@ -46,9 +46,7 @@
 #include <string>
 #include <unistd.h>
 
-#if defined(__linux__)
-#include <malloc.h>
-#endif
+#include "process_usage.h"
 
 static void *guest;
 static int failures;
@@ -67,17 +65,6 @@ static Function * function(const char *name)
 
 static std::string line(int back) { return function<const char *(int)>("guest_line")(back); }
 
-/** @return 0 if the allocator does not tell: on macOS, and with a sanitizer */
-static size_t memory_in_use()
-{
-#if defined(__linux__)
-	const struct mallinfo2 info = mallinfo2();
-	return info.uordblks + info.hblkhd;
-#else
-	return 0;
-#endif
-}
-
 int main(int argc, char **argv)
 {
 	char library[PATH_MAX];
@@ -93,7 +80,7 @@ int main(int argc, char **argv)
 	const int first = rand();
 	const int second = rand();
 	srand(7);
-	const size_t memory_before = memory_in_use();
+	const size_t memory_before = get_process_usage().memory;
 
 	guest = dlopen(library, RTLD_NOW | RTLD_LOCAL);
 
@@ -110,7 +97,7 @@ int main(int argc, char **argv)
 	check(function<int()>("guest_ends")() == 2 && line(0) == "PX4 has aborted", "abort() too");
 	function("guest_throw")();
 	check(function<int()>("guest_ends")() == 3, "an uncaught exception too");
-	check(line(1).find("terminate called") != std::string::npos, "its text is in the log");
+	check(line(1) == "uncaught exception: thrown by PX4", "its text is in the log");
 
 	// WHEN: a thread ends itself or is cancelled
 	// THEN: it cleans up, for pthread_cancel() before the call returns
@@ -150,13 +137,20 @@ int main(int argc, char **argv)
 	// THEN: the memory is back
 	function<void(size_t)>("guest_leak")(5 << 20);
 	function<void(size_t)>("guest_leak")(5 << 20);
-	check(memory_before == 0 || memory_in_use() > memory_before + (9 << 20), "10 MB in use");
+	check(memory_before == 0 || get_process_usage().memory > memory_before + (9 << 20), "10 MB in use");
 	function("guest_close")();
+#if defined(_WIN32)
+	const HANDLE heap = function<void *()>("guest_heap")();
 	dlclose(guest);
-	check(memory_in_use() < memory_before + (1 << 20), "given back when it is unloaded");
+	HeapDestroy(heap); // as host.cpp does
+	check(GetModuleHandleA(library) == nullptr, "the library is gone");
+#else
+	dlclose(guest);
+#endif
 #if defined(__linux__)
 	check(dlopen(library, RTLD_NOW | RTLD_NOLOAD) == nullptr, "the library is gone");
 #endif
+	check(get_process_usage().memory < memory_before + (1 << 20), "given back when it is unloaded");
 
 	printf("%d failures\n", failures);
 	return failures != 0;

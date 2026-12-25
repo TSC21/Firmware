@@ -46,18 +46,18 @@ file(CONFIGURE OUTPUT alias_script.h CONTENT "static const char alias_script[] =
 # for the simulator modules, also in the px4 executable of this build
 target_sources(px4_layer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lockstep_host.cpp)
 
+if(WIN32)
+	set(border border_windows.cpp log.cpp memory_windows.cpp)
+else()
+	set(border border.cpp log.cpp)
+endif()
+
 add_library(px4_embed SHARED
+	${border}
 	host.cpp
-	log.cpp
 	vehicle.cpp
 	../apps.cpp
 	)
-
-if(WIN32)
-	target_sources(px4_embed PRIVATE border_windows.cpp memory_windows.cpp)
-else()
-	target_sources(px4_embed PRIVATE border.cpp)
-endif()
 
 target_compile_definitions(px4_embed PRIVATE PX4_EMBED_BUILD MODULE_NAME="px4")
 target_include_directories(px4_embed
@@ -72,7 +72,10 @@ target_compile_options(px4_embed PRIVATE
 # It defines functions of the C library. A compiler that knows them as built-in functions makes them visible outside.
 set_source_files_properties(border.cpp PROPERTIES COMPILE_OPTIONS "-fno-builtin;-U_FORTIFY_SOURCE")
 target_link_libraries(px4_embed PRIVATE ${module_libraries} m parameters px4_shell uORB ${CMAKE_DL_LIBS})
-set_target_properties(px4_embed PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+set_target_properties(px4_embed PROPERTIES
+	ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin # the import library of Windows
+	LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+	)
 
 if(APPLE)
 	target_link_options(px4_embed PRIVATE LINKER:-exported_symbol,_px4_embed_*)
@@ -104,6 +107,13 @@ add_executable(px4_embed_host example/host.c)
 add_executable(px4_embed_test test/embed_test.cpp)
 add_executable(px4_embed_border_test test/border_test.cpp)
 
+if(WIN32)
+	# The example is a program like any other, without the POSIX layer and the options of PX4
+	set_target_properties(px4_embed_host PROPERTIES COMPILE_OPTIONS "" INCLUDE_DIRECTORIES "")
+	target_link_libraries(px4_embed_test PRIVATE pthread)
+	target_link_libraries(px4_embed_border_test PRIVATE pthread)
+endif()
+
 foreach(program px4_embed_host px4_embed_test)
 	target_include_directories(${program} PRIVATE ${CMAKE_BINARY_DIR}/mavlink/${CONFIG_MAVLINK_DIALECT})
 	target_compile_options(${program} PRIVATE -Wno-address-of-packed-member -Wno-cast-align -Wno-double-promotion)
@@ -112,9 +122,11 @@ foreach(program px4_embed_host px4_embed_test)
 endforeach()
 
 target_link_libraries(px4_embed_border_test PRIVATE ${CMAKE_DL_LIBS})
-add_library(px4_embed_border_guest MODULE border.cpp log.cpp test/border_guest.cpp)
+add_library(px4_embed_border_guest MODULE ${border} test/border_guest.cpp)
 
-if(NOT APPLE)
+if(WIN32)
+	target_link_libraries(px4_embed_border_guest PRIVATE pthread)
+elseif(NOT APPLE)
 	target_link_options(px4_embed_border_guest PRIVATE -static-libstdc++ LINKER:-Bsymbolic)
 endif()
 

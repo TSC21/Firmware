@@ -37,6 +37,8 @@
 
 #include "border.h"
 
+#include <exception>
+
 #include <ctype.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -79,6 +81,21 @@ void log(const char *line)
 
 	} else if (log_file >= 0) {
 		dprintf(log_file, "%s\n", line);
+	}
+}
+
+void log_exception()
+{
+	if (const std::exception_ptr uncaught = std::current_exception()) {
+		try {
+			std::rethrow_exception(uncaught);
+
+		} catch (const std::exception &exception) {
+			log((std::string{"uncaught exception: "} + exception.what()).c_str());
+
+		} catch (...) {
+			log("uncaught exception");
+		}
 	}
 }
 

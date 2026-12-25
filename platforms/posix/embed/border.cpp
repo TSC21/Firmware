@@ -51,6 +51,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <exception>
 #include <mutex>
 
 #include <dirent.h>
@@ -585,11 +586,24 @@ void thread_ended(void *thread)
 
 void *call_entry(Thread &thread)
 {
-	if (_setjmp(thread.start) == 0) {
-		return thread.entry(thread.argument);
+	if (_setjmp(thread.start) != 0) {
+		return nullptr; // after exit() or abort()
 	}
 
-	return nullptr; // after exit() or abort()
+#if defined(__APPLE__)
+
+	// The C++ runtime is a library of the system, and its std::terminate() ends the program
+	try {
+		return thread.entry(thread.argument);
+
+	} catch (...) {
+		border::log_exception();
+		abort();
+	}
+
+#else
+	return thread.entry(thread.argument);
+#endif
 }
 
 void *run_thread(void *argument)
@@ -766,7 +780,6 @@ namespace
 
 extern "C" void exit(int) { end_px4("PX4 has ended"); }
 
-/** Also the end of an uncaught exception, whose text the C++ runtime has written to the log */
 extern "C" void abort() { end_px4("PX4 has aborted"); }
 
 namespace border
@@ -780,6 +793,10 @@ int open(const Settings &new_settings)
 	if (work_dir < 0) {
 		return errno;
 	}
+
+#if !defined(__APPLE__)
+	std::set_terminate([] { log_exception(); abort(); }); // the library has a C++ runtime of its own
+#endif
 
 	open_log(settings);
 	stdout = open_output(outputs[0]);

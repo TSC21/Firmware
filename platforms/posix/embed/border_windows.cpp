@@ -45,6 +45,7 @@
 #include <px4_posix/host.h>
 #include <px4_posix/threads.h>
 
+#include <algorithm>
 #include <exception>
 
 #include <errno.h>
@@ -94,23 +95,10 @@ std::vector<pthread_t> get_threads()
 	px4_posix_end_thread(); // not reached
 }
 
-/** An exception that nobody catches. The function of the C++ runtime would call abort() of the C runtime, which ends the program. */
-[[noreturn]] void end_after_exception()
+/** In place of the function of the C++ runtime, which calls abort() of the C runtime and ends the program */
+[[noreturn]] void terminate()
 {
-	try {
-		if (const std::exception_ptr exception = std::current_exception()) {
-			std::rethrow_exception(exception);
-		}
-
-		border::log("terminate called without an exception");
-
-	} catch (const std::exception &exception) {
-		border::log((std::string{"terminate called after throwing an exception: "} + exception.what()).c_str());
-
-	} catch (...) {
-		border::log("terminate called after throwing something that is not a std::exception");
-	}
-
+	border::log_exception();
 	px4_posix_abort();
 }
 
@@ -126,7 +114,7 @@ int open(const Settings &new_settings)
 
 	settings = new_settings;
 	px4_posix_set_host(&host);
-	std::set_terminate(end_after_exception);
+	std::set_terminate(terminate);
 
 	for (std::string &variable : settings.environment) {
 		variables.push_back(&variable[0]);

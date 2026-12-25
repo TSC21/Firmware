@@ -54,10 +54,7 @@
 #include <mavlink.h>
 #include <px4_embed.h>
 
-#if defined(__linux__)
-#include <dirent.h>
-#include <malloc.h>
-#endif
+#include "process_usage.h"
 
 static const char *etc_dir;
 static std::string work_dir;
@@ -143,21 +140,6 @@ static bool is_port_free(uint16_t port)
 	return is_free;
 }
 
-#if defined(__linux__)
-static int count_entries(const char *folder)
-{
-	DIR *dir = opendir(folder);
-	int count = 0;
-
-	while (dir && readdir(dir)) {
-		count++;
-	}
-
-	closedir(dir);
-	return count;
-}
-#endif
-
 static void test_arguments()
 {
 	printf("wrong arguments\n");
@@ -172,7 +154,8 @@ static void test_arguments()
 	px4_embed_config_t no_etc = get_config(SIH);
 	no_etc.etc_dir = "/no/such/folder";
 	px4_embed_config_t no_work = get_config(SIH);
-	no_work.work_dir = "/proc/no";
+	const std::string below_a_file = std::string{etc_dir} + "/init.d-posix/rcS/no";
+	no_work.work_dir = below_a_file.c_str();
 	const px4_embed_config_t good = get_config(SIH);
 
 	// WHEN: the program starts a vehicle, or uses one that does not exist
@@ -184,7 +167,7 @@ static void test_arguments()
 	check(px4_embed_start(&no_etc, &vehicle, error, sizeof(error)) == PX4_EMBED_ERROR_ARGUMENT
 	      && strstr(error, "/no/such/folder"), "no etc folder");
 	check(px4_embed_start(&no_work, &vehicle, error, sizeof(error)) == PX4_EMBED_ERROR_SYSTEM
-	      && strstr(error, "/proc/no"), "no work folder");
+	      && strstr(error, no_work.work_dir), "no work folder");
 	check(vehicle == nullptr, "no vehicle");
 	check(px4_embed_step(nullptr, nullptr, 0, nullptr, nullptr) == PX4_EMBED_ERROR_ARGUMENT, "step without a vehicle");
 	check(px4_embed_command(nullptr, "ver all", 0, nullptr) == PX4_EMBED_ERROR_ARGUMENT, "command without a vehicle");
@@ -397,14 +380,11 @@ static void test_several_vehicles()
 	check(is_good[0] && is_good[1] && is_good[2], "each one flies to its own height");
 }
 
-#if defined(__linux__)
 static void test_nothing_is_left()
 {
 	printf("start and stop, ten times\n");
 	// GIVEN: a program that has started and stopped vehicles before
-	const int threads = count_entries("/proc/self/task");
-	const int files = count_entries("/proc/self/fd");
-	const size_t memory = mallinfo2().uordblks;
+	const ProcessUsage before = get_process_usage();
 	bool is_good = true;
 
 	// WHEN: it does so ten times more
@@ -417,12 +397,12 @@ static void test_nothing_is_left()
 	}
 
 	// THEN: nothing is left of them
+	const ProcessUsage after = get_process_usage();
 	check(is_good, "all of them");
-	check(count_entries("/proc/self/task") == threads, "no thread");
-	check(count_entries("/proc/self/fd") == files, "no open file");
-	check(mallinfo2().uordblks < memory + 64 * 1024, "no memory");
+	check(after.threads == before.threads, "no thread");
+	check(after.files == before.files, "no open file");
+	check(after.memory < before.memory + 64 * 1024, "no memory");
 }
-#endif
 
 int main(int argc, char **argv)
 {
@@ -441,9 +421,7 @@ int main(int argc, char **argv)
 	test_exchange();
 	test_log_file();
 	test_several_vehicles();
-#if defined(__linux__)
 	test_nothing_is_left();
-#endif
 	printf("%d failures\n", failures);
 	return failures != 0;
 }

@@ -39,7 +39,9 @@
  */
 
 #include "../border.h"
+#include "../vehicle.h"
 
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -74,7 +76,7 @@ void *call_abort(void *)
 
 void *throw_exception(void *)
 {
-	throw 42;
+	throw std::runtime_error{"thrown by PX4"};
 }
 
 void *exit_thread(void *)
@@ -104,7 +106,11 @@ void run_thread(void *(*entry)(void *))
 
 } // namespace
 
+#if defined(_WIN32)
+#define GUEST extern "C" __declspec(dllexport)
+#else
 #define GUEST extern "C" __attribute__((visibility("default")))
+#endif
 
 GUEST int guest_open(const char *work_dir)
 {
@@ -154,6 +160,10 @@ GUEST int guest_write_file(const char *path)
 	FILE *file = fopen(path, "w");
 	return (file && fputs("guest", file) >= 0) ? fclose(file) : -1;
 }
+
+#if defined(_WIN32)
+GUEST void *guest_heap() { return get_heap(); }
+#endif
 
 /** Memory that nobody frees */
 GUEST void guest_leak(size_t size)
