@@ -46,19 +46,22 @@ TEST(WelfordMeanTest, NoisySignal)
 	std::default_random_engine random_generator{}; // Pseudo-random generator with constant seed
 	random_generator.seed(42);
 	WelfordMean<float> welford{};
+	const int count = 1000;
+	double sum = 0.;
+	double sum_of_squares = 0.;
 
-	for (int i = 0; i < 1000; i++) {
+	for (int i = 0; i < count; i++) {
 		const float noisy_value = standard_normal_distribution(random_generator);
 		welford.update(noisy_value);
+		sum += (double)noisy_value;
+		sum_of_squares += (double)noisy_value * (double)noisy_value;
 	}
 
 	EXPECT_TRUE(welford.valid());
-	const float mean = welford.mean();
-	const float var = welford.variance();
-	const float var_real = std_dev * std_dev;
 
-	EXPECT_NEAR(mean, 0.f, 0.7f);
-
-	EXPECT_NEAR(var, var_real, 0.1f);
-
+	// Compare with these samples and not with the distribution, whose variance is 0.4 (1 sigma) away from that of 1000 samples
+	const double mean = sum / count;
+	const double var = (sum_of_squares - count * mean * mean) / (count - 1);
+	EXPECT_NEAR(welford.mean(), mean, 1e-3);
+	EXPECT_NEAR(welford.variance(), var, 1e-2);
 }

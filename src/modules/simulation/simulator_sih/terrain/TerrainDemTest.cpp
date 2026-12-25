@@ -259,7 +259,7 @@ TEST_F(TerrainDemTest, GeographicFloat32)
 	// outside
 	EXPECT_FALSE(dem.altitude(spec.corner_y + 0.001, pixelLon(spec, 1), alt));
 	EXPECT_FALSE(dem.altitude(pixelLat(spec, 1), spec.corner_x + 0.031, alt));
-	EXPECT_FALSE(dem.altitude(NAN, NAN, alt));
+	EXPECT_FALSE(dem.altitude(static_cast<double>(NAN), static_cast<double>(NAN), alt));
 
 	EXPECT_NEAR(cellSizeM(dem), 0.01 * 6371000. * M_PI / 180. * cos(46.985 * M_PI / 180.), 1.);
 }
