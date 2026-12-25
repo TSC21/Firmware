@@ -212,12 +212,6 @@ static bool glob_match(const std::string &pattern, const std::string &value)
 	return glob_match_impl(pattern.c_str(), value.c_str());
 }
 
-static std::string escape_for_regex(const std::string &value)
-{
-	static const std::regex special{R"([-[\]{}()*+?.,\^$|#\s])"};
-	return std::regex_replace(value, special, R"(\$&)");
-}
-
 static std::string quote_for_host_command(const std::string &arg)
 {
 	if (arg.find_first_of(" \t\"") == std::string::npos) {

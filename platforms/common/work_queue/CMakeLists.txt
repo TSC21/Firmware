@@ -51,9 +51,7 @@ if(NOT "${PX4_PLATFORM}" MATCHES "nuttx")
 		work_thread.c
 	)
 	target_compile_definitions(work_queue PRIVATE MODULE_NAME="work_queue")
-	px4_target_compile_options_for_compiler(work_queue PRIVATE
-		GNU_LIKE -Wno-cast-align
-	)
+	target_compile_options(work_queue PRIVATE -Wno-cast-align) # TODO: fix and enable
 	add_dependencies(work_queue prebuild_targets)
 
 endif()

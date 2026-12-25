@@ -1,0 +1,83 @@
+# Toolchain for PX4 SITL on Windows 10 and 11 (x64), installed by ..\windows.bat.
+#
+# Everything comes from conda-forge, which keeps every build it has published, so pixi.lock installs
+# the same compiler, tools and Python packages until someone updates it on purpose. It needs no
+# administrator rights, and nothing outside Tools\setup\windows\.pixi but Pixi's package cache.
+#
+# .\make uses the default environment. PX4_TOOLCHAIN=msvc or clang selects another one.
+#
+# Update the lock with: pixi update --manifest-path Tools/setup/windows/pixi.toml
+
+[workspace]
+name = "px4-windows"
+channels = ["conda-forge"]
+platforms = ["win-64"]
+
+[dependencies]
+ccache = "*"
+cmake = ">=3.25,<4"
+make = "*"
+ninja = "*"
+
+# The POSIX shell and tools that the Makefile and PX4's build scripts use
+m2-bash = "*"
+m2-coreutils = "*"
+m2-findutils = "*"
+m2-gawk = "*"
+m2-grep = "*"
+m2-sed = "*"
+
+# The code generators, see ../requirements.txt
+python = "3.12.*"
+empy = "3.3.*"
+future = "*"
+jinja2 = "*"
+jsonschema = "*"
+kconfiglib = "*"
+lark = "*"
+lxml = "*"
+pyyaml = "*"
+windows-curses = "*" # the curses module that menuconfig imports, Python on Windows has none
+
+[pypi-dependencies]
+pyros-genmsg = "*"
+
+[activation.env]
+# The generators read and write UTF-8 files without naming the encoding
+PYTHONUTF8 = "1"
+
+# GCC (MinGW-w64, UCRT): complete, needs nothing else on the computer
+[feature.gcc.dependencies]
+gxx = "15.*"
+
+# Visual C++: uses an installed Visual Studio 2022 or its Build Tools, with the workload "Desktop
+# development with C++"
+[feature.msvc.dependencies]
+vs2022_win-64 = "*"
+
+# Clang with the headers and libraries of that Visual Studio, the ABI of prebuilt C++ libraries
+[feature.clang.dependencies]
+clang = ">=20"
+clangxx = ">=20"
+lld = "*"
+vs2022_win-64 = "*"
+
+# vs2022_win-64 also picks a generator and a build type, which PX4 does itself
+[feature.msvc.activation.env]
+CMAKE_ARGS = ""
+CMAKE_GENERATOR = ""
+CMAKE_GENERATOR_PLATFORM = ""
+CMAKE_GENERATOR_TOOLSET = ""
+
+[feature.clang.activation.env]
+CC = "clang-cl"
+CXX = "clang-cl"
+CMAKE_ARGS = ""
+CMAKE_GENERATOR = ""
+CMAKE_GENERATOR_PLATFORM = ""
+CMAKE_GENERATOR_TOOLSET = ""
+
+[environments]
+default = ["gcc"]
+msvc = ["msvc"]
+clang = ["clang"]

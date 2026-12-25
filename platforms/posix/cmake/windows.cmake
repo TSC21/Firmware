@@ -31,158 +31,228 @@
 #
 ############################################################################
 
-# Windows support here is a Win32 backend for the POSIX platform, not a
-# separate PX4 platform. Keep the backend source list and Win32 link policy
-# out of platforms/posix/CMakeLists.txt so the top-level POSIX build remains
-# about platform selection rather than Win32 implementation detail.
+# The Windows side of the POSIX platform: everything the build needs that the other systems don't.
+#
+# Compilers, told apart by what they are rather than by name:
+#   MSVC				set by CMake for the command line of cl.exe: cl.exe and clang-cl
+#   CMAKE_CXX_SIMULATE_ID = "MSVC"	Clang with the C++ ABI and the C runtime of Visual C++: clang-cl
+#					and clang --target=*-windows-msvc, which takes the options of GCC
+#   neither				MinGW-w64: GCC, or clang --target=*-windows-gnu
 
-set(PX4_POSIX_WINDOWS_ROOT "${PX4_SOURCE_DIR}/platforms/posix/src/px4/windows")
-set(PX4_POSIX_WINDOWS_PRIVATE_INCLUDE_DIR "${PX4_POSIX_WINDOWS_ROOT}/include")
-set(PX4_POSIX_WINDOWS_DYNAMIC_MODULE_HOST_EXPORTS
-	px4_log_error
-	px4_log_info
-	px4_log_modulename
-	px4_log_warn
-)
+# The generators get their file lists on the command line, which ends at 32767 characters. With a
+# longer path than this the longest one no longer fits.
+set(PX4_WINDOWS_MAX_PATH_LENGTH 50)
+string(LENGTH "${PX4_SOURCE_DIR}" path_length)
 
-function(px4_posix_windows_append_sources out_var)
-	list(APPEND ${out_var}
-		${PX4_POSIX_WINDOWS_ROOT}/runtime/init.cpp
+if(CMAKE_HOST_WIN32 AND path_length GREATER PX4_WINDOWS_MAX_PATH_LENGTH)
+	message(FATAL_ERROR "The path of the PX4 directory has ${path_length} characters, Windows builds take up to "
+		"${PX4_WINDOWS_MAX_PATH_LENGTH}: ${PX4_SOURCE_DIR}\nMove it to a shorter path, for example C:/src/PX4-Autopilot")
+endif()
 
-		${PX4_POSIX_WINDOWS_ROOT}/posix/sys/errno_map.cpp
-		${PX4_POSIX_WINDOWS_ROOT}/posix/sys/ioctl.cpp
-		${PX4_POSIX_WINDOWS_ROOT}/posix/sys/sysconf.cpp
-		${PX4_POSIX_WINDOWS_ROOT}/posix/sys/termios.cpp
+# The C runtime and the Win32 API have what Linux keeps in these libraries. Naming them as empty
+# targets keeps the target_link_libraries() calls that list them the same on every system.
+foreach(library m rt pthread dl)
+	if(NOT TARGET ${library})
+		add_library(${library} INTERFACE IMPORTED GLOBAL)
+	endif()
+endforeach()
 
-		${PX4_POSIX_WINDOWS_ROOT}/posix/proc/env.cpp
-		${PX4_POSIX_WINDOWS_ROOT}/posix/proc/ids.cpp
-		${PX4_POSIX_WINDOWS_ROOT}/posix/proc/sched.cpp
-		${PX4_POSIX_WINDOWS_ROOT}/posix/proc/user.cpp
+#=============================================================================
+#
+#	px4_windows_add_flags
+#
+#	Compile options for the whole tree, after px4_add_common_flags().
+#
+function(px4_windows_add_flags)
 
-		${PX4_POSIX_WINDOWS_ROOT}/posix/fs/flock.cpp
-		${PX4_POSIX_WINDOWS_ROOT}/posix/fs/mman.cpp
-
-		${PX4_POSIX_WINDOWS_ROOT}/posix/net/if_query.cpp
-		${PX4_POSIX_WINDOWS_ROOT}/posix/net/resolver.cpp
-		${PX4_POSIX_WINDOWS_ROOT}/posix/net/socket.cpp
-
-		${PX4_POSIX_WINDOWS_ROOT}/posix/lib/dlfcn.cpp
-
-		${PX4_POSIX_WINDOWS_ROOT}/shell/shell.cpp
-		${PX4_POSIX_WINDOWS_ROOT}/shell/embedded_backend_stub.cpp
+	add_compile_definitions(
+		__PX4_WINDOWS
+		_WIN32_WINNT=0x0A00 # Windows 10
+		WINVER=0x0A00
+		NOMINMAX
+		NOGDI
+		WIN32_LEAN_AND_MEAN
+		_USE_MATH_DEFINES
 	)
-	if(MSVC)
-		list(APPEND ${out_var}
-			${PX4_POSIX_WINDOWS_ROOT}/posix/proc/pthread.cpp
-			${PX4_POSIX_WINDOWS_ROOT}/posix/sys/time.cpp
-			${PX4_POSIX_WINDOWS_ROOT}/posix/net/socket_msvc.cpp
+
+	# <windows.h> has other spellings in the libraries PX4 builds, and Linux tells them apart
+	if(NOT CMAKE_HOST_WIN32)
+		file(CONFIGURE OUTPUT ${PX4_BINARY_DIR}/windows_headers/Windows.h CONTENT "#include <windows.h>\n")
+		include_directories(SYSTEM ${PX4_BINARY_DIR}/windows_headers)
+	endif()
+
+	if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+		add_compile_definitions(
+			_CRT_NONSTDC_NO_WARNINGS # open(), read(), ... are the POSIX names on purpose
+			_CRT_SECURE_NO_WARNINGS
+			_WINSOCK_DEPRECATED_NO_WARNINGS
 		)
+
 	else()
-		list(APPEND ${out_var}
-			${PX4_POSIX_WINDOWS_ROOT}/posix/net/socket_wrap.cpp
+		add_compile_definitions(
+			_GNU_SOURCE
+			__USE_MINGW_ANSI_STDIO=1 # printf() with the C99 formats
+		)
+		add_compile_options(-mno-ms-bitfields) # bit-fields of packed structs as on Linux
+
+		# px4.exe runs without the DLLs of the compiler
+		add_link_options($<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:-static>)
+	endif()
+
+	# The warning level comes from px4_add_common_flags(), see windows_msvc_options.cmake
+	if(MSVC)
+		add_compile_options(
+			/utf-8
+			/bigobj
+			/permissive-
+			/Zc:__cplusplus
+			/Zc:inline
+			/Zc:preprocessor
 		)
 	endif()
-	set(${out_var} "${${out_var}}" PARENT_SCOPE)
-endfunction()
 
-function(px4_posix_windows_configure_link_templates)
-	if(MSVC)
-		return()
+	if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+		add_compile_options(
+			/w14302 /w14311 /w14312 # a pointer cut to 32 bits: long has 32 bits here
+
+			/wd4127 # conditional expression is constant
+			/wd4200 # flexible array members
+			/wd4201 # anonymous structs
+			/wd4244 /wd4245 /wd4267 /wd4305 /wd4310 # conversions, -Wconversion is off for GCC too
+			/wd4324 # padding from alignas
+		)
 	endif()
 
-	# PX4 links many static archives with cross-archive symbol cycles
-	# (uORB <-> platform <-> modules, winsock referenced from both daemon
-	# server and uxrce_dds_client). GNU ld's default single-pass static
-	# archive resolution can leave unresolved WinSock import symbols.
-	# Wrap <LINK_LIBRARIES> in a group so ld rescans until convergence.
-	string(REPLACE "<LINK_LIBRARIES>" "-Wl,--start-group <LINK_LIBRARIES> -Wl,--end-group"
-		CMAKE_CXX_LINK_EXECUTABLE "${CMAKE_CXX_LINK_EXECUTABLE}")
-	string(REPLACE "<LINK_LIBRARIES>" "-Wl,--start-group <LINK_LIBRARIES> -Wl,--end-group"
-		CMAKE_C_LINK_EXECUTABLE "${CMAKE_C_LINK_EXECUTABLE}")
+	# The POSIX layer. Every source file sees its headers in front of those of the compiler.
+	add_subdirectory(${PX4_SOURCE_DIR}/platforms/posix/src/px4/windows ${PX4_BINARY_DIR}/platforms/posix/src/px4/windows)
+	include_directories(BEFORE SYSTEM $<TARGET_PROPERTY:px4_windows_posix,INTERFACE_INCLUDE_DIRECTORIES>)
+	add_compile_definitions($<TARGET_PROPERTY:px4_windows_posix,INTERFACE_COMPILE_DEFINITIONS>)
 
-	set(CMAKE_CXX_LINK_EXECUTABLE "${CMAKE_CXX_LINK_EXECUTABLE}" PARENT_SCOPE)
-	set(CMAKE_C_LINK_EXECUTABLE "${CMAKE_C_LINK_EXECUTABLE}" PARENT_SCOPE)
 endfunction()
 
-function(px4_posix_windows_configure_target target_name)
-	target_include_directories(${target_name}
-		PRIVATE
-			${PX4_POSIX_WINDOWS_PRIVATE_INCLUDE_DIR}
+#=============================================================================
+#
+#	px4_windows_configure_executable
+#
+#	Link settings of px4.exe.
+#
+#	Usage:
+#		px4_windows_configure_executable(<target>)
+#
+function(px4_windows_configure_executable target)
+
+	set(root ${PX4_SOURCE_DIR}/platforms/posix/src/px4/windows)
+	target_include_directories(${target} PRIVATE ${root}/include)
+	target_sources(${target} PRIVATE
+		${root}/shell/shell.cpp
+		${root}/shell/embedded_backend_stub.cpp
 	)
+	target_link_libraries(${target} PRIVATE px4_windows_posix)
 
-	set_target_properties(${target_name} PROPERTIES ENABLE_EXPORTS ON)
+	if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+		target_sources(${target} PRIVATE ${root}/px4.manifest)
+		set_target_properties(${target} PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 
-	if(MSVC)
-		set_target_properties(${target_name} PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
-		target_compile_options(${target_name} PRIVATE /bigobj)
-
-		# Reproducible builds: zero out the PE COFF TimeDateStamp and the debug
-		# directory timestamp so byte-identical sources produce a byte-identical
-		# px4.exe. Without /Brepro every link embeds time(NULL), making CI
-		# artifact diffing and supply-chain hashing meaningless.
-		target_compile_options(${target_name} PRIVATE /Brepro)
-		target_link_options(${target_name} PRIVATE /Brepro)
-
-		# WINDOWS_EXPORT_ALL_SYMBOLS only scans objects owned directly by
-		# px4.exe. Dynamic .px4mod modules also need host APIs that come from
-		# PX4 static libraries, so export those entry points explicitly.
-		foreach(host_export IN LISTS PX4_POSIX_WINDOWS_DYNAMIC_MODULE_HOST_EXPORTS)
-			target_link_options(${target_name} PRIVATE "/EXPORT:${host_export}")
+		# the modules loaded at run time also use these, which come from a static library
+		foreach(symbol px4_log_error px4_log_info px4_log_modulename px4_log_warn)
+			target_link_options(${target} PRIVATE LINKER:/EXPORT:${symbol})
 		endforeach()
+
+		# the same input gives the same file: no time of the link in it
+		target_link_options(${target} PRIVATE LINKER:/Brepro LINKER:/INCREMENTAL:NO LINKER:/OPT:REF LINKER:/OPT:ICF)
+
 	else()
-		# Force an import library (`libpx4.dll.a`) to be generated alongside
-		# px4.exe so DYNAMIC `.px4mod` modules can link against it.
-		target_link_options(${target_name} PRIVATE -Wl,--export-all-symbols)
+		target_sources(${target} PRIVATE ${root}/px4.rc)
+		set_source_files_properties(${root}/px4.rc PROPERTIES OBJECT_DEPENDS ${root}/px4.manifest)
+		target_link_options(${target} PRIVATE LINKER:--export-all-symbols)
 
-		# Route bare WinSock calls through socket_wrap.cpp so WSAGetLastError()
-		# is translated into errno before PX4 logs strerror(errno).
-		target_link_options(${target_name} PRIVATE
-			-Wl,--wrap=socket
-			-Wl,--wrap=bind
-			-Wl,--wrap=listen
-			-Wl,--wrap=accept
-			-Wl,--wrap=connect
-			-Wl,--wrap=setsockopt
-			-Wl,--wrap=shutdown
-			-Wl,--wrap=recv
-			-Wl,--wrap=send
-			-Wl,--wrap=recvfrom
-			-Wl,--wrap=sendto
-			-Wl,--wrap=strerror
-		)
+		# ld reads every static library once, and those of PX4 need each other
+		set(CMAKE_CXX_LINK_EXECUTABLE "${CMAKE_CXX_LINK_EXECUTABLE}")
+		string(REPLACE "<LINK_LIBRARIES>" "-Wl,--start-group <LINK_LIBRARIES> -Wl,--end-group"
+			CMAKE_CXX_LINK_EXECUTABLE "${CMAKE_CXX_LINK_EXECUTABLE}")
+		set(CMAKE_CXX_LINK_EXECUTABLE "${CMAKE_CXX_LINK_EXECUTABLE}" PARENT_SCOPE)
 	endif()
 
-	# Make ctest run `wine px4.exe ...` transparently.
-	find_program(_px4_wine NAMES wine wine64)
-	if(_px4_wine)
-		set_target_properties(${target_name} PROPERTIES CROSSCOMPILING_EMULATOR "${_px4_wine}")
+	# run the tests of a cross build with Wine
+	if(CMAKE_CROSSCOMPILING AND NOT CMAKE_HOST_WIN32)
+		find_program(PX4_WINE NAMES wine wine64)
+
+		if(PX4_WINE)
+			set_target_properties(${target} PROPERTIES CROSSCOMPILING_EMULATOR ${PX4_WINE})
+		endif()
 	endif()
+
 endfunction()
 
-function(px4_posix_windows_link_libraries target_name)
-	# Keep Win32 import libs at the end of the link line. This is ordering
-	# only: every PX4 static archive has already been scanned before these
-	# are used to resolve platform symbols.
-	target_link_libraries(${target_name}
-		PRIVATE
-			ws2_32
-			iphlpapi
-			dbghelp
-			psapi
-			winmm    # timeBeginPeriod / timeEndPeriod for 1 ms timer resolution
+#=============================================================================
+#
+#	px4_windows_create_command_links
+#
+#	Create a hard link to the executable for every module command. Symbolic
+#	links need a privilege on Windows, hard links don't.
+#
+#	Usage:
+#		px4_windows_create_command_links(<target> <name>...)
+#
+function(px4_windows_create_command_links target)
+
+	string(JOIN "\n" names ${ARGN})
+	file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/px4_commands.txt CONTENT "${names}\n" NEWLINE_STYLE UNIX)
+
+	add_custom_command(TARGET ${target}
+		POST_BUILD
+		COMMAND ${CMAKE_COMMAND}
+			-DEXECUTABLE=$<TARGET_FILE:${target}>
+			-DNAMES_FILE=${CMAKE_CURRENT_BINARY_DIR}/px4_commands.txt
+			-P ${PX4_SOURCE_DIR}/platforms/posix/cmake/windows_command_links.cmake
+		VERBATIM
 	)
 
-	if(NOT MSVC)
-		target_link_libraries(${target_name} PRIVATE winpthread)
-	endif()
 endfunction()
 
-# Wire up the shim unit tests under platforms/posix/src/px4/windows/tests
-# when CMake testing is configured. The tests are gated to Windows hosts.
-function(px4_posix_windows_add_tests)
-	if(NOT BUILD_TESTING)
-		return()
+#=============================================================================
+#
+#	px4_windows_make_generator
+#
+#	ExternalProject_Add() arguments that select a generator based on make for
+#	a nested project. The build of Micro-XRCE-DDS-Client configures itself again
+#	in the directory it is building in. Ninja keeps its log there open, which
+#	that second configure replaces, and Windows refuses to replace an open file.
+#
+#	Usage:
+#		px4_windows_make_generator(<out-var>)
+#
+function(px4_windows_make_generator out_var)
+
+	if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+		set(${out_var} CMAKE_GENERATOR "NMake Makefiles" PARENT_SCOPE)
+	else()
+		find_program(PX4_MINGW_MAKE NAMES mingw32-make make REQUIRED)
+		set(${out_var} CMAKE_GENERATOR "MinGW Makefiles" CMAKE_ARGS -DCMAKE_MAKE_PROGRAM=${PX4_MINGW_MAKE} PARENT_SCOPE)
 	endif()
-	add_subdirectory(${PX4_POSIX_WINDOWS_ROOT}/tests
-		${CMAKE_BINARY_DIR}/platforms/posix/src/px4/windows/tests)
+
+endfunction()
+
+#=============================================================================
+#
+#	px4_windows_link_directory
+#
+#	Create a junction: a link to a directory that needs no privilege, which
+#	symbolic links do.
+#
+#	Usage:
+#		px4_windows_link_directory(<directory> <link>)
+#
+function(px4_windows_link_directory directory link)
+
+	if(NOT EXISTS ${link})
+		file(TO_NATIVE_PATH ${directory} directory)
+		file(TO_NATIVE_PATH ${link} native_link)
+		execute_process(COMMAND cmd /c mklink /J ${native_link} ${directory} OUTPUT_QUIET RESULT_VARIABLE result)
+
+		if(NOT result EQUAL 0)
+			message(FATAL_ERROR "Could not link ${link} to ${directory}")
+		endif()
+	endif()
+
 endfunction()

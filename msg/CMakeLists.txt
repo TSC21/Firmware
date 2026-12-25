@@ -467,11 +467,7 @@ add_custom_command(
 	)
 
 add_library(uorb_msgs ${uorb_headers} ${msg_out_path}/uORBTopics.hpp ${uorb_sources} ${msg_source_out_path}/uORBTopics.cpp ${uorb_message_fields_cpp_file})
-
-if(NOT MSVC)
-	target_link_libraries(uorb_msgs PRIVATE m)
-endif()
-
+target_link_libraries(uorb_msgs PRIVATE m)
 add_dependencies(uorb_msgs prebuild_targets uorb_headers)
 
 if(CONFIG_LIB_CDRSTREAM)
