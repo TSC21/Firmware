@@ -395,7 +395,7 @@ int UnixSocket::open_pipes()
 {
 	const HANDLE writer = open_pipe((_server_pipes + L"-to-server").c_str(), false, false);
 	const DWORD writer_error = GetLastError();
-	const HANDLE reader = writer == INVALID_HANDLE_VALUE ? writer : open_pipe((_server_pipes + L"-to-client").c_str(), true, false);
+	const HANDLE reader = writer == INVALID_HANDLE_VALUE ? writer : open_pipe((_server_pipes + L"-to-klient").c_str(), true, false);
 	const DWORD error = writer == INVALID_HANDLE_VALUE ? writer_error : GetLastError();
 
 	if (reader != INVALID_HANDLE_VALUE) {
