@@ -1,0 +1,28 @@
+name: What runs after a time limit
+# Fork only. Does a step with "if: failure()" run after the limit of the job, and after the limit of a step?
+on:
+  push:
+    branches:
+    - 'ci/flight-*'
+permissions:
+  contents: read
+jobs:
+  limit-of-job:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - run: sleep 150
+      - if: failure()
+        run: echo "::error title=Help::failure() is true after the limit of the job"
+      - if: cancelled()
+        run: echo "::error title=Help::cancelled() is true after the limit of the job"
+  limit-of-step:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: sleep 150
+        timeout-minutes: 1
+      - if: failure()
+        run: echo "::error title=Help::failure() is true after the limit of a step"
+      - if: cancelled()
+        run: echo "::error title=Help::cancelled() is true after the limit of a step"
