@@ -66,6 +66,8 @@
 
 #include "thread.h"
 
+#include <px4_posix/host.h>
+
 #include <errno.h>
 #include <limits.h>
 #include <process.h>
@@ -73,6 +75,7 @@
 #include <string.h>
 
 #include <algorithm>
+#include <exception>
 #include <new>
 
 #ifndef _MSC_VER
@@ -352,6 +355,13 @@ unsigned __stdcall run(void *record)
 {
 	Thread &self = *static_cast<Thread *>(record);
 	TlsSetValue(record_index(), &self);
+#ifdef _MSC_VER
+
+	if (px4_posix_get_host()) {
+		std::set_terminate(px4_posix_abort); // for this thread. The one of the runtime ends the host
+	}
+
+#endif
 	call_start(self);
 	finish(self);
 	leave_process(self);

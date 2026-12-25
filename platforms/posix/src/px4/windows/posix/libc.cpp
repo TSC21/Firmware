@@ -320,10 +320,11 @@ char *px4_posix_dirname(char *path)
 
 // ---------------------------------------------------------------------------------------- <stdlib.h>
 
-#if defined(__MINGW32__) && !defined(_UCRT)
+#ifdef __MINGW32__
 /**
- * With msvcrt.dll a program ends in abort() like one that has returned 3. The headers of mingw-w64 do
- * not let another header hide the function, so this one takes its place in the linker.
+ * The one of the runtime ends the host of a library, and with msvcrt.dll a program ends like one that has
+ * returned 3. The headers of mingw-w64 do not let another header hide it, so this one takes its place in
+ * the linker.
  */
 extern "C" void abort(void) { px4_posix_abort(); }
 #endif

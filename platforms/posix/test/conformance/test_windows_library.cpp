@@ -322,6 +322,28 @@ TEST(WindowsLibrary, TheHostDecidesHowAFatalSignalEnds)
 	}
 }
 
+CHILD(aborts_in_a_host)
+{
+	px4_posix_set_host(&host);
+	Thread([&] {
+		if (args[0] == "abort")
+		{
+			abort();
+		}
+
+		throw 1;
+	}).join();
+	return 1;
+}
+
+TEST(WindowsLibrary, TheHostDecidesHowAbortEnds)
+{
+	// THEN: abort() and an exception that nobody catches end at the host, and not in the C runtime that it shares
+	for (const char *way : {"abort", "exception"}) {
+		EXPECT_EQ(exit_code(status_of_child(spawn("aborts_in_a_host", {way}))), 128 + SIGABRT) << way;
+	}
+}
+
 CHILD(has_a_fault_in_a_host)
 {
 	// GIVEN: a host with a function for faults, and a library that wants to know of them

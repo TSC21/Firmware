@@ -83,6 +83,9 @@
 #define srandom        px4_runtime_srandom
 #define system         px4_runtime_system
 #define unsetenv       px4_runtime_unsetenv
+#ifdef _MSC_VER // mingw-w64 has more declarations of this one. There the function of the layer has the same name
+#define abort          px4_runtime_abort
+#endif
 
 #if defined(_MSC_VER) && !defined(__clang__)
 #include <../ucrt/stdlib.h> // cl.exe has no #include_next
@@ -119,9 +122,13 @@
 #undef srandom
 #undef system
 #undef unsetenv
+#ifdef _MSC_VER
+#undef abort
+#endif
 
 #include <px4_posix/linkage.h>
 #include <px4_posix/status.h>
+#include <px4_posix/threads.h> // px4_posix_abort()
 
 #include <stddef.h>
 #include <stdint.h> // SIZE_MAX
@@ -158,6 +165,10 @@ int px4_posix_unsetenv(const char *name);
 PX4_POSIX_C_END
 
 PX4_POSIX_INLINE_BEGIN
+
+#ifdef _MSC_VER
+PX4_POSIX_NO_RETURN PX4_POSIX_INLINE void abort(void) { px4_posix_abort(); }
+#endif
 
 PX4_POSIX_INLINE void *aligned_alloc(size_t alignment, size_t size) { return px4_posix_aligned_alloc(alignment, size); }
 PX4_POSIX_INLINE int at_quick_exit(void (*function)(void)) { return px4_posix_at_quick_exit(function); }

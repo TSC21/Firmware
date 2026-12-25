@@ -44,6 +44,9 @@
 #define exit          px4_runtime_exit
 #define quick_exit    px4_runtime_quick_exit
 #define system        px4_runtime_system
+#ifdef _MSC_VER
+#define abort         px4_runtime_abort
+#endif
 
 #if defined(_MSC_VER) && !defined(__clang__)
 #include <../ucrt/process.h> // cl.exe has no #include_next
@@ -58,3 +61,6 @@
 #undef exit
 #undef quick_exit
 #undef system
+#ifdef _MSC_VER
+#undef abort
+#endif
