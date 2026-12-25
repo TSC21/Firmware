@@ -93,8 +93,6 @@ int Socket::ioctl(unsigned long request, void *argument)
 namespace
 {
 
-constexpr int64_t NS_PER_S = 1000000000;
-
 Reference<Socket> find_socket(int fd)
 {
 	return find<Socket>(fd, ENOTSOCK);

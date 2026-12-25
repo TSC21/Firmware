@@ -117,9 +117,8 @@ DWORD Bell::wait(uint32_t seen, const Deadline &deadline, const HANDLE *objects,
 
 		// Nobody tells a waiting thread that the system time was set, or that the computer has slept, which
 		// QueryPerformanceCounter() counts and a relative timer does not: look again every second
-		constexpr int64_t limit = 1000000000;
 		LARGE_INTEGER due;
-		due.QuadPart = -((std::min(left, limit) + 99) / 100);
+		due.QuadPart = -((std::min(left, NS_PER_S) + 99) / 100);
 		SetWaitableTimer(_timer, &due, 0, nullptr, nullptr, FALSE);
 	}
 

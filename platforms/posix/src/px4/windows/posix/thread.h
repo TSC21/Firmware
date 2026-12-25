@@ -212,8 +212,10 @@ inline bool has_passed(const Deadline &deadline)
 
 inline bool is_valid(const struct timespec *time)
 {
-	return time && time->tv_nsec >= 0 && time->tv_nsec < 1000000000;
+	return time && time->tv_nsec >= 0 && time->tv_nsec < NS_PER_S;
 }
+
+struct timespec to_timespec(int64_t ns);
 
 /** The clocks that a wait can use. */
 inline bool can_wait_for(clockid_t clock) { return clock == CLOCK_REALTIME || clock == CLOCK_MONOTONIC; }

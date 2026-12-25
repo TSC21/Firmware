@@ -350,12 +350,12 @@ private:
 
 bool is_valid(const struct timespec &time)
 {
-	return time.tv_sec >= 0 && time.tv_nsec >= 0 && time.tv_nsec < 1000000000;
+	return time.tv_sec >= 0 && time.tv_nsec >= 0 && time.tv_nsec < NS_PER_S;
 }
 
 int64_t nanoseconds(const struct timespec &time)
 {
-	return time.tv_sec < INT64_MAX / 1000000000 ? time.tv_sec * INT64_C(1000000000) + time.tv_nsec : INT64_MAX;
+	return time.tv_sec < INT64_MAX / NS_PER_S ? time.tv_sec * NS_PER_S + time.tv_nsec : INT64_MAX;
 }
 
 /** Each condition has a second name in <poll.h>, for data of a certain priority. */

@@ -58,8 +58,6 @@ using namespace px4_posix::threads;
 namespace
 {
 
-constexpr int64_t NS_PER_S = 1000000000;
-
 struct Timer {
 	uintptr_t id{0};             ///< 0 while nobody uses the entry
 	clockid_t clock;
@@ -73,14 +71,6 @@ SRWLOCK timers_lock = SRWLOCK_INIT; ///< taken before all other locks of the lay
 Timer timers[TIMER_MAX];
 uintptr_t created = 0;
 Thread *service = nullptr;
-
-struct timespec to_timespec(int64_t ns)
-{
-	struct timespec time;
-	time.tv_sec = ns / NS_PER_S;
-	time.tv_nsec = static_cast<long>(ns % NS_PER_S);
-	return time;
-}
 
 /** What the thread of a SIGEV_THREAD timer gets. */
 struct Notification {

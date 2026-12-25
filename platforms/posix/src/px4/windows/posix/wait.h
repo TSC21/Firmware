@@ -82,6 +82,8 @@ struct timespec;
 namespace px4_posix
 {
 
+constexpr int64_t NS_PER_S = 1000000000;
+
 /**
  * A point in time on a clock of <time.h>, in nanoseconds since the epoch of that clock.
  *
