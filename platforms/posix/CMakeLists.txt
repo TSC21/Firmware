@@ -83,6 +83,10 @@ if(WIN32)
 	px4_windows_configure_executable(px4)
 endif()
 
+if(CONFIG_BOARD_EMBED)
+	add_subdirectory(embed)
+endif()
+
 #=============================================================================
 # install
 #

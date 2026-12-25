@@ -43,6 +43,14 @@ menu "Toolchain"
         help
             forces nolockstep behaviour, despite REPLAY env variable
 
+    config BOARD_EMBED
+        bool "Library for embedding in another program"
+        depends on PLATFORM_POSIX
+        help
+            Builds PX4 as a shared library with a C interface next to the px4
+            executable. A simulator or game engine loads it into its own
+            process and drives the simulated time.
+
     config BOARD_LINUX_TARGET
         bool "Linux OS Target"
         depends on PLATFORM_POSIX
