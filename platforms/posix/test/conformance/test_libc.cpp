@@ -679,7 +679,7 @@ TEST(Path, HasAFolderAndAName)
 		const char *path, *folder, *name;
 	} examples[] {
 		{"/usr/lib", "/usr", "lib"}, {"/usr/", "/", "usr"}, {"usr", ".", "usr"}, {"/", "/", "/"}, {".", ".", "."}, {"..", ".", ".."},
-		{"/usr/lib//", "/usr", "lib"}, {"a/b", "a", "b"}, {"", ".", "."}, {"//a", "/", "a"},
+		{"/usr/lib//", "/usr", "lib"}, {"a/b", "a", "b"}, {"", ".", "."}, {"//a", "/", "a"}, {"a\\b/c\\", "a\\b", "c\\"},
 	};
 
 	for (const auto &example : examples) {

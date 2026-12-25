@@ -114,9 +114,14 @@ constexpr Limit process_clock{
 	"A clock is a number, and Windows reads the time of another process only through a handle that somebody has to close"};
 
 constexpr Limit file_names{
-	"open(), mkdir(), rename() and symlink() with a new name that contains one of : ? * < > | \"",
+	"open(), mkdir(), rename() and symlink() with a new name that contains one of \\ : ? * < > | \"",
 	"fail with EILSEQ",
 	"Windows gives these characters a meaning of their own"};
+
+constexpr Limit link_targets{
+	"symlink() and symlinkat() with a target that contains a backslash",
+	"fail with EILSEQ",
+	"In the text of a link, Windows separates names with it"};
 
 constexpr Limit letter_case{
 	"names that differ only in the case of their letters",

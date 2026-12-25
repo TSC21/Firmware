@@ -46,6 +46,7 @@
 #include <dlfcn.h>
 #include <fnmatch.h>
 #include <io.h>
+#include <libgen.h>
 #include <limits.h>
 #include <poll.h>
 #include <pthread.h>
@@ -144,6 +145,17 @@ TEST_F(Windows, NamesHaveTheFormOfWindowsToo)
 	EXPECT_ERRNO(open(path("\xff\xfe").c_str(), O_CREAT | O_RDWR, 0644), EILSEQ);
 	EXPECT_ERRNO(access(path("\xff\xfe").c_str(), F_OK), ENOENT);
 
+	// THEN: such a path has parts too
+	char first[] = "C:\\folder\\file", second[] = "C:\\folder\\file";
+	EXPECT_STREQ(basename(first), "file");
+	EXPECT_STREQ(dirname(second), "C:\\folder");
+
+	// THEN: a link leads to the place that it is told, or it is not made
+	EXPECT_ERRNO(symlink("/missing/../file", path("link").c_str()), ENOENT);
+	EXPECT_ERRNO(symlink("/a?b", path("link").c_str()), ENOENT);
+	EXPECT_ERRNO(symlink("\xff", path("link").c_str()), EILSEQ);
+	EXPECT_EQ(names_in(folder()), std::vector<std::string> {"file"});
+
 	// THEN: a link can lead to another computer
 	if (symlink("//localhost/missing/folder", path("link").c_str()) == 0) {
 		char target[100] {};
@@ -162,7 +174,7 @@ TEST_F(Windows, ABackslashDoesNotLeadOutOfAFolder)
 	ASSERT_NE(getcwd(before, sizeof(before)), nullptr);
 	ASSERT_EQ(chdir(path("in").c_str()), 0);
 
-	for (std::string start : {std::string("./"), std::string("/tmp/"), path("in/")}) {
+	for (std::string start : {std::string(), std::string("./"), std::string("/tmp/"), path("in/")}) {
 		for (const char *inside : {"..\\secret", "folder\\file", "folder/..\\..\\secret", "\\file", "folder\\"}) {
 			const std::string name = start + inside;
 			SCOPED_TRACE(name);
