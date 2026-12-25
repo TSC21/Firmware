@@ -44,6 +44,7 @@
 #include <mstcpip.h>
 #include <mswsock.h>
 
+#include "path.h"
 #include "socket.h"
 
 #include <fcntl.h>
@@ -101,6 +102,45 @@ IN_ADDR *ipv4_in(sockaddr *address)
 
 	IN6_ADDR &ipv6 = reinterpret_cast<sockaddr_in6 *>(address)->sin6_addr;
 	return IN6_IS_ADDR_V4MAPPED(&ipv6) ? reinterpret_cast<IN_ADDR *>(&ipv6.s6_addr[12]) : nullptr;
+}
+
+/**
+ * send() for a stream under Wine.
+ *
+ * If a block fits only in part, send() reports all of it on both systems, and the rest is sent later. Windows keeps
+ * this promise, Wine from version 10 on does not. There the calling thread has to send the rest. If there is room
+ * again while that thread ends, the server hands the rest to it all the same and forgets it with the thread
+ * (async_terminate() in server/async.c, clear_apc_queue() in server/thread.c). What Linux and the server see then:
+ *
+ *   sendmsg(8388608 bytes) = 2613675                      nobody calls it again, but send() returns 8388608
+ *   01e4: send_socket( flags=00000003, ... ) = PENDING    the rest, for thread 01e4
+ *   01e4: terminate_thread( handle=fffffffe, exit_code=0 )
+ *   activating write queue for socket 0x59ec4f1a1e80
+ *   01e4: *killed* exit_code=0
+ *
+ * An overlapped send that is cancelled tells how much is sent, and leaves nothing behind. Only under Wine, though:
+ * Windows reports nothing then and sends the block all the same, so it would arrive twice.
+ */
+int send_what_fits(SOCKET socket, const char *data, int size, int flags)
+{
+	WSABUF buffer{static_cast<ULONG>(size), const_cast<char *>(data)};
+	OVERLAPPED operation{};
+	const int result = WSASend(socket, &buffer, 1, nullptr, flags, &operation, nullptr);
+
+	if (result != 0 && WSAGetLastError() != WSA_IO_PENDING) {
+		return SOCKET_ERROR;
+	}
+
+	while (!HasOverlappedIoCompleted(&operation)) { // a cancel has no effect while Wine is about to send more
+		CancelIoEx(reinterpret_cast<HANDLE>(socket), &operation);
+	}
+
+	if (result != 0 && operation.InternalHigh == 0) {
+		WSASetLastError(WSAEWOULDBLOCK);
+		return SOCKET_ERROR;
+	}
+
+	return static_cast<int>(operation.InternalHigh);
 }
 
 } // namespace
@@ -167,8 +207,9 @@ private:
 	static InternetSocket *_list;
 	InternetSocket *_next{nullptr};
 
-	SRWLOCK _lock = SRWLOCK_INIT; ///< held to close the socket, shared by those who use it
-	SOCKET _socket;               ///< INVALID_SOCKET after close(). Winsock then fails with WSAENOTSOCK
+	const bool _is_stream_of_wine; ///< see send_what_fits()
+	SRWLOCK _lock = SRWLOCK_INIT;  ///< held to close the socket, shared by those who use it
+	SOCKET _socket;                ///< INVALID_SOCKET after close(). Winsock then fails with WSAENOTSOCK
 
 	std::atomic<State> _state{State::idle};
 	std::atomic<int> _error{0};               ///< errno of a connection that failed
@@ -185,6 +226,7 @@ InternetSocket *InternetSocket::_list = nullptr;
 
 InternetSocket::InternetSocket(SOCKET socket, int socket_domain, int socket_type, int socket_protocol, int open_flags) :
 	Socket(socket_domain, socket_type, socket_protocol, open_flags),
+	_is_stream_of_wine(socket_type == SOCK_STREAM && is_wine()),
 	_socket(socket)
 {
 	u_long on = 1;
@@ -576,7 +618,8 @@ ssize_t InternetSocket::send(const void *buffer, size_t count, int send_flags, c
 	const Use use(*this);
 	const char *const data = static_cast<const char *>(buffer);
 	const int size = static_cast<int>(count);
-	const int result = receiver ? sendto(_socket, data, size, send_flags, receiver, static_cast<int>(length))
+	const int result = _is_stream_of_wine ? send_what_fits(_socket, data, size, send_flags)
+			   : receiver ? sendto(_socket, data, size, send_flags, receiver, static_cast<int>(length))
 			   : ::send(_socket, data, size, send_flags);
 	const int error = result == SOCKET_ERROR ? WSAGetLastError() : 0;
 	_send_failed = error == WSAEWOULDBLOCK;
