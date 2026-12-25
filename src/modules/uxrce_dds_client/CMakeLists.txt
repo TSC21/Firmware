@@ -82,12 +82,21 @@ else()
 		set(uclient_profile_udp ON)
 	endif()
 
+	set(microxrceddsclient_library ${CMAKE_CURRENT_BINARY_DIR}/${lib_dir}/${CMAKE_STATIC_LIBRARY_PREFIX}microxrcedds_client${CMAKE_STATIC_LIBRARY_SUFFIX})
+	set(microcdr_library ${CMAKE_CURRENT_BINARY_DIR}/${lib_dir}/${CMAKE_STATIC_LIBRARY_PREFIX}microcdr${CMAKE_STATIC_LIBRARY_SUFFIX})
+
+	set(microxrceddsclient_generator)
+	if(WIN32 AND CMAKE_HOST_WIN32)
+		px4_windows_make_generator(microxrceddsclient_generator)
+	endif()
+
 	include(ExternalProject)
 	ExternalProject_Add(
 		libmicroxrceddsclient_project
 		PREFIX      ${microxrceddsclient_build_dir}
 		SOURCE_DIR  ${microxrceddsclient_src_dir}
 		INSTALL_DIR ${CMAKE_CURRENT_BINARY_DIR}
+		${microxrceddsclient_generator}
 		CMAKE_CACHE_ARGS
 			-DCMAKE_CXX_COMPILER:FILEPATH=${CMAKE_CXX_COMPILER}
 			-DCMAKE_C_COMPILER:FILEPATH=${CMAKE_C_COMPILER}
@@ -109,8 +118,8 @@ else()
 			-DCMAKE_INSTALL_PREFIX:PATH=${CMAKE_CURRENT_BINARY_DIR}
 			-DCMAKE_PREFIX_PATH:PATH=${CMAKE_CURRENT_BINARY_DIR}
 			-DCMAKE_TOOLCHAIN_FILE:STRING=${microxrceddsclient_toolchain}
-		BUILD_BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/${lib_dir}/libmicroxrcedds_client.a
-		BUILD_BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/${lib_dir}/libmicrocdr.a
+		BUILD_BYPRODUCTS ${microxrceddsclient_library}
+		BUILD_BYPRODUCTS ${microcdr_library}
 		DEPENDS prebuild_targets git_micro_xrce_dds_client
 		LOG_CONFIGURE true
 		LOG_BUILD true
@@ -120,12 +129,12 @@ else()
 
 	add_library(libmicroxrceddsclient STATIC IMPORTED GLOBAL)
 	set_target_properties(libmicroxrceddsclient
-		PROPERTIES IMPORTED_LOCATION ${CMAKE_CURRENT_BINARY_DIR}/${lib_dir}/libmicroxrcedds_client.a
+		PROPERTIES IMPORTED_LOCATION ${microxrceddsclient_library}
 	)
 
 	add_library(libmicrocdr STATIC IMPORTED GLOBAL)
 	set_target_properties(libmicrocdr
-		PROPERTIES IMPORTED_LOCATION ${CMAKE_CURRENT_BINARY_DIR}/${lib_dir}/libmicrocdr.a
+		PROPERTIES IMPORTED_LOCATION ${microcdr_library}
 	)
 
 	add_library(microxrceddsclient INTERFACE)

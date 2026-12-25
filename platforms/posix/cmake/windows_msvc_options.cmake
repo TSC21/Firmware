@@ -1,0 +1,211 @@
+############################################################################
+#
+#   Copyright (c) 2026 PX4 Development Team. All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions
+# are met:
+#
+# 1. Redistributions of source code must retain the above copyright
+#    notice, this list of conditions and the following disclaimer.
+# 2. Redistributions in binary form must reproduce the above copyright
+#    notice, this list of conditions and the following disclaimer in
+#    the documentation and/or other materials provided with the
+#    distribution.
+# 3. Neither the name PX4 nor the names of its contributors may be
+#    used to endorse or promote products derived from this software
+#    without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+# "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+# LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+# FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+# COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+# INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+# BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
+# OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
+# AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+# LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+# ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+#
+############################################################################
+
+#=============================================================================
+#
+#	cl.exe and clang-cl take the options of cl.exe, while PX4 and most of the
+#	libraries it builds name the options of GCC and Clang. The CMake files keep
+#	that one dialect. Once every target exists, px4_msvc_translate_targets()
+#	rewrites the options of all of them (called from finalize.cmake).
+#
+#	clang-cl accepts every option of Clang behind /clang:, so it compiles with
+#	the same options as Clang elsewhere. cl.exe gets the equivalent where it has
+#	one, and nothing where it hasn't.
+#
+
+# Warnings of GCC and Clang with an equivalent in cl.exe: -Wno-<name> becomes /wd<numbers>
+set(PX4_MSVC_WARNINGS
+	array-bounds:4789
+	deprecated-declarations:4996
+	empty-body:4390
+	enum-compare:5054
+	implicit-fallthrough:5262
+	implicit-function-declaration:4013
+	incompatible-pointer-types:4133
+	maybe-uninitialized:4701,4703
+	narrowing:4838
+	overloaded-virtual:4263,4264
+	return-type:4715,4716
+	shadow:4456,4457,4458,4459
+	sign-compare:4018,4388,4389
+	switch:4061,4062
+	type-limits:4296
+	uninitialized:4700,4701,4703
+	unknown-pragmas:4068
+	unused:4100,4101,4102,4189,4505
+	unused-but-set-parameter:4100
+	unused-but-set-variable:4189
+	unused-function:4505
+	unused-parameter:4100
+	unused-variable:4101,4189
+)
+
+# px4_msvc_translate_options(<out-var> <option>...)
+function(px4_msvc_translate_options out_var)
+	set(result)
+	set(is_forced_include FALSE)
+
+	foreach(option IN LISTS ARGN)
+		# $<$<COMPILE_LANGUAGE:C>:-Woption>
+		set(before "")
+		set(after "")
+
+		if(option MATCHES "^(\\$<\\$<COMPILE_LANGUAGE:[A-Z]+>:)(.*)>$")
+			set(before "${CMAKE_MATCH_1}")
+			set(option "${CMAKE_MATCH_2}")
+			set(after ">")
+		endif()
+
+		set(translated)
+
+		if(is_forced_include)
+			set(translated "/FI${option}")
+			set(is_forced_include FALSE)
+
+		elseif(option STREQUAL "-include")
+			set(is_forced_include TRUE)
+
+		# an option of cl.exe, one that both have, or not a plain option
+		elseif(option MATCHES "^(/|-[DUI]|[^-])")
+			set(translated "${option}")
+
+		elseif(option MATCHES "^-O[0g]$")
+			set(translated /Od)
+
+		elseif(option MATCHES "^-O[1s]$")
+			set(translated /O1)
+
+		elseif(option MATCHES "^-O[23]$")
+			set(translated /O2)
+
+		elseif(option STREQUAL "-Wall")
+			set(translated /W4) # -Wall is every warning there is for cl.exe, and -Weverything for clang-cl
+
+		elseif(option STREQUAL "-Werror")
+			set(translated /WX)
+
+		elseif(option STREQUAL "-Wno-error")
+			set(translated /WX-)
+
+		elseif(option STREQUAL "-fsanitize=address")
+			set(translated /fsanitize=address)
+
+		elseif(option MATCHES "^-(Wextra|g[0-9]?|fPIC)$")
+			# part of /W4, set by CMAKE_MSVC_DEBUG_INFORMATION_FORMAT, always the case
+
+		elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+			if(option MATCHES "^-W")
+				set(translated "${option}")
+			elseif(option MATCHES "^-[fm]")
+				set(translated "/clang:${option}")
+			endif()
+
+		elseif(option STREQUAL "-fno-rtti")
+			set(translated /GR-)
+
+		# With /WX every warning of cl.exe is an error, so -Wno-error=<name> turns it off as well
+		elseif(option MATCHES "^-Wno-(error=)?(.+)$")
+			if(PX4_MSVC_WARNINGS MATCHES "(^|;)${CMAKE_MATCH_2}:([0-9,]+)")
+				string(REPLACE "," ";/wd" translated "/wd${CMAKE_MATCH_2}")
+			endif()
+		endif()
+
+		foreach(item IN LISTS translated)
+			list(APPEND result "${before}${item}${after}")
+		endforeach()
+	endforeach()
+
+	set(${out_var} "${result}" PARENT_SCOPE)
+endfunction()
+
+# px4_msvc_translate_targets(<directory>): all targets of the directory and of those below it
+function(px4_msvc_translate_targets directory)
+	get_property(targets DIRECTORY ${directory} PROPERTY BUILDSYSTEM_TARGETS)
+
+	foreach(target IN LISTS targets)
+		foreach(property COMPILE_OPTIONS INTERFACE_COMPILE_OPTIONS)
+			get_property(options TARGET ${target} PROPERTY ${property})
+
+			if(options)
+				px4_msvc_translate_options(options ${options})
+				set_property(TARGET ${target} PROPERTY ${property} "${options}")
+			endif()
+		endforeach()
+
+		get_property(type TARGET ${target} PROPERTY TYPE)
+
+		if(type MATCHES "^(INTERFACE_LIBRARY|UTILITY)$")
+			continue()
+		endif()
+
+		# GCC and Clang accept the designated initializers of C++20 in C++17, cl.exe doesn't
+		if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+			set_property(TARGET ${target} PROPERTY CXX_STANDARD 20)
+		endif()
+
+		# options of single source files
+		get_property(sources TARGET ${target} PROPERTY SOURCES)
+		get_property(source_dir TARGET ${target} PROPERTY SOURCE_DIR)
+
+		foreach(source IN LISTS sources)
+			get_filename_component(source "${source}" ABSOLUTE BASE_DIR ${source_dir})
+
+			# generated files and generator expressions have none
+			if(NOT EXISTS "${source}")
+				continue()
+			endif()
+
+			foreach(property COMPILE_OPTIONS COMPILE_FLAGS)
+				get_source_file_property(options ${source} TARGET_DIRECTORY ${target} ${property})
+
+				if(options)
+					separate_arguments(options)
+					px4_msvc_translate_options(options ${options})
+
+					if(property STREQUAL "COMPILE_FLAGS")
+						string(REPLACE ";" " " options "${options}")
+					endif()
+
+					set_source_files_properties(${source} TARGET_DIRECTORY ${target}
+						PROPERTIES ${property} "${options}")
+				endif()
+			endforeach()
+		endforeach()
+	endforeach()
+
+	get_property(subdirectories DIRECTORY ${directory} PROPERTY SUBDIRECTORIES)
+
+	foreach(subdirectory IN LISTS subdirectories)
+		px4_msvc_translate_targets(${subdirectory})
+	endforeach()
+endfunction()
