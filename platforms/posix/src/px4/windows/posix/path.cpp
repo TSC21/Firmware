@@ -45,6 +45,7 @@
 #include <px4_posix/files.h>
 #include <px4_posix/host.h>
 
+#include <ctype.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <stdlib.h>
@@ -323,15 +324,10 @@ std::string to_posix(std::wstring name)
 	return to_utf8(name);
 }
 
-bool take_backslashes(std::wstring &path)
+bool is_windows_path(const char *path)
 {
-	const bool is_of_windows = path[0] == L'\\' || (is_drive(path.c_str()) && path[2] == L'\\');
-
-	if (is_of_windows) {
-		std::replace(path.begin(), path.end(), L'\\', L'/');
-	}
-
-	return path.find(L'\\') == std::wstring::npos;
+	const bool has_drive = isalpha(static_cast<unsigned char>(path[0])) && path[1] == ':' && path[2] == '\\';
+	return has_drive || strncmp(path, "\\\\", 2) == 0;
 }
 
 bool translate(int folder, const char *path, Path &result, Purpose purpose)
@@ -353,14 +349,10 @@ bool translate(int folder, const char *path, Path &result, Purpose purpose)
 		return true;
 	}
 
+	const bool has_backslash = strchr(path, '\\') != nullptr && !is_windows_path(path);
 	std::wstring wide;
 
-	if (!to_wide(path, wide)) {
-		errno = purpose == Purpose::create ? EILSEQ : ENOENT;
-		return false;
-	}
-
-	if (!take_backslashes(wide)) {
+	if (has_backslash || !to_wide(path, wide)) {
 		errno = purpose == Purpose::create ? EILSEQ : ENOENT;
 		return false;
 	}
