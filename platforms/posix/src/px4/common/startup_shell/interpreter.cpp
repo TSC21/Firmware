@@ -730,11 +730,7 @@ int Interpreter::wait_for(pid_t process)
 /** Redirections (XCU 2.7). They change the files of the shell, not those of the process. */
 bool Interpreter::redirect(const std::vector<Redirection> &redirections)
 {
-	for (const Redirection &redirection : redirections) {
-		if (!redirect(redirection)) { return false; }
-	}
-
-	return true;
+	return std::all_of(redirections.begin(), redirections.end(), [this](const Redirection & redirection) { return redirect(redirection); });
 }
 
 bool Interpreter::redirect(const Redirection &redirection)

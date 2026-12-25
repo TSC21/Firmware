@@ -253,8 +253,10 @@ private:
 		}
 
 		if (c == '\\') {
-			characters.set(static_cast<unsigned char>(text[i]));
-			return i < text.size() && strchr("\\.*[]^$", text[i++]) != nullptr;
+			const char escaped = text[i]; // the null character at the end
+			characters.set(static_cast<unsigned char>(escaped));
+			++i;
+			return escaped != '\0' && strchr("\\.*[]^$", escaped) != nullptr;
 		}
 
 		if (c == '.') {
@@ -660,7 +662,7 @@ int run_ls(Interpreter &shell, const Words &words)
 	if (!is_folder) { names.push_back(name); }
 
 	while (const dirent *const entry = is_folder ? readdir(folder) : nullptr) {
-		if (entry->d_name[0] != '.') { names.push_back(entry->d_name); }
+		if (entry->d_name[0] != '.') { names.emplace_back(entry->d_name); }
 	}
 
 	if (is_folder) { closedir(folder); }

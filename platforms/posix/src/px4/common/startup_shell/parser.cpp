@@ -367,7 +367,7 @@ CommandPointer Parser::do_group()
 
 Parser::NewCommand Parser::simple_command()
 {
-	const NewCommand result = start(Command::Type::Simple);
+	NewCommand result = start(Command::Type::Simple);
 	bool empty = true;
 
 	for (;; empty = false) {
