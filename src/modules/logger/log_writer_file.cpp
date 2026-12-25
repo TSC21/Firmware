@@ -343,7 +343,12 @@ void LogWriterFile::run()
 		while (!_exit_thread.load()) {
 			bool start = false;
 			pthread_mutex_lock(&_mtx);
-			pthread_cond_wait(&_cv, &_mtx);
+
+			// thread_stop() sets the flag with the lock held and can do so before this thread gets here
+			if (!_exit_thread.load()) {
+				pthread_cond_wait(&_cv, &_mtx);
+			}
+
 			start = _buffers[0]._should_run.load() || _buffers[1]._should_run.load();
 			pthread_mutex_unlock(&_mtx);
 
