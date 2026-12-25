@@ -219,7 +219,7 @@ constexpr int __builtin_ctz(unsigned value) { return std::countr_zero(value); }
 static __inline unsigned __atomic_load_n(const volatile unsigned *object, int order)
 {
 	(void)order;
-	return *object;
+	return (unsigned)_InterlockedOr((volatile long *)object, 0);
 }
 
 static __inline void __atomic_store_n(volatile unsigned *object, unsigned value, int order)
