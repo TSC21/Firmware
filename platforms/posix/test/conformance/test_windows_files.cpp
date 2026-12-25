@@ -594,7 +594,8 @@ CHILD(lives_in_a_host)
 	fprintf(stderr, "error");
 	std::thread([] { exit(7); }).join();
 	const std::string report = std::to_string(failures) + " " + std::to_string(host.status) + " [" + host.text[1] + "] [" + host.text[2] + "]";
-	(void)!write(STDOUT_FILENO, report.data(), report.size());
+	DWORD written; // to the output of the process, because descriptor 1 is that of the library now
+	WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), report.data(), static_cast<DWORD>(report.size()), &written, nullptr);
 	_exit(0);
 }
 
