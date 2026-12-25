@@ -85,6 +85,7 @@ function(px4_msvc_add_options)
 			/wd4702 # code that is never reached: -Wunreachable-code
 			/wd4723 # a division by a float that may be zero
 			/wd4804 /wd4805 # a bool in calculations and comparisons
+			/wd5054 /wd5055 # an enum in calculations with others or with floats, deprecated in C++20 only
 
 			/wd4701 # GCC and Clang know better which variables have no value (-Wmaybe-uninitialized)
 		)
