@@ -300,13 +300,13 @@ TEST_F(FileLock, FcntlLocksCanBeShared)
 	EXPECT_ERRNO(set_lock(fd, F_SETLK, F_WRLCK), {EAGAIN, EACCES});
 
 	// WHEN: the other process ends while this one waits for the exclusive lock
+	const Stopwatch time;
 	Thread release([&] {
 		std::this_thread::sleep_for(std::chrono::milliseconds(50));
 		child.to_child.reset();
 	});
-	const Stopwatch time;
 	EXPECT_EQ(set_lock(fd, F_SETLKW, F_WRLCK), 0);
-	EXPECT_GE(time.ms(), 40);
+	EXPECT_GE(time.ms(), 50);
 	EXPECT_LT(time.ms(), 10000);
 }
 

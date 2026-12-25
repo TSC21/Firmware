@@ -610,14 +610,14 @@ TEST(SocketTimeout, ZeroMeansNoLimit)
 	EXPECT_EQ(set_timeout(pair.first, SO_RCVTIMEO, 0, 20000), 0);
 	EXPECT_EQ(set_timeout(pair.first, SO_RCVTIMEO, 0, 0), 0);
 
+	const Stopwatch time;
 	std::thread sender([&pair] {
 		std::this_thread::sleep_for(std::chrono::milliseconds(150));
 		EXPECT_EQ(send(pair.second, "late", 4, 0), 4);
 	});
 
-	const Stopwatch time;
 	EXPECT_EQ(receive(pair.first, 16), "late");
-	EXPECT_GE(time.ms(), 100);
+	EXPECT_GE(time.ms(), 150);
 	sender.join();
 }
 

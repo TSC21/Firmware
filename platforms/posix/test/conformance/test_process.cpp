@@ -403,11 +403,11 @@ TEST_F(Process, WaitBlocksUntilTheEnd)
 {
 	PipedChild child("echo");
 	EXPECT_EQ(child.hear(), '!');
+	const Stopwatch time;
 	std::thread closer([&child] {
 		std::this_thread::sleep_for(std::chrono::milliseconds(100));
 		child.to_child.reset();
 	});
-	const Stopwatch time;
 	int status = -1;
 	EXPECT_EQ(waitpid(child.pid, &status, 0), child.pid);
 	EXPECT_GE(time.ms(), 100);

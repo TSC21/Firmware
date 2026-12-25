@@ -444,15 +444,15 @@ TEST(Signal, SuspendWaitsWithAMaskOfItsOwn)
 	sigset_t wait_for_first;
 	EXPECT_EQ(sigfillset(&wait_for_first), 0);
 	EXPECT_EQ(sigdelset(&wait_for_first, SIGUSR1), 0);
+	const Stopwatch time;
 	Thread sender([target = pthread_self()] {
 		std::this_thread::sleep_for(std::chrono::milliseconds(50));
 		EXPECT_EQ(pthread_kill(target, SIGUSR1), 0);
 	});
-	const Stopwatch time;
 	EXPECT_ERRNO(sigsuspend(&wait_for_first), EINTR);
 
 	// THEN: only that one ends the wait, and the old mask is back
-	EXPECT_GE(time.ms(), 40);
+	EXPECT_GE(time.ms(), 50);
 	EXPECT_EQ(Handler::calls, 1);
 	EXPECT_TRUE(is_blocked(SIGUSR1));
 	EXPECT_TRUE(is_pending(SIGUSR2));
