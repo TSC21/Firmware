@@ -46,6 +46,7 @@
 #include <poll.h>
 #include <px4_posix/descriptors.h>
 #include <signal.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/uio.h>
@@ -54,6 +55,7 @@
 #include <termios.h>
 #include <time.h>
 
+#include <algorithm>
 #include <atomic>
 #include <thread>
 #include <vector>
@@ -497,6 +499,62 @@ TEST(WindowsDescriptor, TheRuntimeCanCloseADescriptor)
 	ASSERT_NE(stream, nullptr);
 	EXPECT_EQ(fclose(stream), 0);
 	EXPECT_ERRNO(fcntl(second, F_GETFD), EBADF);
+}
+
+/** Waits for its input like the shell of px4, and writes down what it has seen. */
+CHILD(listens)
+{
+	const std::string &file = args.at(0);
+	Findings findings;
+	pollfd entry{STDIN_FILENO, POLLIN, 0};
+	int waiting = -1;
+	CHECK_IN_CHILD(poll(&entry, 1, 50) == 0);
+	CHECK_IN_CHILD(ioctl(STDIN_FILENO, FIONREAD, &waiting) == 0 && waiting == 0);
+	conformance::write_file(file + ".ready", "");
+	CHECK_IN_CHILD(poll(&entry, 1, 20000) == 1 && entry.revents & POLLIN);
+	char line[80] {};
+	CHECK_IN_CHILD(fgets(line, sizeof(line), stdin) != nullptr && strcmp(line, "shutdown\n") == 0);
+	CHECK_IN_CHILD(getchar() == EOF && feof(stdin));
+	conformance::write_file(file + ".new", std::to_string(findings.result()));
+	return rename((file + ".new").c_str(), file.c_str());
+}
+
+/** Files in a folder of the test. */
+class WineInput : public conformance::TempFolder
+{
+};
+
+TEST_F(WineInput, CanBeAPipeOfTheHost)
+{
+	const char *const loader = getenv("WINELOADER");
+
+	if (wine_version() == 0 || loader == nullptr) {
+		GTEST_SKIP() << "Windows has only pipes of its own";
+	}
+
+	// GIVEN: a shell of Linux that runs `(...; echo shutdown) | wine program`. Wine starts it, but gives no handle of it
+	const auto host_path = [](std::string path) {
+		std::replace(path.begin(), path.end(), '\\', '/');
+		return path.substr(path.find(":/") + 1); // Z:/ is the root folder, and Wine writes its own path as \??\Z:\...
+	};
+	const std::string file = host_path(path("result"));
+	std::string line = "sh -c \"(while [ ! -e '" + file + ".ready' ]; do sleep 0.01; done; echo shutdown) | '" + host_path(loader) + "' '"
+			   + conformance::program() + "' --child listens '" + file + "'\"";
+	STARTUPINFOA start{};
+	start.cb = sizeof(start);
+	PROCESS_INFORMATION process{};
+	ASSERT_TRUE(CreateProcessA("Z:\\bin\\sh", &line[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &start, &process)) << GetLastError();
+
+	// WHEN: the program has waited for the line and has read it
+	const Stopwatch time;
+
+	while (!conformance::exists(path("result")) && time.seconds() < 30) {
+		usleep(10000);
+	}
+
+	// THEN: it has seen nothing before, then the line, and then the end of the input
+	ASSERT_TRUE(conformance::exists(path("result")));
+	EXPECT_EQ(conformance::read_file(path("result")), "0") << "is the line of the first check that failed";
 }
 
 TEST(WindowsDescriptor, TheLastNumberIsThatOfTheRuntime)
