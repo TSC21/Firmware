@@ -117,16 +117,20 @@
 #define MSP_MODE_AUTOTRIM    29
 #define MSP_CMD_DISPLAYPORT 182
 
+// The bytes of the messages: no compiler may leave a gap between two fields
+#pragma pack(push, 1)
+
 struct msp_esc_sensor_data_t {
 	uint8_t motor_count;
 	uint8_t temperature;
 	uint16_t rpm;
-} __attribute__((packed));
+};
 
 struct msp_esc_sensor_data_dji_t {
 	uint8_t temperature;
 	uint16_t rpm;
-} __attribute__((packed));
+};
+static_assert(sizeof(msp_esc_sensor_data_dji_t) == 3, "size on the wire");
 
 struct msp_motor_telemetry_t {
 	uint8_t motor_count;
@@ -136,20 +140,22 @@ struct msp_motor_telemetry_t {
 	uint16_t voltage;
 	uint16_t current;
 	uint16_t consumption;
-} __attribute__((packed));
+};
+static_assert(sizeof(msp_motor_telemetry_t) == 14, "size on the wire");
 
 // MSP_API_VERSION reply
 struct msp_api_version_t {
 	uint8_t protocolVersion;
 	uint8_t APIMajor;
 	uint8_t APIMinor;
-} __attribute__((packed));
+};
 
 
 // MSP_FC_VARIANT reply
 struct msp_fc_variant_t {
 	char flightControlIdentifier[4];
-} __attribute__((packed));
+};
+static_assert(sizeof(msp_fc_variant_t) == 4, "size on the wire");
 
 
 // MSP_FC_VERSION reply
@@ -157,14 +163,14 @@ struct msp_fc_version_t {
 	uint8_t versionMajor;
 	uint8_t versionMinor;
 	uint8_t versionPatchLevel;
-} __attribute__((packed));
+};
 
 
 // MSP_BOARD_INFO reply
 struct msp_board_info_t {
 	char     boardIdentifier[4];
 	uint16_t hardwareRevision;
-} __attribute__((packed));
+};
 
 
 // MSP_BUILD_INFO reply
@@ -172,7 +178,7 @@ struct msp_build_info_t {
 	char buildDate[11];
 	char buildTime[8];
 	char shortGitRevision[7];
-} __attribute__((packed));
+};
 
 
 // MSP_RAW_IMU reply
@@ -180,7 +186,7 @@ struct msp_raw_imu_t {
 	int16_t acc[3];  // x, y, z
 	int16_t gyro[3]; // x, y, z
 	int16_t mag[3];  // x, y, z
-} __attribute__((packed));
+};
 
 
 // flags for msp_status_ex_t.sensor and msp_status_t.sensor
@@ -204,7 +210,7 @@ struct msp_status_ex_t {
 	uint8_t  nop_2;
 	uint32_t nop_3;
 	uint8_t extra;
-} __attribute__((packed));
+};
 
 
 // MSP_STATUS
@@ -215,7 +221,8 @@ struct msp_status_t {
 	uint32_t flightModeFlags;           // see getActiveModes()
 	uint8_t  configProfileIndex;
 	uint16_t gyroCycleTime;
-} __attribute__((packed));
+};
+static_assert(sizeof(msp_status_t) == 13, "size on the wire");
 
 
 // MSP_SENSOR_STATUS reply
@@ -229,7 +236,7 @@ struct msp_sensor_status_t {
 	uint8_t hwRangefinderStatus;
 	uint8_t hwPitotmeterStatus;
 	uint8_t hwOpticalFlowStatus;
-} __attribute__((packed));
+};
 
 
 #define MSP_MAX_SUPPORTED_SERVOS 8
@@ -237,12 +244,12 @@ struct msp_sensor_status_t {
 // MSP_SERVO reply
 struct msp_servo_t {
 	uint16_t servo[MSP_MAX_SUPPORTED_SERVOS];
-} __attribute__((packed));
+};
 
 
 // MSP_SERVO_CONFIGURATIONS reply
 struct msp_servo_configurations_t {
-	__attribute__((packed)) struct {
+	struct {
 		uint16_t min;
 		uint16_t max;
 		uint16_t middle;
@@ -252,14 +259,14 @@ struct msp_servo_configurations_t {
 		uint8_t forwardFromChannel;
 		uint32_t reversedSources;
 	} conf[MSP_MAX_SUPPORTED_SERVOS];
-} __attribute__((packed));
+};
 
 
 /*#define MSP_MAX_SERVO_RULES (2 * MSP_MAX_SUPPORTED_SERVOS)
 
 // MSP_SERVO_MIX_RULES reply
 struct msp_servo_mix_rules_t {
-  __attribute__ ((packed)) struct {
+  struct {
     uint8_t targetChannel;
     uint8_t inputSource;
     uint8_t rate;
@@ -267,7 +274,7 @@ struct msp_servo_mix_rules_t {
     uint8_t min;
     uint8_t max;
   } mixRule[MSP_MAX_SERVO_RULES];
-} __attribute__ ((packed));*/
+};*/
 
 
 #define MSP_MAX_SUPPORTED_MOTORS 8
@@ -275,7 +282,7 @@ struct msp_servo_mix_rules_t {
 // MSP_MOTOR reply
 struct msp_motor_t {
 	uint16_t motor[MSP_MAX_SUPPORTED_MOTORS];
-} __attribute__((packed));
+};
 
 
 #define MSP_MAX_SUPPORTED_CHANNELS 16
@@ -283,7 +290,8 @@ struct msp_motor_t {
 // MSP_RC reply
 struct msp_rc_t {
 	uint16_t channelValue[MSP_MAX_SUPPORTED_CHANNELS];
-} __attribute__((packed));
+};
+static_assert(sizeof(msp_rc_t) == 32, "size on the wire");
 
 
 // MSP_ATTITUDE reply
@@ -291,7 +299,8 @@ struct msp_attitude_t {
 	int16_t roll;
 	int16_t pitch;
 	int16_t yaw;
-} __attribute__((packed));
+};
+static_assert(sizeof(msp_attitude_t) == 6, "size on the wire");
 
 struct msp_rendor_pitch_t {
 	uint8_t subCommand = 0x03; // 0x03 subcommand write string. fixed
@@ -301,7 +310,7 @@ struct msp_rendor_pitch_t {
 	uint8_t iconIndex = 0x15; //PITCH icon
 
 	char str[6]; // -00.0
-} __attribute__((packed));
+};
 
 struct msp_rendor_roll_t {
 	uint8_t subCommand = 0x03; // 0x03 subcommand write string. fixed
@@ -311,14 +320,15 @@ struct msp_rendor_roll_t {
 	uint8_t iconIndex = 0x14; //ROLL icon
 
 	char str[6]; // -00.0
-} __attribute__((packed));
+};
 
 // MSP_ALTITUDE reply
 struct msp_altitude_t {
 	int32_t estimatedActualPosition;  // cm
 	int16_t estimatedActualVelocity;  // cm/s
 	int32_t baroLatestAltitude;
-} __attribute__((packed));
+};
+static_assert(sizeof(msp_altitude_t) == 10, "size on the wire");
 
 
 struct msp_rendor_altitude_t {
@@ -329,13 +339,13 @@ struct msp_rendor_altitude_t {
 	uint8_t iconIndex = 0x7F; //ALT icon
 
 	char str[8]; // -0000.0 // 9999.9 meter
-} __attribute__((packed));
+};
 
 
 // MSP_SONAR_ALTITUDE reply
 struct msp_sonar_altitude_t {
 	int32_t altitude;
-} __attribute__((packed));
+};
 
 
 // MSP_ANALOG reply
@@ -344,7 +354,8 @@ struct msp_analog_t {
 	uint16_t mAhDrawn; // milliamp hours drawn from battery
 	uint16_t rssi;     // 0..1023
 	int16_t  amperage; // send amperage in 0.01 A steps, range is -320A to 320A
-} __attribute__((packed));
+};
+static_assert(sizeof(msp_analog_t) == 7, "size on the wire");
 
 struct msp_rendor_rssi_t {
 	uint8_t subCommand = 0x03; // 0x03 subcommand write string. fixed
@@ -354,20 +365,20 @@ struct msp_rendor_rssi_t {
 	uint8_t iconIndex = 0x01; //RSSI icon
 
 	char str[4]; // 100%
-} __attribute__((packed));
+};
 
 
 // MSP_ARMING_CONFIG reply
 struct msp_arming_config_t {
 	uint8_t auto_disarm_delay;
 	uint8_t disarm_kill_switch;
-} __attribute__((packed));
+};
 
 
 // MSP_LOOP_TIME reply
 struct msp_loop_time_t {
 	uint16_t looptime;
-} __attribute__((packed));
+};
 
 
 // MSP_RC_TUNING reply
@@ -380,7 +391,7 @@ struct msp_rc_tuning_t {
 	uint8_t  thrExpo8;
 	uint16_t tpa_breakpoint;
 	uint8_t  rcYawExpo8;
-} __attribute__((packed));
+};
 
 
 // MSP_PID reply
@@ -395,7 +406,7 @@ struct msp_pid_t {
 	uint8_t level[3];    // 0=P, 1=I, 2=D
 	uint8_t heading[3];  // 0=P, 1=I, 2=D
 	uint8_t vel_z[3];    // 0=P, 1=I, 2=D
-} __attribute__((packed));
+};
 
 
 // MSP_MISC reply
@@ -416,7 +427,7 @@ struct msp_misc_t {
 	uint8_t  vbatmincellvoltage;
 	uint8_t  vbatmaxcellvoltage;
 	uint8_t  vbatwarningcellvoltage;
-} __attribute__((packed));
+};
 
 
 // values for msp_raw_gps_t.fixType
@@ -435,7 +446,8 @@ struct msp_raw_gps_t {
 	int16_t  groundSpeed;   // cm/s
 	int16_t  groundCourse;  // unit: degree x 100, centidegrees
 	uint16_t hdop;
-} __attribute__((packed));
+};
+static_assert(sizeof(msp_raw_gps_t) == 18, "size on the wire");
 
 struct msp_rendor_latitude_t {
 	uint8_t subCommand = 0x03; // 0x03 subcommand write string. fixed
@@ -445,7 +457,7 @@ struct msp_rendor_latitude_t {
 	uint8_t iconIndex = 0x89; //LAT icon
 
 	char str[11]; // -00.0000000
-} __attribute__((packed));
+};
 
 
 struct msp_rendor_longitude_t {
@@ -456,7 +468,7 @@ struct msp_rendor_longitude_t {
 	uint8_t iconIndex = 0x98; //LON icon
 
 	char str[12]; // -000.0000000
-} __attribute__((packed));
+};
 
 struct msp_rendor_satellites_used_t {
 	uint8_t subCommand = 0x03; // 0x03 subcommand write string. fixed
@@ -467,7 +479,7 @@ struct msp_rendor_satellites_used_t {
 	uint8_t iconIndex2 = 0x1F; //satellites icon
 
 	char str[3]; // 99
-} __attribute__((packed));
+};
 
 struct msp_rendor_gps_speed_t {
 	uint8_t subCommand = 0x03; // 0x03 subcommand write string. fixed
@@ -477,14 +489,15 @@ struct msp_rendor_gps_speed_t {
 	uint8_t iconIndex = 0x9F; //mps icon
 
 	char str[7]; // 115.25
-} __attribute__((packed));
+};
 
 // MSP_COMP_GPS reply
 struct msp_comp_gps_t {
 	int16_t  distanceToHome;  // distance to home in meters
 	int16_t  directionToHome; // direction to home in degrees
 	uint8_t  heartbeat;       // toggles 0 and 1 for each change
-} __attribute__((packed));
+};
+static_assert(sizeof(msp_comp_gps_t) == 5, "size on the wire");
 
 struct msp_rendor_distanceToHome_t {
 	uint8_t subCommand = 0x03; // 0x03 subcommand write string. fixed
@@ -494,7 +507,7 @@ struct msp_rendor_distanceToHome_t {
 	uint8_t iconIndex = 0x71; //distanceToHome icon
 
 	char str[6]; // 65536
-} __attribute__((packed));
+};
 
 
 // values for msp_nav_status_t.mode
@@ -546,7 +559,7 @@ struct msp_nav_status_t {
 	uint8_t activeWpNumber;
 	uint8_t error;          // one of MSP_NAV_STATUS_ERROR_XXX
 	int16_t magHoldHeading;
-} __attribute__((packed));
+};
 
 
 // MSP_GPSSVINFO reply
@@ -556,7 +569,7 @@ struct msp_gpssvinfo_t {
 	uint8_t dummy3;
 	uint8_t dummy4;
 	uint8_t HDOP;
-} __attribute__((packed));
+};
 
 
 // MSP_GPSSTATISTICS reply
@@ -568,7 +581,7 @@ struct msp_gpsstatistics_t {
 	uint16_t hdop;
 	uint16_t eph;
 	uint16_t epv;
-} __attribute__((packed));
+};
 
 
 // MSP_UID reply
@@ -576,7 +589,7 @@ struct msp_uid_t {
 	uint32_t uid0;
 	uint32_t uid1;
 	uint32_t uid2;
-} __attribute__((packed));
+};
 
 
 // MSP_FEATURE mask
@@ -615,7 +628,7 @@ struct msp_uid_t {
 // MSP_FEATURE reply
 struct msp_feature_t {
 	uint32_t featureMask; // combination of MSP_FEATURE_XXX
-} __attribute__((packed));
+};
 
 
 // MSP_BOARD_ALIGNMENT reply
@@ -623,7 +636,7 @@ struct msp_board_alignment_t {
 	int16_t rollDeciDegrees;
 	int16_t pitchDeciDegrees;
 	int16_t yawDeciDegrees;
-} __attribute__((packed));
+};
 
 
 // values for msp_current_meter_config_t.currentMeterType
@@ -639,7 +652,7 @@ struct msp_current_meter_config_t {
 	int16_t currentMeterOffset;
 	uint8_t currentMeterType; // MSP_CURRENT_SENSOR_XXX
 	uint16_t batteryCapacity;
-} __attribute__((packed));
+};
 
 
 // msp_rx_config_t.serialrx_provider
@@ -681,7 +694,7 @@ struct msp_rx_config_t {
 	uint8_t   rx_spi_protocol;  // one of MSP_SPI_PROT_XXX values
 	uint32_t  rx_spi_id;
 	uint8_t   rx_spi_rf_channel_count;
-} __attribute__((packed));
+};
 
 
 #define MSP_MAX_MAPPABLE_RX_INPUTS 8
@@ -689,7 +702,7 @@ struct msp_rx_config_t {
 // MSP_RX_MAP reply
 struct msp_rx_map_t {
 	uint8_t rxmap[MSP_MAX_MAPPABLE_RX_INPUTS];  // [0]=roll channel, [1]=pitch channel, [2]=yaw channel, [3]=throttle channel, [3+n]=aux n channel, etc...
-} __attribute__((packed));
+};
 
 // values for msp_sensor_alignment_t.gyro_align, acc_align, mag_align
 #define MSP_SENSOR_ALIGN_CW0_DEG        1
@@ -706,7 +719,7 @@ struct msp_sensor_alignment_t {
 	uint8_t gyro_align;   // one of MSP_SENSOR_ALIGN_XXX
 	uint8_t acc_align;    // one of MSP_SENSOR_ALIGN_XXX
 	uint8_t mag_align;    // one of MSP_SENSOR_ALIGN_XXX
-} __attribute__((packed));
+};
 
 
 // MSP_CALIBRATION_DATA reply
@@ -720,19 +733,19 @@ struct msp_calibration_data_t {
 	int16_t magZeroX;
 	int16_t magZeroY;
 	int16_t magZeroZ;
-} __attribute__((packed));
+};
 
 
 // MSP_SET_HEAD command
 struct msp_set_head_t {
 	int16_t magHoldHeading; // degrees
-} __attribute__((packed));
+};
 
 
 // MSP_SET_RAW_RC command
 struct msp_set_raw_rc_t {
 	uint16_t channel[MSP_MAX_SUPPORTED_CHANNELS];
-} __attribute__((packed));
+};
 
 
 // MSP_SET_PID command
@@ -747,7 +760,7 @@ struct msp_set_raw_gps_t {
 	int32_t  lon;           // 1 / 10000000 deg
 	int16_t  alt;           // meters
 	int16_t  groundSpeed;   // cm/s
-} __attribute__((packed));
+};
 
 
 // MSP_SET_WP command
@@ -762,7 +775,7 @@ struct msp_set_wp_t {
 	int16_t p2;       // not used
 	int16_t p3;       // not used
 	uint8_t flag;     // 0xa5 = last, otherwise set to 0
-} __attribute__((packed));
+};
 
 #define MSP_OSD_CONFIG            84        //out message         Get osd settings - betaflight
 #define MSP_NAME                  10
@@ -868,11 +881,13 @@ struct msp_osd_config_t {
 	uint8_t osd_profile_count;              // 1
 	uint8_t osdprofileindex;                // 1
 	uint8_t overlay_radio_mode;             //  0
-} __attribute__((packed));
+};
+static_assert(sizeof(msp_osd_config_t) == 165, "size on the wire");
 
 struct msp_name_t {
 	char craft_name[15];                    //15 characters max possible displayed in the goggles
-} __attribute__((packed));
+};
+static_assert(sizeof(msp_name_t) == 15, "size on the wire");
 
 struct msp_battery_state_t {
 	uint8_t batteryCellCount;
@@ -882,7 +897,8 @@ struct msp_battery_state_t {
 	uint16_t amperage;
 	uint8_t batteryState;
 	uint16_t batteryVoltage;
-} __attribute__((packed));
+};
+static_assert(sizeof(msp_battery_state_t) == 11, "size on the wire");
 
 struct msp_rendor_battery_state_t {
 	uint8_t subCommand = 0x03; // 0x03 write string. fixed
@@ -891,7 +907,7 @@ struct msp_rendor_battery_state_t {
 	uint8_t iconAttrs = 0x00;
 	uint8_t iconIndex;
 	char str[5];
-} __attribute__((packed));
+};
 
 struct msp_rendor_current_draw_t {
 	uint8_t subCommand = 0x03; // 0x03 write string. fixed
@@ -900,7 +916,7 @@ struct msp_rendor_current_draw_t {
 	uint8_t iconAttrs = 0x00;
 	uint8_t iconIndex = 0x9A;
 	char str[7]; // 100.00
-} __attribute__((packed));
+};
 
 struct msp_rendor_mah_drawn_t {
 	uint8_t subCommand = 0x03; // 0x03 write string. fixed
@@ -909,7 +925,7 @@ struct msp_rendor_mah_drawn_t {
 	uint8_t iconAttrs = 0x00;
 	uint8_t iconIndex = 0x07;
 	char str[8]; // 10000.0
-} __attribute__((packed));
+};
 
 struct msp_rendor_crosshairs_t {
 	uint8_t subCommand = 0x03; // 0x03 write string. fixed
@@ -919,7 +935,7 @@ struct msp_rendor_crosshairs_t {
 	uint8_t iconIndex = 0x72; //SYM_AH_CENTER_LINE
 	uint8_t iconIndex2 = 0x73; //SYM_AH_CENTER
 	uint8_t iconIndex3 = 0x74; //SYM_AH_CENTER_LINE_RIGHT
-} __attribute__((packed));
+};
 
 // MSP_STATUS reply customized for BF/DJI
 struct msp_status_BF_t {
@@ -934,7 +950,8 @@ struct msp_status_BF_t {
 	uint8_t arming_disable_flags_count;
 	uint32_t arming_disable_flags;
 	uint8_t  extra_flags;
-} __attribute__((packed));
+};
+static_assert(sizeof(msp_status_BF_t) == 22, "size on the wire");
 
 struct msp_set_vtx_config_t {
 	uint16_t new_freq; //  if setting frequency then full uint16 is the frequency in MHz (ie. 5800)
@@ -950,7 +967,8 @@ struct msp_set_vtx_config_t {
 	uint8_t channel_count;
 	uint8_t power_count;
 	uint8_t clear_vtxtable; // Bool
-} __attribute__((packed));
+};
+static_assert(sizeof(msp_set_vtx_config_t) == 15, "size on the wire");
 
 struct msp_get_vtx_config_t {
 	uint8_t vtx_type;
@@ -961,19 +979,19 @@ struct msp_get_vtx_config_t {
 	uint16_t freq; // in MHz, 0 if using band & channel
 	uint8_t device_ready;
 	uint8_t low_power_disarm;
-} __attribute__((packed));
+};
+static_assert(sizeof(msp_get_vtx_config_t) == 9, "size on the wire");
 
 struct msp_set_vtxtable_powerlevel_t {
 	uint8_t index;
 	uint16_t power_value;
 	uint8_t power_label_length;
 	uint8_t power_label_name[3];
-} __attribute__((packed));
+};
+static_assert(sizeof(msp_set_vtxtable_powerlevel_t) == 7, "size on the wire");
 
 #define VTX_TABLE_BAND_NAME_LENGTH 8
 #define VTXDEV_MSP 5
-
-//29 bytes
 
 struct msp_set_vtxtable_band_t {
 	uint8_t band;
@@ -983,7 +1001,10 @@ struct msp_set_vtxtable_band_t {
 	uint8_t is_factory_band;
 	uint8_t channel_count;
 	uint16_t frequency[8];
-} __attribute__((packed));
+};
+static_assert(sizeof(msp_set_vtxtable_band_t) == 29, "size on the wire");
+
+#pragma pack(pop)
 
 
 
