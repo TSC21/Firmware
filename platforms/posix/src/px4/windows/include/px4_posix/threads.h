@@ -96,12 +96,7 @@ int usleep(unsigned int microseconds);
 int pause(void);
 
 // <stdlib.h>
-#ifdef __cplusplus
-[[noreturn]]
-#else
-_Noreturn
-#endif
-void px4_posix_abort(void);
+PX4_POSIX_NO_RETURN void px4_posix_abort(void);
 
 // For px4 as a library, see px4_posix/host.h
 
@@ -110,12 +105,7 @@ void px4_posix_abort(void);
  *
  * The functions that call exit() are not made for an exception that passes through them.
  */
-#ifdef __cplusplus
-[[noreturn]]
-#else
-_Noreturn
-#endif
-void px4_posix_end_thread(void);
+PX4_POSIX_NO_RETURN void px4_posix_end_thread(void);
 
 /**
  * Finds the threads of pthread_create() that Windows still knows, detached ones too.
