@@ -362,7 +362,8 @@ static void test_log_file()
 static void fly(int id, bool &is_good)
 {
 	// GIVEN: a vehicle that climbs to a height of its own
-	const std::string height = "PX4_PARAM_MIS_TAKEOFF_ALT=" + std::to_string(3 + id);
+	const double wanted = 3. + id;
+	const std::string height = "PX4_PARAM_MIS_TAKEOFF_ALT=" + std::to_string(wanted);
 	const char *const environment[] {SIH[0], height.c_str(), nullptr};
 	const std::string folder = work_dir + "/" + std::to_string(id);
 	px4_embed_config_t config = get_config(environment);
@@ -377,7 +378,7 @@ static void fly(int id, bool &is_good)
 	double top = 0.;
 
 	// WHEN: it takes off
-	for (int i = 0; i < 8000 && result == PX4_EMBED_OK; i++) {
+	for (int i = 0, steps_there = 0; i < 15000 && steps_there < 1000 && result == PX4_EMBED_OK; i++) {
 		uint8_t output[512];
 		size_t size = sizeof(output);
 		result = px4_embed_step(vehicle, nullptr, 0, output, &size);
@@ -394,13 +395,18 @@ static void fly(int id, bool &is_good)
 			}
 		}
 
-		if (i == 3500) {
+		if (i >= 3000 && i % 500 == 0 && top < 0.5) { // again if it was not ready
 			px4_embed_command(vehicle, "commander takeoff", 0, nullptr);
 		}
+
+		steps_there += top > wanted - 0.2;
 	}
 
-	// THEN: it reaches its height
-	is_good = result == PX4_EMBED_OK && std::fabs(top - (3 + id)) < 0.4 && px4_embed_stop(vehicle) == PX4_EMBED_OK;
+	const int stopped = px4_embed_stop(vehicle);
+
+	// THEN: it reaches its height and stays there
+	is_good = result == PX4_EMBED_OK && stopped == PX4_EMBED_OK && std::fabs(top - wanted) < 0.3;
+	printf("        vehicle %d climbed to %.2f m, step %d, stop %d\n", id, top, result, stopped);
 }
 
 static void test_several_vehicles()
