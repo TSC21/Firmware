@@ -16,10 +16,14 @@ PX4_GAZEBO_MODELS = PX4_SITL_GAZEBO_PATH + "/models"
 PX4_GAZEBO_WORLDS = PX4_SITL_GAZEBO_PATH + "/worlds"
 
 
-def px4_binary(build_dir: str) -> str:
-    """Return the path of the px4 executable, which is px4.exe on Windows."""
-    return os.path.join(build_dir, "bin",
-                        "px4.exe" if sys.platform == "win32" else "px4")
+def px4_command(build_dir: str) -> List[str]:
+    """Return the command that starts px4. Wine runs a Windows build on other systems."""
+    px4 = os.path.join(build_dir, "bin", "px4")
+    if sys.platform == "win32":
+        return [px4 + ".exe"]
+    if os.path.isfile(px4 + ".exe"):
+        return ["wine", px4 + ".exe"]
+    return [px4]
 
 
 def with_nice(adjustment: str, command: List[str]) -> List[str]:
@@ -175,7 +179,7 @@ class Px4Runner(Runner):
         self.cwd = os.path.join(workspace_dir, build_dir,
                                 rootfs_base_dirname, "rootfs")
         self.cmd, *self.args = with_nice("--20", [
-                px4_binary(os.path.join(workspace_dir, build_dir)),
+                *px4_command(os.path.join(workspace_dir, build_dir)),
                 os.path.join(workspace_dir, build_dir, "etc"),
                 "-s",
                 "etc/init.d-posix/rcS",
