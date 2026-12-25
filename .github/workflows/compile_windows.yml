@@ -7,8 +7,8 @@ on:
     paths-ignore:
       - 'docs/**'
   # Pull requests cross compile px4.exe on Linux and fly it. The compilers on
-  # Windows only join in when the Windows port or the build system changes, see
-  # the job "cross"; main and the weekly run catch the rest.
+  # Windows and the tests of the POSIX layer only join in when the port or the
+  # build system changes; main and the weekly run catch the rest.
   pull_request:
     branches:
     - '**'
@@ -31,7 +31,7 @@ concurrency:
 
 env:
   PX4_SBOM_DISABLE: 1
-  HELP: How to fix it without a Windows computer - https://docs.px4.io/main/en/dev_setup/dev_env_windows_native_maintenance#ci_failure
+  HELP: You need no Windows computer, see https://docs.px4.io/main/en/dev_setup/dev_env_windows_native_maintenance#ci_failure
 
 jobs:
   # px4.exe from MinGW-w64, as contributors without a Windows computer build it
@@ -41,7 +41,7 @@ jobs:
       image: ghcr.io/px4/px4-dev:v1.17.0-rc2
     timeout-minutes: 20
     outputs:
-      port: ${{ steps.port.outputs.changed }}
+      all: ${{ steps.scope.outputs.all }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -51,11 +51,14 @@ jobs:
       - name: Configure Git Safe Directory
         run: git config --system --add safe.directory '*'
 
-      - name: Look for changes of the Windows port and the build system
-        id: port
+      # Everything, except in pull requests that change neither the port nor the build system
+      - name: Decide what to run
+        id: scope
         run: |
-          git diff --quiet HEAD^1 -- .github/workflows/compile_windows.yml boards/px4/sitl cmake CMakeLists.txt \
-            Makefile platforms/posix Tools/setup/windows || echo "changed=true" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" != pull_request ] || ! git diff --quiet HEAD^1 -- boards/px4/sitl cmake \
+            CMakeLists.txt Makefile platforms/posix Tools/setup/windows .github/workflows/compile_windows.yml; then
+            echo "all=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Install MinGW-w64
         run: apt-get update && apt-get install -y --no-install-recommends g++-mingw-w64-x86-64-posix
@@ -64,8 +67,9 @@ jobs:
         run: make px4_sitl_mingw
 
       - name: Build the tests of the POSIX layer
+        if: steps.scope.outputs.all
         run: |
-          cmake -S platforms/posix/test/conformance -B build/conformance -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+          cmake -S platforms/posix/test/conformance -B build/conformance -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$PWD/platforms/posix/cmake/Toolchain-x86_64-w64-mingw32.cmake"
           cmake --build build/conformance
 
@@ -74,11 +78,13 @@ jobs:
           name: px4-windows-mingw
           path: |
             build/px4_sitl_mingw/bin/px4.exe
+            build/px4_sitl_mingw/bin/px4-alias.sh
             build/px4_sitl_mingw/etc
           if-no-files-found: error
           retention-days: 7
 
       - uses: actions/upload-artifact@v7
+        if: steps.scope.outputs.all
         with:
           name: conformance-mingw
           path: |
@@ -89,12 +95,12 @@ jobs:
 
       - name: Say where to get help
         if: failure()
-        run: echo "::error title=PX4 does not compile for Windows::$HELP"
+        run: echo "::error title=What to do about a failed Windows job::$HELP"
 
   # The compilers on Windows, with the commands of the guide
   native:
     needs: cross
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.cross.outputs.port == 'true') }}
+    if: ${{ !cancelled() && needs.cross.outputs.all }}
     runs-on: windows-2022 # with Visual Studio 2022
     timeout-minutes: 45
     strategy:
@@ -125,26 +131,27 @@ jobs:
           "PATH=$path" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
 
       - name: Build px4_sitl_sih
-        run: pixi run -m Tools\setup\windows -e $env:ENVIRONMENT make px4_sitl_sih
-
-      - name: Test the POSIX layer
-        run: >
-          pixi run -m Tools\setup\windows -e $env:ENVIRONMENT
-          ctest --build-and-test platforms\posix\test\conformance build\conformance --build-generator Ninja
-          --build-options -DCMAKE_BUILD_TYPE=RelWithDebInfo --test-command ctest --output-on-failure
+        run: pixi run --locked -m Tools\setup\windows -e $env:ENVIRONMENT make px4_sitl_sih
 
       - uses: actions/upload-artifact@v7
         with:
           name: px4-windows-${{ matrix.toolchain }}
           path: |
             ${{ env.BUILD_DIR }}/bin/px4.exe
+            ${{ env.BUILD_DIR }}/bin/px4-alias.sh
             ${{ env.BUILD_DIR }}/etc
           if-no-files-found: error
           retention-days: 7
 
+      - name: Test the POSIX layer
+        run: >
+          pixi run --locked -m Tools\setup\windows -e $env:ENVIRONMENT
+          ctest --build-and-test platforms\posix\test\conformance build\conformance --build-generator Ninja
+          --build-options -DCMAKE_BUILD_TYPE=Release --test-command ctest -j 4 --output-on-failure
+
       - name: Say where to get help
         if: failure()
-        run: echo "::error title=PX4 does not compile on Windows::$env:HELP"
+        run: echo "::error title=What to do about a failed Windows job::$env:HELP"
 
   # Every executable on both systems. Wine has no compiler and no debug runtime, so a px4.exe that
   # needs one of their DLLs does not start there
@@ -156,7 +163,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        px4: ${{ fromJSON(needs.native.result == 'success' && '["mingw", "gcc", "msvc", "clang"]' || '["mingw"]') }}
+        px4: ${{ fromJSON(needs.native.result == 'skipped' && '["mingw"]' || '["mingw", "gcc", "msvc", "clang"]') }}
         system: [Windows, Wine]
     defaults:
       run:
@@ -164,19 +171,30 @@ jobs:
     env:
       PIP_BREAK_SYSTEM_PACKAGES: 1
       PYTHONUNBUFFERED: 1
-      WINEDEBUG: -all
+      WINEDEBUG: fixme-all # keeps the errors, such as the name of a missing DLL
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 1
           persist-credentials: false
 
+      # The current stable release, because Wine 9.0 of Ubuntu 24.04 cannot create the link to "etc" that
+      # px4 needs. Its version is fixed, and the weekly run takes the newest one
       - name: Install Wine
         if: matrix.system == 'Wine'
+        timeout-minutes: 8
         run: |
+          sudo dpkg --add-architecture i386
+          sudo mkdir -p /etc/apt/keyrings
+          sudo wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
+          sudo wget -qP /etc/apt/sources.list.d https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources
+          if [ "$GITHUB_EVENT_NAME" != schedule ]; then
+            printf 'Package: wine*\nPin: version 11.0.*\nPin-Priority: 1001\n' | sudo tee /etc/apt/preferences.d/wine
+          fi
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends wine
-          wineboot --init
+          sudo apt-get install -y --install-recommends winehq-stable
+          wine --version
+          WINEDEBUG=-all wineboot --init
 
       - uses: actions/download-artifact@v8
         with:
@@ -184,30 +202,26 @@ jobs:
           path: build/px4_sitl_windows
 
       - uses: actions/download-artifact@v8
-        if: matrix.px4 == 'mingw'
+        if: matrix.px4 == 'mingw' && needs.cross.outputs.all
         with:
           name: conformance-mingw
           path: build/conformance
 
       - name: Test the POSIX layer
-        if: matrix.px4 == 'mingw'
+        if: matrix.px4 == 'mingw' && needs.cross.outputs.all
         working-directory: build/conformance
         run: |
-          for test in unit-test_*.exe; do
-            echo "::group::$test"
-            ${{ matrix.system == 'Wine' && 'wine' || '' }} "./$test" || failed="$failed $test"
-            echo "::endgroup::"
-          done
-          if [ -n "$failed" ]; then echo "Failed:$failed"; exit 1; fi
+          printf '%s\n' unit-test_*.exe | xargs -P 4 -I{} sh -c \
+            '${{ matrix.system == 'Wine' && 'wine' || '' }} ./{} > {}.log 2>&1 || { cat {}.log; echo "{} failed"; exit 1; }'
 
       - name: Install MAVSDK tests requirements
         run: python -m pip install -r Tools/setup/test-requirements.txt
 
       - name: Fly
         run: >
-          python test/mavsdk_tests/mavsdk_test_runner.py --speed-factor 5 --force-color
+          python test/mavsdk_tests/mavsdk_test_runner.py --speed-factor 5 --verbose --force-color
           --build-dir build/px4_sitl_windows test/mavsdk_tests/configs/sih-sitl.json
-          ${{ github.event_name != 'schedule' && '--model quadx --case "test_multicopter_mission.py::*"' || '' }}
+          ${{ github.event_name != 'schedule' && '--abort-early --model quadx --case "test_multicopter_mission.py::*"' || '' }}
 
       - name: Upload failed logs
         if: failure()
@@ -221,4 +235,4 @@ jobs:
 
       - name: Say where to get help
         if: failure()
-        run: echo "::error title=PX4 does not fly on Windows::$HELP"
+        run: echo "::error title=What to do about a failed Windows job::$HELP"
