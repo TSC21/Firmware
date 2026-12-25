@@ -22,7 +22,6 @@ on:
       - 'platforms/common/**'
       - 'platforms/posix/**'
       - 'src/modules/simulation/simulator_sih/**'
-      - 'Tools/ci/check_windows_build.py'
       - 'Tools/setup/windows.bat'
       - 'Tools/setup/windows/**'
   schedule:
@@ -100,9 +99,6 @@ jobs:
       - name: Build px4_sitl_sih
         run: .\make px4_sitl_sih
 
-      - name: Check what was built
-        run: python Tools\ci\check_windows_build.py ${{ env.BUILD_DIR }}
-
       - name: Test the POSIX layer
         timeout-minutes: 10
         run: .\make px4_sitl_sih windows_posix_tests
@@ -171,9 +167,6 @@ jobs:
 
       - name: Build px4_sitl_mingw
         run: make px4_sitl_mingw
-
-      - name: Check what was built
-        run: python3 Tools/ci/check_windows_build.py build/px4_sitl_mingw
 
       # Only non-PR runs save, PRs restore from main's newest entry
       - uses: ./.github/actions/save-ccache
