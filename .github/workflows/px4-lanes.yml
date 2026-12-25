@@ -1,0 +1,86 @@
+name: Facts for the guide, second run
+
+# Fork only, guide-facts.yml for GCC and guide-tests.yml in one run. LANES=second-run.yml EXTRA="guide_facts.ps1 mini_sim.py" tools/win-build docs COMMIT gcc
+# Checks what the devguide says about Windows and nobody has seen yet, with the commands as it prints them.
+
+on:
+  push:
+    branches: ['ci/build-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PX4_SBOM_DISABLE: 1
+
+jobs:
+  facts:
+    name: ${{ matrix.toolchain }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy: {fail-fast: false, matrix: {toolchain: [gcc]}}
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      # What the lanes of tools/win-build have saved; this workflow saves nothing
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            Tools/setup/windows/.pixi
+            ~/AppData/Local/ccache
+          key: none
+          restore-keys: px4-lanes-${{ fromJSON('{"gcc":"gcc","msvc":"cl","clang":"clang-cl"}')[matrix.toolchain] }}-
+      - run: Tools\ci\probe\guide_facts.ps1 -Toolchain ${{ matrix.toolchain }}
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: guide-facts-${{ matrix.toolchain }}
+          path: guide-facts
+          if-no-files-found: ignore
+
+  tests:
+    name: tests
+    runs-on: windows-2022
+    timeout-minutes: 100
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            Tools/setup/windows/.pixi
+            ~/AppData/Local/ccache
+          key: none
+          restore-keys: px4-lanes-gcc-
+      - name: Pixi, as in the guide
+        run: |
+          irm -useb https://pixi.sh/install.ps1 | iex
+          "$env:USERPROFILE\.pixi\bin" | Add-Content $env:GITHUB_PATH
+      - name: make px4_sitl_default
+        run: pixi run -m Tools\setup\windows powershell -NoLogo -Command 'make px4_sitl_default'
+      - name: What was built
+        run: |
+          Get-Item build\px4_sitl_default\bin\px4.exe | Format-Table Length, LastWriteTime
+          Select-String -Path build\px4_sitl_default\CMakeCache.txt -Pattern 'gz-|GZ_' | Select-Object -First 5
+      - name: pip install -r Tools/setup/test-requirements.txt
+        run: pixi run -m Tools\setup\windows powershell -NoLogo -Command 'pip install -r Tools/setup/test-requirements.txt'
+      - name: The missions first
+        run: pixi run -m Tools\setup\windows powershell -NoLogo -Command 'python test/mavsdk_tests/mavsdk_test_runner.py test/mavsdk_tests/configs/sih-sitl.json --speed-factor 10 --model quadx --case test_multicopter_mission.py::*'
+      - name: All tests, as printed
+        run: pixi run -m Tools\setup\windows powershell -NoLogo -Command 'python test/mavsdk_tests/mavsdk_test_runner.py test/mavsdk_tests/configs/sih-sitl.json --speed-factor 10'
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: guide-tests
+          path: logs
+          if-no-files-found: ignore
