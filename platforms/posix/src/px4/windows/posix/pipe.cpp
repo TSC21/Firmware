@@ -139,16 +139,19 @@ public:
 	short poll(short events) override
 	{
 		const int64_t available = this->available();
-		return static_cast<short>((available > 0 ? events &READABLE : 0) | (available < 0 ? HUNG_UP : 0));
+
+		// The end is there as soon as nobody can write any more, also if there is something left to read
+		const bool has_ended = available < 0 || (available > 0 && !pipe_state(_handle).is_connected);
+		return static_cast<short>((available > 0 ? events &READABLE : 0) | (has_ended ? HUNG_UP : 0));
 	}
 
 	DWORD watch(Waiter &waiter, short events) override
 	{
-		if (is_synchronous()) {
-			return kLookAgain; // a read would block this thread
+		// A read would block this thread, or end at once and for ever because of data that it does not wait for
+		if (is_synchronous() || (!(events & READABLE) && available() > 0)) {
+			return kLookAgain;
 		}
 
-		(void)events; // the end of the writer is reported in the same way
 		waiter.operation = {};
 		waiter.operation.hEvent = waiter.operation_event;
 
