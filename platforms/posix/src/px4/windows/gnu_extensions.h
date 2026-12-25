@@ -69,11 +69,20 @@
 #define PX4_ATTRIBUTE_always_inline __forceinline
 #define PX4_ATTRIBUTE_noinline __declspec(noinline)
 
-// Without it a struct has another layout, so this is an error (C2485) with a hint above it
+// Without it a struct has another layout, so this is an error (C2485) with a hint above it. The build
+// defines it as nothing for files of a library where the layout doesn't matter
+#ifndef PX4_ATTRIBUTE_packed
 #define PX4_ATTRIBUTE_packed \
 	__pragma(message("cl.exe can't pack a struct with an attribute, use #pragma pack(push, 1) and #pragma pack(pop)")) \
 	__declspec(packed)
+#endif
 #define PX4_ATTRIBUTE___packed__ PX4_ATTRIBUTE_packed
+
+#ifdef _WIN64
+#define __SIZEOF_POINTER__ 8
+#else
+#define __SIZEOF_POINTER__ 4
+#endif
 
 /****************************************************************************
  * __atomic_*(), sequentially consistent whatever order the caller asks for
