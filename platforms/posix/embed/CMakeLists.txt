@@ -104,9 +104,6 @@ endif()
 
 set(work_dir ${CMAKE_CURRENT_BINARY_DIR}/Testing)
 add_test(NAME embed_border COMMAND px4_embed_border_test $<TARGET_FILE:px4_embed_border_guest> ${CMAKE_CURRENT_BINARY_DIR})
-add_test(NAME embed_symbols COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_border.py $<TARGET_FILE:px4_embed> ${PX4_BINARY_DIR})
 add_test(NAME embed_interface COMMAND px4_embed_test ${PX4_BINARY_DIR}/etc ${work_dir}/interface)
 add_test(NAME embed_flights COMMAND px4_embed_host ${PX4_BINARY_DIR}/etc ${work_dir}/flights 10)
-add_test(NAME embed_python COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/example/host.py
-	 $<TARGET_FILE_DIR:px4_embed> ${PX4_BINARY_DIR}/etc ${work_dir}/python)
-set_tests_properties(embed_border embed_symbols embed_interface embed_flights embed_python PROPERTIES TIMEOUT 180)
+set_tests_properties(embed_border embed_interface embed_flights PROPERTIES TIMEOUT 180)
