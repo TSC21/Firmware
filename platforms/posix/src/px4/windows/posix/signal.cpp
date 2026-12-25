@@ -587,6 +587,12 @@ int sigaction(int number, const struct sigaction *action, struct sigaction *old_
 	}
 
 	connect_to_windows();
+
+	if (number == SIGINT && action && action->sa_handler != SIG_DFL && action->sa_handler != SIG_IGN && !px4_posix_get_host()) {
+		// A shell can start a program so that it ignores Ctrl+C, and MSYS2 does. A handler takes the place of that
+		SetConsoleCtrlHandler(nullptr, FALSE);
+	}
+
 	Locked threads_guard(threads_lock);
 	Locked guard(signals_lock);
 
