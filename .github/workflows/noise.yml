@@ -1,0 +1,44 @@
+name: IMU noise in test_hold_altitude_through_imu_failure
+
+# Fork only. Flies the first part of the test many times and prints the three standard deviations that it compares.
+
+on:
+  push:
+    branches: ['ci/noise-*']
+
+permissions:
+  contents: read
+
+jobs:
+  fly:
+    name: ${{ matrix.unit }}-${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        unit: [gyro, accel]
+        part: [1, 2]
+    env: {PX4_SBOM_DISABLE: 1, PIP_BREAK_SYSTEM_PACKAGES: 1, PX4_HOME_LAT: '59.617693', PX4_HOME_LON: '-151.145316', PX4_HOME_ALT: '48'}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 0}
+      - run: git config --system --add safe.directory '*' && git checkout -q 8fe762a4514b410efb20b5c9d3b86a7601638aaf && git log -1 --oneline
+      - run: make px4_sitl_default > build.log 2>&1 || { tail -40 build.log; exit 1; }
+      - run: pip3 install -q -r Tools/setup/test-requirements.txt
+      - name: Fly
+        shell: bash
+        run: |
+          python3 - <<'P'
+          p = 'test/mavsdk_tests/test_multicopter_failure_injection.py'
+          s = open(p).read()
+          o = '    cleared = imu_std(tester, unit)\n'
+          assert s.count(o) == 1
+          s = s.replace(o, o + '    print("NOISE", unit.name, *["{:.5f}".format(v) for v in healthy + noisy + cleared], flush=True)\n    return\n')
+          open(p, 'w').write(s)
+          P
+          test/mavsdk_tests/mavsdk_test_runner.py --speed-factor 10 --iterations 100 --model quadx \
+            --case 'test_multicopter_failure_injection.py::test_hold_altitude_through_imu_failure[${{ matrix.unit }}]' \
+            --build-dir build/px4_sitl_default/ test/mavsdk_tests/configs/sih-sitl.json --verbose > fly.log 2>&1 || true
+          grep -o 'NOISE SENSOR.*' fly.log || { tail -40 fly.log; exit 1; }
