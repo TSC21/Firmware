@@ -42,7 +42,9 @@
 #define BOARD_OVERRIDE_UUID "SIMULATIONID0000" // must be of length 16
 #define PX4_SOC_ARCH_ID     PX4_SOC_ARCH_ID_SITL
 
+#if !defined(CONFIG_BOARD_EMBED) // there the power belongs to the program around PX4
 #define BOARD_HAS_POWER_CONTROL 1
+#endif
 
 #define PX4_NUMBER_I2C_BUSES 1
 

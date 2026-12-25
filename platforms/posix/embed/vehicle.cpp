@@ -54,7 +54,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include <board_config.h>
 #include <drivers/drv_hrt.h>
 #include <hrt_work.h>
 #include <lib/parameters/param.h>
@@ -101,7 +100,7 @@ public:
 	bool next_step(const uint8_t *&input, size_t &input_size) override;
 	void send(const uint8_t *message, size_t size) override;
 
-	void set_ended(bool powered_off);
+	void set_ended();
 
 private:
 	enum class State { Off, Booting, Failed, Running, Ended };
@@ -152,7 +151,6 @@ private:
 	const char *_stopping{nullptr}; ///< the stop command that runs
 	hrt_abstime _stopping_since{0}; ///< in simulated time
 	const char *_late{nullptr}; ///< the last one that took long
-	bool _powered_off{false}; ///< commander waits in an endless loop for the power to go away
 	pthread_t _clock_thread{};
 };
 
@@ -190,7 +188,7 @@ int Vehicle::start(const px4_embed_config_t &config, char *error, size_t error_s
 	settings.work_dir = config.work_dir;
 	settings.log = config.log;
 	settings.log_user = config.log_user;
-	settings.ended = [] { vehicle.set_ended(false); };
+	settings.ended = [] { vehicle.set_ended(); };
 
 	for (const char *const *variable = config.environment; variable && *variable; variable++) {
 		settings.environment.push_back(*variable);
@@ -631,11 +629,10 @@ void *Vehicle::run_command(void *argument)
  * The end
  */
 
-void Vehicle::set_ended(bool powered_off)
+void Vehicle::set_ended()
 {
 	const Lock lock{_mutex};
 	_state = State::Ended;
-	_powered_off |= powered_off;
 	_changed.notify_all();
 }
 
@@ -729,18 +726,11 @@ void Vehicle::run_clock()
 
 		// ModuleBase gives a module 5 s of simulated time. Most need 20 ms of it, so time runs fast. A module that is
 		// late has to do something real, such as writing a file: then time nearly stops for it.
-		const hrt_abstime waited = (_stopping != nullptr) ? hrt_absolute_time() - _stopping_since : 0;
-		const bool never_ends = _powered_off && waited > 0 && strcmp(_stopping, "commander stop") == 0;
-		bool is_late = waited > 3_s && !never_ends;
+		const bool is_late = _stopping != nullptr && hrt_absolute_time() > _stopping_since + 3_s;
 
 		if (is_late && _late != _stopping) {
 			_late = _stopping;
 			border::log((std::string{"PX4 waits for: "} + _stopping).c_str());
-		}
-
-		// Then ModuleBase cancels the thread and deletes the module, which the thread may still use. So it has to go before.
-		if (waited > 4900_ms) {
-			is_late = border::cancel_threads(std::string{_stopping, strcspn(_stopping, " ")});
 		}
 
 		_changed.wait_for(lock, is_late ? 40ms : 250us, [this] { return _stop_clock; });
@@ -804,16 +794,3 @@ const VehicleApi px4_embed_vehicle {
 	get_heap,
 #endif
 };
-
-// In place of the board's own, which ends the process: low battery, MAVLink shutdown command
-int board_power_off(int status)
-{
-	border::log("PX4 has shut itself down");
-	vehicle.set_ended(true);
-	return 0;
-}
-
-int board_register_power_state_notification_cb(power_button_state_notification_t cb)
-{
-	return 0;
-}

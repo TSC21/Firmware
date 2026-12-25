@@ -44,6 +44,7 @@
 #include <deque>
 #include <mutex>
 #include <netinet/in.h>
+#include <poll.h>
 #include <stdio.h>
 #include <string>
 #include <string.h>
@@ -279,17 +280,33 @@ static void test_network()
 	mavlink_msg_command_long_pack(255, 190, &message, 10, 1, MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN, 0, 2.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f);
 	const size_t size = mavlink_msg_to_send_buffer(buffer, &message);
 	check(sendto(fd, buffer, size, 0, reinterpret_cast<sockaddr *>(&address), sizeof(address)) == static_cast<ssize_t>(size), "shutdown sent");
-	close(fd);
 
-	// THEN: PX4 ends, the program goes on
+	// THEN: PX4 refuses, because only the program can end the vehicle
 	int result = PX4_EMBED_OK;
+	pollfd reply{fd, POLLIN, 0};
 
-	for (int i = 0; i < 5000 && result == PX4_EMBED_OK; i++) {
+	for (int i = 0; i < 5000 && result == PX4_EMBED_OK && poll(&reply, 1, 0) == 0; i++) {
 		result = step(vehicle);
 		usleep(200); // the message needs wall time
 	}
 
-	check(result == PX4_EMBED_ERROR_ENDED, "PX4 has ended");
+	uint8_t ack = 255;
+	mavlink_status_t status{};
+	ssize_t received;
+
+	while (ack == 255 && poll(&reply, 1, 1000) > 0 && (received = recv(fd, buffer, sizeof(buffer), 0)) > 0) {
+		for (ssize_t i = 0; i < received; i++) {
+			if (mavlink_parse_char(MAVLINK_COMM_2, buffer[i], &message, &status) && message.msgid == MAVLINK_MSG_ID_COMMAND_ACK) {
+				ack = mavlink_msg_command_ack_get_result(&message);
+			}
+		}
+
+		result = (result == PX4_EMBED_OK) ? run(vehicle, 20) : result;
+	}
+
+	close(fd);
+	check(ack == MAV_RESULT_DENIED, "denied");
+	check(result == PX4_EMBED_OK && run(vehicle, 100) == PX4_EMBED_OK, "the vehicle goes on");
 	check(px4_embed_stop(vehicle) == PX4_EMBED_OK, "stop");
 }
 

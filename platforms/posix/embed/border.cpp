@@ -849,24 +849,6 @@ std::string running_thread_names()
 	return names;
 }
 
-bool cancel_threads(const std::string &name)
-{
-	const std::lock_guard<std::mutex> lock{threads_mutex};
-	bool is_running = false;
-
-	for (const Thread *thread : threads) {
-		char present_name[16] {};
-
-		if (!thread->ended.load() && pthread_getname_np(thread->id, present_name, sizeof(present_name)) == 0
-		    && strncmp(present_name, name.c_str(), std::min<size_t>(name.size(), sizeof(present_name) - 1)) == 0) {
-			pthread_cancel(thread->id);
-			is_running = true;
-		}
-	}
-
-	return is_running;
-}
-
 void join_threads(const pthread_t *except)
 {
 	std::vector<Thread *> ending;

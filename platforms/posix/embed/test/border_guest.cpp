@@ -92,11 +92,6 @@ void *exit_thread(void *)
 
 void *sleep_long(void *)
 {
-#if defined(__APPLE__)
-	pthread_setname_np("sleeper");
-#else
-	pthread_setname_np(pthread_self(), "sleeper");
-#endif
 	pthread_cleanup_push(clean_up, nullptr);
 
 	while (true) {
@@ -160,16 +155,8 @@ GUEST void guest_cancel()
 {
 	pthread_t thread;
 	pthread_create(&thread, nullptr, sleep_long, nullptr);
-
-	while (!border::cancel_threads("sleep")) { // until it has its name
-		usleep(1000);
-	}
-
-	while (border::cancel_threads("sleep")) {
-		usleep(1000);
-	}
-
-	printf("%d cleanups when no thread is left\n", cleanups);
+	usleep(5000);
+	pthread_cancel(thread);
 	pthread_join(thread, nullptr);
 }
 
