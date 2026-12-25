@@ -1,0 +1,47 @@
+name: NuttX flash check
+
+# Fork only. Builds main and one change (by default for the three boards of PX4's
+# flash analysis) and prints the difference per section and per symbol.
+
+on:
+  push:
+    branches: ['ci/size-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  size:
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [px4_fmu-v6x_default]
+    env: {PX4_SBOM_DISABLE: 1}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 0}
+      - run: git config --system --add safe.directory '*'
+      - name: Build main
+        run: |
+          git checkout -q 8fe762a4514b410efb20b5c9d3b86a7601638aaf
+          make ${{ matrix.target }} > build.log 2>&1 || { grep -E "error|overflow|FAILED" build.log | head -20; exit 1; }; tail -2 build.log
+          cp build/${{ matrix.target }}/${{ matrix.target }}.elf /tmp/base.elf
+      - name: Build the change
+        run: |
+          git checkout -q cadf9f766eed7d20c7b1e3e513a5901541318d2a
+          make ${{ matrix.target }} > build.log 2>&1 || { grep -E "error|overflow|FAILED" build.log | head -20; exit 1; }; tail -2 build.log
+          cp build/${{ matrix.target }}/${{ matrix.target }}.elf /tmp/head.elf
+      - name: Compare
+        run: |
+          arm-none-eabi-size /tmp/base.elf /tmp/head.elf
+          for f in base head; do arm-none-eabi-nm -C -S --size-sort -t d /tmp/$f.elf | awk '{s=$2+0; $1="";$2="";$3=""; print $0"\t"s}' | sed 's/^ *//' | sort > /tmp/$f.sym; done
+          echo "RESULT ${{ matrix.target }} $(arm-none-eabi-size /tmp/base.elf /tmp/head.elf | awk 'NR==2{t=$1;d=$2;b=$3} NR==3{printf "text %+d data %+d bss %+d", $1-t, $2-d, $3-b}')"
+          join -t "$(printf '\t')" -a1 -a2 -e0 -o 0,1.2,2.2 /tmp/base.sym /tmp/head.sym | awk -F'\t' '$2!=$3{printf "SYMBOL %+d %s\n", $3-$2, $1}' | sort -t' ' -k2 -n -r | head -25
