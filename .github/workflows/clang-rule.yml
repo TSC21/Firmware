@@ -1,0 +1,64 @@
+name: Clang rule
+
+# Fork only. Do PX4's own Clang builds stay clean with -Wgnu-case-range and -Wvariadic-macros? Lists every place.
+
+on:
+  push:
+    branches: ['ci/build-msvc-clang']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PX4_SBOM_DISABLE: 1
+  EXTRA: -Wlanguage-extension-token -Wzero-length-array -Wno-error=language-extension-token -Wno-error=zero-length-array -Wno-error=gnu-case-range -Wno-error=variadic-macros
+
+jobs:
+  linux:
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {what: sitl, commit: HEAD~2, command: make px4_sitl_default-clang}
+          - {what: tests, commit: HEAD, command: "apt-get update -qq && apt-get install -y -qq --no-install-recommends libclang-rt-18-dev && CC=clang CXX=clang++ make tests j='4 -k 0'"}
+    steps:
+      - name: Make room
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/powershell && df -h / | tail -1
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 4}
+      - run: git checkout -q ${{ matrix.commit }} && git log -1 --oneline
+      - run: docker run --rm -v $PWD:$PWD -w $PWD -e PX4_SBOM_DISABLE=1 -e "CFLAGS=$EXTRA" -e "CXXFLAGS=$EXTRA" ghcr.io/px4/px4-dev:v1.17.0-rc2 bash -c "git config --system --add safe.directory '*' && ${{ matrix.command }}" > build.log 2>&1
+      - if: always()
+        run: grep -aE 'warning:|error:|tests passed|Failed\)|\(Not Run\)|identification is|EXIT' build.log | sed 's/.*\/Firmware\/Firmware\///' | sort | uniq -c | sort -rn | cut -c1-250 | head -120; tail -3 build.log | cut -c1-200
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: 'clang-${{ matrix.what }}', path: build.log}
+
+  macos:
+    name: macos
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.10"}
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 4}
+      - run: git checkout -q HEAD~2 && git log -1 --oneline
+      - name: setup
+        env: {HOMEBREW_NO_AUTO_UPDATE: "1"}
+        run: |
+          ./Tools/setup/macos.sh --sim-tools
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> $GITHUB_PATH
+      - run: CFLAGS="$EXTRA" CXXFLAGS="$EXTRA" make px4_sitl > build.log 2>&1
+      - if: always()
+        run: grep -aE 'warning:|error:|identification is' build.log | sed 's/.*\/Firmware\/Firmware\///' | sort | uniq -c | sort -rn | cut -c1-250 | head -120; tail -3 build.log | cut -c1-200
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: clang-macos, path: build.log}
