@@ -154,20 +154,20 @@ Sid find_by_name(const char *name, bool wants_group)
 	return Sid(sid);
 }
 
-/** The folder with the files of a user, empty for an account that never logged on. */
+/** The directory with the files of a user, empty for an account that never logged on. */
 std::string home_of(const Sid &sid)
 {
 	wchar_t *text;
-	wchar_t folder[MAX_PATH] {};
-	DWORD size = sizeof(folder);
+	wchar_t directory[MAX_PATH] {};
+	DWORD size = sizeof(directory);
 
 	if (ConvertSidToStringSidW(sid.get(), &text)) {
 		const std::wstring key = std::wstring(L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\") + text;
 		LocalFree(text);
-		RegGetValueW(HKEY_LOCAL_MACHINE, key.c_str(), L"ProfileImagePath", RRF_RT_REG_SZ, nullptr, folder, &size);
+		RegGetValueW(HKEY_LOCAL_MACHINE, key.c_str(), L"ProfileImagePath", RRF_RT_REG_SZ, nullptr, directory, &size);
 	}
 
-	return to_posix(folder);
+	return to_posix(directory);
 }
 
 /** Puts texts one after the other into the buffer of the caller. */
@@ -266,7 +266,7 @@ Sid group_with(gid_t gid)
 	return gid == own_group().id() ? own_group() : own_user().neighbour(gid);
 }
 
-constexpr size_t TEXT_SIZE = 2048; // names of accounts and the folder of a profile have at most 260 UTF-16 units each
+constexpr size_t TEXT_SIZE = 2048; // names of accounts and the directory of a profile have at most 260 UTF-16 units each
 
 // The results of the functions without _r, which the next call overwrites
 char user_texts[TEXT_SIZE];

@@ -128,15 +128,15 @@ struct stat {
 
 PX4_POSIX_C_BEGIN
 
-int px4_posix_chmod(int folder, const char *path, mode_t mode, int flags);
+int px4_posix_chmod(int directory, const char *path, mode_t mode, int flags);
 int px4_posix_fchmod(int fd, mode_t mode);
 int px4_posix_fstat(int fd, struct stat *status);
 int px4_posix_futimens(int fd, const struct timespec times[2]);
 int px4_posix_lstat(const char *path, struct stat *status);
-int px4_posix_mkdir(int folder, const char *path, mode_t mode);
-int px4_posix_stat(int folder, const char *path, struct stat *status, int flags);
+int px4_posix_mkdir(int directory, const char *path, mode_t mode);
+int px4_posix_stat(int directory, const char *path, struct stat *status, int flags);
 mode_t px4_posix_umask(mode_t mask);
-int px4_posix_utimensat(int folder, const char *path, const struct timespec times[2], int flags);
+int px4_posix_utimensat(int directory, const char *path, const struct timespec times[2], int flags);
 
 PX4_POSIX_C_END
 
@@ -147,28 +147,28 @@ PX4_POSIX_INLINE_BEGIN
 PX4_POSIX_INLINE int chmod(const char *path, mode_t mode) { return px4_posix_chmod(PX4_POSIX_AT_FDCWD, path, mode, 0); }
 PX4_POSIX_INLINE int fchmod(int fd, mode_t mode) { return px4_posix_fchmod(fd, mode); }
 
-PX4_POSIX_INLINE int fchmodat(int folder, const char *path, mode_t mode, int flags)
+PX4_POSIX_INLINE int fchmodat(int directory, const char *path, mode_t mode, int flags)
 {
-	return px4_posix_chmod(folder, path, mode, flags);
+	return px4_posix_chmod(directory, path, mode, flags);
 }
 
 PX4_POSIX_INLINE int fstat(int fd, struct stat *status) { return px4_posix_fstat(fd, status); }
 
-PX4_POSIX_INLINE int fstatat(int folder, const char *path, struct stat *status, int flags)
+PX4_POSIX_INLINE int fstatat(int directory, const char *path, struct stat *status, int flags)
 {
-	return px4_posix_stat(folder, path, status, flags);
+	return px4_posix_stat(directory, path, status, flags);
 }
 
 PX4_POSIX_INLINE int futimens(int fd, const struct timespec times[2]) { return px4_posix_futimens(fd, times); }
 PX4_POSIX_INLINE int lstat(const char *path, struct stat *status) { return px4_posix_lstat(path, status); }
 PX4_POSIX_INLINE int mkdir(const char *path, mode_t mode) { return px4_posix_mkdir(PX4_POSIX_AT_FDCWD, path, mode); }
-PX4_POSIX_INLINE int mkdirat(int folder, const char *path, mode_t mode) { return px4_posix_mkdir(folder, path, mode); }
+PX4_POSIX_INLINE int mkdirat(int directory, const char *path, mode_t mode) { return px4_posix_mkdir(directory, path, mode); }
 PX4_POSIX_INLINE int stat(const char *path, struct stat *status) { return px4_posix_stat(PX4_POSIX_AT_FDCWD, path, status, 0); }
 PX4_POSIX_INLINE mode_t umask(mode_t mask) { return px4_posix_umask(mask); }
 
-PX4_POSIX_INLINE int utimensat(int folder, const char *path, const struct timespec times[2], int flags)
+PX4_POSIX_INLINE int utimensat(int directory, const char *path, const struct timespec times[2], int flags)
 {
-	return px4_posix_utimensat(folder, path, times, flags);
+	return px4_posix_utimensat(directory, path, times, flags);
 }
 
 PX4_POSIX_INLINE_END

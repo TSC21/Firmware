@@ -35,7 +35,7 @@
  * @file glob.h
  *
  * <glob.h>: the names of files that fit a pattern. In a pattern a "\" takes the meaning from the next
- * character, so it does not separate folders there.
+ * character, so it does not separate directories there.
  */
 
 #pragma once

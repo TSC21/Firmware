@@ -49,8 +49,8 @@
 #define PX4_POSIX_LIMITS_H
 
 #if defined(_MSC_VER) && !defined(__clang__)
-// cl.exe has no #include_next, and its own file is not part of the runtime but in a folder "include"
-// like this one. So its content is here
+// cl.exe has no #include_next, and its own file is not part of the runtime but in a directory
+// "include" like this one. So its content is here
 #define CHAR_BIT   8
 #define SCHAR_MIN  (-128)
 #define SCHAR_MAX  127

@@ -256,8 +256,8 @@ bool Search::find(const std::string &path, const char *pattern)
 		struct stat status;
 
 		if (lstat(path.c_str(), &status) == 0) {
-			const bool is_folder = (_flags & GLOB_MARK) && path.back() != '/' && stat(path.c_str(), &status) == 0 && S_ISDIR(status.st_mode);
-			names.push_back(is_folder ? path + '/' : path);
+			const bool is_directory = (_flags & GLOB_MARK) && path.back() != '/' && stat(path.c_str(), &status) == 0 && S_ISDIR(status.st_mode);
+			names.push_back(is_directory ? path + '/' : path);
 		}
 
 		return true;
@@ -273,22 +273,22 @@ bool Search::find(const std::string &path, const char *pattern)
 		return find(path + without_escapes(part) + separator, rest);
 	}
 
-	DIR *const folder = opendir(path.empty() ? "." : path.c_str());
+	DIR *const directory = opendir(path.empty() ? "." : path.c_str());
 
-	if (folder == nullptr) {
+	if (directory == nullptr) {
 		const int error = errno;
 		return error == ENOENT || error == ENOTDIR || !((_on_error != nullptr && _on_error(path.c_str(), error)) || (_flags & GLOB_ERR));
 	}
 
 	bool goes_on = true;
 
-	while (const struct dirent *entry = goes_on ? readdir(folder) : nullptr) {
+	while (const struct dirent *entry = goes_on ? readdir(directory) : nullptr) {
 		if (fnmatch(part.c_str(), entry->d_name, FNM_PERIOD | (_flags & GLOB_NOESCAPE ? FNM_NOESCAPE : 0)) == 0) {
 			goes_on = find(path + entry->d_name + separator, rest);
 		}
 	}
 
-	closedir(folder);
+	closedir(directory);
 	return goes_on;
 }
 

@@ -115,7 +115,7 @@ public:
 	}
 
 	/** Does what the program has asked for between fork() and exec(). Returns an error number. */
-	int apply(const px4_posix_spawn_actions::Action &action, int &folder);
+	int apply(const px4_posix_spawn_actions::Action &action, int &directory);
 
 	/** Makes handles that the child inherits. */
 	bool prepare();
@@ -169,7 +169,7 @@ int Descriptors::add(int fd, int opened)
 	return 0;
 }
 
-int Descriptors::apply(const px4_posix_spawn_actions::Action &action, int &folder)
+int Descriptors::apply(const px4_posix_spawn_actions::Action &action, int &directory)
 {
 	using Kind = px4_posix_spawn_actions::Kind;
 	const auto found = _entries.find(action.fd);
@@ -177,7 +177,7 @@ int Descriptors::apply(const px4_posix_spawn_actions::Action &action, int &folde
 
 	switch (action.kind) {
 	case Kind::open:
-		return add(action.fd, px4_posix_open(folder, action.path.c_str(), action.flags | O_CLOEXEC, action.mode));
+		return add(action.fd, px4_posix_open(directory, action.path.c_str(), action.flags | O_CLOEXEC, action.mode));
 
 	case Kind::close:
 		_entries.erase(action.fd);
@@ -191,18 +191,18 @@ int Descriptors::apply(const px4_posix_spawn_actions::Action &action, int &folde
 		return is_open ? 0 : EBADF;
 
 	default:
-		const int next = action.kind == Kind::chdir ? px4_posix_open(folder, action.path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0)
+		const int next = action.kind == Kind::chdir ? px4_posix_open(directory, action.path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0)
 				 : px4_posix_fcntl(action.fd, F_DUPFD_CLOEXEC, 0);
 
 		if (next == -1) {
 			return errno;
 		}
 
-		if (folder != AT_FDCWD) {
-			px4_posix_close(folder);
+		if (directory != AT_FDCWD) {
+			px4_posix_close(directory);
 		}
 
-		folder = next;
+		directory = next;
 		return 0;
 	}
 }
@@ -280,21 +280,21 @@ struct Program {
 int start(Program &program, char *const variables[], Descriptors &descriptors, const std::vector<px4_posix_spawn_actions::Action> &actions,
 	  pid_t &pid)
 {
-	int folder = AT_FDCWD;
+	int directory = AT_FDCWD;
 	int error = 0;
 
 	for (const px4_posix_spawn_actions::Action &action : actions) {
-		error = error != 0 ? error : descriptors.apply(action, folder);
+		error = error != 0 ? error : descriptors.apply(action, directory);
 	}
 
-	Path folder_path;
+	Path directory_path;
 
-	if (error == 0 && !(descriptors.prepare() && translate(folder, ".", folder_path))) {
+	if (error == 0 && !(descriptors.prepare() && translate(directory, ".", directory_path))) {
 		error = errno;
 	}
 
-	if (folder != AT_FDCWD) {
-		px4_posix_close(folder);
+	if (directory != AT_FDCWD) {
+		px4_posix_close(directory);
 	}
 
 	if (error != 0) {
@@ -326,12 +326,12 @@ int start(Program &program, char *const variables[], Descriptors &descriptors, c
 	// Wine then opens a stream that the child has to find closed, and shows no window anyway
 	const bool hides_window = GetConsoleWindow() == nullptr && !is_wine();
 	const DWORD flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | (hides_window ? CREATE_NO_WINDOW : 0);
-	const std::wstring working_folder = without_prefix(folder_path.name);
+	const std::wstring working_directory = without_prefix(directory_path.name);
 	std::wstring environment = environment_block(variables);
 	PROCESS_INFORMATION information{};
 
 	if (!CreateProcessW(program.path.c_str(), &program.command_line[0], nullptr, nullptr, !handles.empty(), flags, &environment[0],
-			    working_folder.c_str(), &startup.StartupInfo, &information)) {
+			    working_directory.c_str(), &startup.StartupInfo, &information)) {
 		return errno_from_windows(GetLastError());
 	}
 
@@ -415,8 +415,8 @@ int search(const std::string &name, std::wstring &result)
 {
 	int error = ENOENT;
 
-	for (const std::string &folder : search_path()) {
-		const int reason = find_file(folder + '/' + name, result);
+	for (const std::string &directory : search_path()) {
+		const int reason = find_file(directory + '/' + name, result);
 
 		if (reason == 0) {
 			return 0;

@@ -34,7 +34,7 @@
 /**
  * @file filesystem.cpp
  *
- * Names in folders and what they stand for: attributes, links, creating, renaming and removing.
+ * Names in directories and what they stand for: attributes, links, creating, renaming and removing.
  */
 
 #include "filesystem.h"
@@ -126,7 +126,7 @@ struct Attributes {
 	uint64_t index;
 	DWORD links;
 
-	bool is_folder() const { return type == S_IFDIR; }
+	bool is_directory() const { return type == S_IFDIR; }
 	bool is_same_file(const Attributes &other) const { return volume == other.volume && index == other.index; }
 };
 
@@ -151,7 +151,7 @@ bool read_attributes(HANDLE handle, Attributes &result)
 	result.links = information.nNumberOfLinks;
 
 	if (result.type == S_IFLNK && !link_target(handle, target)) {
-		result.type = S_IFDIR; // a volume that is mounted in a folder
+		result.type = S_IFDIR; // a volume that is mounted in a directory
 
 	} else if (result.type == S_IFREG && (information.dwFileAttributes & FILE_ATTRIBUTE_SYSTEM) && is_socket_file(handle)) {
 		result.type = S_IFSOCK;
@@ -163,10 +163,10 @@ bool read_attributes(HANDLE handle, Attributes &result)
 /** Opens what a path names. Follows a link at its end unless `flags` forbid it. */
 Handle open_named(const Path &path, DWORD access, int flags)
 {
-	Handle handle = open_existing(path.name, access | FILE_READ_ATTRIBUTES, path.is_folder || !(flags & AT_SYMLINK_NOFOLLOW));
+	Handle handle = open_existing(path.name, access | FILE_READ_ATTRIBUTES, path.is_directory || !(flags & AT_SYMLINK_NOFOLLOW));
 	BY_HANDLE_FILE_INFORMATION information;
 
-	if (handle && path.is_folder && GetFileInformationByHandle(handle.get(), &information)
+	if (handle && path.is_directory && GetFileInformationByHandle(handle.get(), &information)
 	    && !(information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
 		SetLastError(ERROR_DIRECTORY);
 		return Handle();
@@ -233,10 +233,10 @@ bool rename_onto_open_file(HANDLE handle, const std::wstring &name)
 	return true;
 }
 
-/** Makes an existing empty folder a junction. */
-bool make_junction(const std::wstring &link, const std::wstring &folder, const std::wstring &text)
+/** Makes an existing empty directory a junction. */
+bool make_junction(const std::wstring &link, const std::wstring &directory, const std::wstring &text)
 {
-	const std::wstring substitute = L"\\??\\" + folder.substr(4); // the form of the kernel
+	const std::wstring substitute = L"\\??\\" + directory.substr(4); // the form of the kernel
 	ReparsePoint point{};
 	const size_t names = substitute.size() + 1 + text.size() + 1;
 
@@ -277,7 +277,7 @@ mode_t file_type(DWORD attributes, DWORD reparse_tag)
 			return S_IFSOCK;
 
 		default:
-			break; // compressed, deduplicated or in a cloud: a file or folder like any other
+			break; // compressed, deduplicated or in a cloud: a file or directory like any other
 		}
 	}
 
@@ -308,7 +308,7 @@ bool link_target(HANDLE link, std::string &target)
 	const std::wstring print(names + point.print_offset / 2, point.print_length / 2u);
 
 	if (point.tag == TAG_JUNCTION && substitute.compare(0, 10, L"\\??\\Volume") == 0) {
-		return false; // a volume that is mounted in a folder
+		return false; // a volume that is mounted in a directory
 	}
 
 	if (!print.empty()) {
@@ -392,8 +392,8 @@ bool remove_name(HANDLE handle)
 		SetFileInformationByHandle(writer.get(), FileBasicInfo, &information, sizeof(information));
 	}
 
-	// And the name of an open file stays until the last handle is closed. So the file gets another name,
-	// in the folder for temporary files if that is on the same volume, or its own folder could not go
+	// And the name of an open file stays until the last handle is closed. So the file gets another name, in the
+	// directory for temporary files if that is on the same volume, or its own directory could not go
 	const std::wstring name = final_name(handle);
 	Path temporary;
 
@@ -445,7 +445,7 @@ static int stat_special(mode_t type, struct stat &status)
 	return 0;
 }
 
-int px4_posix_access(int folder, const char *path, int mode, int flags)
+int px4_posix_access(int directory, const char *path, int mode, int flags)
 {
 	if ((mode & ~(R_OK | W_OK | X_OK)) || (flags & ~AT_EACCESS)) {
 		return fail(EINVAL);
@@ -457,7 +457,7 @@ int px4_posix_access(int folder, const char *path, int mode, int flags)
 
 	Path file;
 
-	if (!translate(folder, path, file)) {
+	if (!translate(directory, path, file)) {
 		return -1;
 	}
 
@@ -465,8 +465,8 @@ int px4_posix_access(int folder, const char *path, int mode, int flags)
 		return fail(EACCES);
 	}
 
-	// Windows checks the rights when it opens the file for them. For a folder the same bits mean to
-	// list it, to create files in it and to pass through it
+	// Windows checks the rights when it opens the file for them. For a directory the same bits mean
+	// to list it, to create files in it and to pass through it
 	const DWORD access = (mode & R_OK ? FILE_READ_DATA : 0) | (mode & W_OK ? FILE_WRITE_DATA : 0) | (mode & X_OK ? FILE_EXECUTE : 0);
 	const Handle handle(CreateFileW(file.name.c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
 					OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
@@ -477,10 +477,10 @@ int px4_posix_access(int folder, const char *path, int mode, int flags)
 	}
 
 	Attributes attributes;
-	return file.is_folder && read_attributes(handle.get(), attributes) && !attributes.is_folder() ? fail(ENOTDIR) : 0;
+	return file.is_directory && read_attributes(handle.get(), attributes) && !attributes.is_directory() ? fail(ENOTDIR) : 0;
 }
 
-int px4_posix_stat(int folder, const char *path, struct stat *status, int flags)
+int px4_posix_stat(int directory, const char *path, struct stat *status, int flags)
 {
 	if (flags & ~AT_SYMLINK_NOFOLLOW) {
 		return fail(EINVAL);
@@ -492,7 +492,7 @@ int px4_posix_stat(int folder, const char *path, struct stat *status, int flags)
 
 	Path file;
 
-	if (!translate(folder, path, file)) {
+	if (!translate(directory, path, file)) {
 		return -1;
 	}
 
@@ -538,12 +538,12 @@ int px4_posix_fstat(int fd, struct stat *status)
 	}
 }
 
-int px4_posix_mkdir(int folder, const char *path, mode_t mode)
+int px4_posix_mkdir(int directory, const char *path, mode_t mode)
 {
 	(void)mode; // see px4_posix/files.h
 	Path name;
 
-	if (!translate(folder, path, name, Purpose::create)) {
+	if (!translate(directory, path, name, Purpose::create)) {
 		return -1;
 	}
 
@@ -551,7 +551,7 @@ int px4_posix_mkdir(int folder, const char *path, mode_t mode)
 		return 0;
 	}
 
-	// For the root folder of a drive Windows reports something else than that it exists
+	// For the root directory of a drive Windows reports something else than that it exists
 	const DWORD error = GetLastError();
 	return GetFileAttributesW(name.name.c_str()) != INVALID_FILE_ATTRIBUTES ? fail(EEXIST) : fail_path(name.name, error);
 }
@@ -565,7 +565,7 @@ static int change_mode(HANDLE handle, mode_t mode)
 	}
 
 	if (attributes.type == S_IFDIR || attributes.type == S_IFLNK) {
-		// Windows ignores the read-only attribute of a folder
+		// Windows ignores the read-only attribute of a directory
 		return attributes.type == S_IFDIR && (mode & S_IWUSR) ? 0 : fail(ENOTSUP);
 	}
 
@@ -575,7 +575,7 @@ static int change_mode(HANDLE handle, mode_t mode)
 	return SetFileInformationByHandle(handle, FileBasicInfo, &information, sizeof(information)) ? 0 : fail_windows();
 }
 
-int px4_posix_chmod(int folder, const char *path, mode_t mode, int flags)
+int px4_posix_chmod(int directory, const char *path, mode_t mode, int flags)
 {
 	Path file;
 
@@ -583,7 +583,7 @@ int px4_posix_chmod(int folder, const char *path, mode_t mode, int flags)
 		return fail(EINVAL);
 	}
 
-	if (!translate(folder, path, file)) {
+	if (!translate(directory, path, file)) {
 		return -1;
 	}
 
@@ -651,7 +651,7 @@ static int change_times(HANDLE handle, const struct timespec times[2])
 	return SetFileTime(handle, nullptr, given[0], given[1]) ? 0 : fail_windows();
 }
 
-int px4_posix_utimensat(int folder, const char *path, const struct timespec times[2], int flags)
+int px4_posix_utimensat(int directory, const char *path, const struct timespec times[2], int flags)
 {
 	Path file;
 
@@ -659,7 +659,7 @@ int px4_posix_utimensat(int folder, const char *path, const struct timespec time
 		return fail(EINVAL);
 	}
 
-	if (!translate(folder, path, file)) {
+	if (!translate(directory, path, file)) {
 		return -1;
 	}
 
@@ -680,10 +680,10 @@ static int check_owner(uid_t owner, gid_t group)
 	return is_same ? 0 : fail(EPERM);
 }
 
-int px4_posix_chown(int folder, const char *path, uid_t owner, gid_t group, int flags)
+int px4_posix_chown(int directory, const char *path, uid_t owner, gid_t group, int flags)
 {
 	struct stat status;
-	return px4_posix_stat(folder, path, &status, flags) == 0 ? check_owner(owner, group) : -1;
+	return px4_posix_stat(directory, path, &status, flags) == 0 ? check_owner(owner, group) : -1;
 }
 
 int px4_posix_fchown(int fd, uid_t owner, gid_t group)
@@ -691,7 +691,7 @@ int px4_posix_fchown(int fd, uid_t owner, gid_t group)
 	return find(fd) ? check_owner(owner, group) : -1;
 }
 
-int px4_posix_link(int folder, const char *path, int new_folder, const char *new_path, int flags)
+int px4_posix_link(int directory, const char *path, int new_directory, const char *new_path, int flags)
 {
 	Path file;
 	Path name;
@@ -700,7 +700,7 @@ int px4_posix_link(int folder, const char *path, int new_folder, const char *new
 		return fail(EINVAL);
 	}
 
-	if (!translate(folder, path, file) || !translate(new_folder, new_path, name, Purpose::create)) {
+	if (!translate(directory, path, file) || !translate(new_directory, new_path, name, Purpose::create)) {
 		return -1;
 	}
 
@@ -711,11 +711,11 @@ int px4_posix_link(int folder, const char *path, int new_folder, const char *new
 		return fail_path(file);
 	}
 
-	if (attributes.is_folder()) {
+	if (attributes.is_directory()) {
 		return fail(EPERM);
 	}
 
-	if (file.is_folder || name.is_folder) {
+	if (file.is_directory || name.is_directory) {
 		return fail(ENOTDIR);
 	}
 
@@ -738,7 +738,7 @@ int px4_posix_link(int folder, const char *path, int new_folder, const char *new
 	return fail(parent != INVALID_FILE_ATTRIBUTES && !(parent & FILE_ATTRIBUTE_DIRECTORY) ? ENOTDIR : EPERM);
 }
 
-int px4_posix_symlink(const char *target, int folder, const char *path)
+int px4_posix_symlink(const char *target, int directory, const char *path)
 {
 	Path link;
 
@@ -746,7 +746,7 @@ int px4_posix_symlink(const char *target, int folder, const char *path)
 		return fail(target ? ENOENT : EFAULT);
 	}
 
-	if (!translate(folder, path, link, Purpose::create)) {
+	if (!translate(directory, path, link, Purpose::create)) {
 		return -1;
 	}
 
@@ -754,7 +754,7 @@ int px4_posix_symlink(const char *target, int folder, const char *path)
 		return fail(EEXIST);
 	}
 
-	if (link.is_folder) {
+	if (link.is_directory) {
 		return fail(ENOENT);
 	}
 
@@ -781,12 +781,12 @@ int px4_posix_symlink(const char *target, int folder, const char *path)
 	std::replace(text.begin(), text.end(), L'/', L'\\');
 
 	const DWORD attributes = GetFileAttributesW(to.name.c_str());
-	const bool is_folder = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);
-	const DWORD type = is_folder ? SYMBOLIC_LINK_FLAG_DIRECTORY : 0;
+	const bool is_directory = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);
+	const DWORD type = is_directory ? SYMBOLIC_LINK_FLAG_DIRECTORY : 0;
 
 	DWORD error = 0;
 
-	if (is_folder && is_relative && is_wine()) {
+	if (is_directory && is_relative && is_wine()) {
 		error = ERROR_NOT_SUPPORTED; // Wine 11 does not find a target that starts with "..". A junction has the absolute path
 
 	} else if (!CreateSymbolicLinkW(link.name.c_str(), text.c_str(), type | SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE)) {
@@ -803,7 +803,7 @@ int px4_posix_symlink(const char *target, int folder, const char *path)
 		return fail_path(link.name, error);
 	}
 
-	if (!is_folder || !CreateDirectoryW(link.name.c_str(), nullptr)) {
+	if (!is_directory || !CreateDirectoryW(link.name.c_str(), nullptr)) {
 		return fail(EPERM);
 	}
 
@@ -815,11 +815,11 @@ int px4_posix_symlink(const char *target, int folder, const char *path)
 	return 0;
 }
 
-ssize_t px4_posix_readlink(int folder, const char *path, char *buffer, size_t size)
+ssize_t px4_posix_readlink(int directory, const char *path, char *buffer, size_t size)
 {
 	Path link;
 
-	if (!translate(folder, path, link)) {
+	if (!translate(directory, path, link)) {
 		return -1;
 	}
 
@@ -839,7 +839,7 @@ ssize_t px4_posix_readlink(int folder, const char *path, char *buffer, size_t si
 	return static_cast<ssize_t>(size);
 }
 
-int px4_posix_unlink(int folder, const char *path, int flags)
+int px4_posix_unlink(int directory, const char *path, int flags)
 {
 	Path file;
 
@@ -847,7 +847,7 @@ int px4_posix_unlink(int folder, const char *path, int flags)
 		return fail(EINVAL);
 	}
 
-	if (!translate(folder, path, file)) {
+	if (!translate(directory, path, file)) {
 		return -1;
 	}
 
@@ -862,11 +862,11 @@ int px4_posix_unlink(int folder, const char *path, int flags)
 		return fail_path(file);
 	}
 
-	if (!attributes.is_folder() && ((flags & AT_REMOVEDIR) || file.is_folder)) {
+	if (!attributes.is_directory() && ((flags & AT_REMOVEDIR) || file.is_directory)) {
 		return fail(ENOTDIR);
 	}
 
-	if (attributes.is_folder() && !(flags & AT_REMOVEDIR)) {
+	if (attributes.is_directory() && !(flags & AT_REMOVEDIR)) {
 		return fail(EPERM);
 	}
 
@@ -885,12 +885,12 @@ int px4_posix_remove(const char *path)
 	return px4_posix_unlink(AT_FDCWD, path, 0) == 0 ? 0 : errno == EPERM ? px4_posix_rmdir(path) : -1;
 }
 
-int px4_posix_rename(int folder, const char *path, int new_folder, const char *new_path)
+int px4_posix_rename(int directory, const char *path, int new_directory, const char *new_path)
 {
 	Path file;
 	Path name;
 
-	if (!translate(folder, path, file) || !translate(new_folder, new_path, name, Purpose::create)) {
+	if (!translate(directory, path, file) || !translate(new_directory, new_path, name, Purpose::create)) {
 		return -1;
 	}
 
@@ -906,17 +906,17 @@ int px4_posix_rename(int folder, const char *path, int new_folder, const char *n
 		return fail_path(file);
 	}
 
-	if (!attributes.is_folder() && (file.is_folder || name.is_folder)) {
+	if (!attributes.is_directory() && (file.is_directory || name.is_directory)) {
 		return fail(ENOTDIR);
 	}
 
-	if (attributes.is_folder() && name.name.size() > file.name.size() && name.name[file.name.size()] == L'\\'
+	if (attributes.is_directory() && name.name.size() > file.name.size() && name.name[file.name.size()] == L'\\'
 	    && _wcsnicmp(name.name.c_str(), file.name.c_str(), file.name.size()) == 0) {
 		return fail(EINVAL); // into itself
 	}
 
 	bool is_onto_file = false;
-	bool is_onto_folder = false;
+	bool is_onto_directory = false;
 	{
 		const Handle old_handle = open_existing(name.name, DELETE | FILE_READ_ATTRIBUTES, false);
 
@@ -938,17 +938,17 @@ int px4_posix_rename(int folder, const char *path, int new_folder, const char *n
 				rename_to(handle.get(), name.name.substr(0, name.name.rfind(L'\\') + 1) + unique_name());
 			}
 
-		} else if (attributes.is_folder() != old_attributes.is_folder()) {
-			return fail(attributes.is_folder() ? ENOTDIR : EISDIR);
+		} else if (attributes.is_directory() != old_attributes.is_directory()) {
+			return fail(attributes.is_directory() ? ENOTDIR : EISDIR);
 
-		} else if (!old_attributes.is_folder()) {
+		} else if (!old_attributes.is_directory()) {
 			is_onto_file = true;
 
 		} else if (!remove_name(old_handle.get())) {
-			return fail_windows(); // the folder is not empty
+			return fail_windows(); // the directory is not empty
 
 		} else {
-			is_onto_folder = true;
+			is_onto_directory = true;
 		}
 	}
 
@@ -974,12 +974,12 @@ int px4_posix_rename(int folder, const char *path, int new_folder, const char *n
 
 	const DWORD error = GetLastError();
 
-	if (is_onto_folder) {
+	if (is_onto_directory) {
 		CreateDirectoryW(name.name.c_str(), nullptr); // as it was
 	}
 
-	// Windows does not move a folder in which a file is open
-	return attributes.is_folder() && error == ERROR_ACCESS_DENIED ? fail(EBUSY) : fail_path(name.name, error);
+	// Windows does not move a directory in which a file is open
+	return attributes.is_directory() && error == ERROR_ACCESS_DENIED ? fail(EBUSY) : fail_path(name.name, error);
 }
 
 /** Sizes of the volume on which a file is. */
@@ -994,7 +994,7 @@ static int volume_status(HANDLE handle, struct statvfs &status)
 	DWORD sectors;
 	DWORD sector_size;
 	DWORD unused;
-	DWORD flags = 0; // Wine cannot tell them for every folder of the host
+	DWORD flags = 0; // Wine cannot tell them for every directory of the host
 
 	if (!GetVolumePathNameW(name.c_str(), &root[0], static_cast<DWORD>(root.size()))
 	    || !GetDiskFreeSpaceExW(root.c_str(), &available, &total, &free)

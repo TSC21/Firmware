@@ -43,9 +43,9 @@
  * Two things are different from other systems:
  *
  *  - Upper and lower case letters are the same in a name. Windows calls it "Path".
- *  - The folders of PATH are separated by ";". A program for POSIX systems puts a ":" between them, as
- *    PX4 does when it adds the folder of its commands. The variable keeps that, but Windows and
- *    child processes get a ";" there.
+ *  - The directories of PATH are separated by ";". A program for POSIX systems puts a ":" between
+ *    them, as PX4 does when it adds the directory of its commands. The variable keeps that, but
+ *    Windows and child processes get a ";" there.
  */
 
 #include "path.h"
@@ -112,7 +112,7 @@ void load()
 		bool has_home = false;
 
 		for (const wchar_t *next = block; *next != L'\0'; next += wcslen(next) + 1) {
-			if (*next != L'=') { // not a variable, but the folder of cmd.exe on a drive
+			if (*next != L'=') { // not a variable, but the directory of cmd.exe on a drive
 				variables.push_back(strdup(to_utf8(next, wcslen(next)).c_str()));
 				has_home |= _wcsnicmp(next, L"HOME=", 5) == 0;
 				home = _wcsnicmp(next, L"USERPROFILE=", 12) == 0 ? next + 12 : home;
@@ -138,10 +138,10 @@ const bool is_loaded_before_main = [] { // for programs that look at `environ`
 
 bool is_path(const char *name) { return _stricmp(name, "PATH") == 0; }
 
-/** A list of folders as Windows needs it. */
+/** A list of directories as Windows needs it. */
 std::string to_windows_list(std::string list)
 {
-	size_t start = 0; // of the present folder
+	size_t start = 0; // of the present directory
 
 	for (size_t i = 0; i < list.size(); i++) {
 		const bool is_drive = i == start + 1 && isalpha(static_cast<unsigned char>(list[start]))
@@ -241,14 +241,14 @@ std::vector<std::string> search_path()
 	px4_posix_confstr(_CS_PATH, usual, sizeof(usual));
 	std::string list = to_windows_list(variable != nullptr ? variable : usual);
 	std::replace(list.begin(), list.end(), '\\', '/'); // see path.h: a relative path has no backslashes
-	std::vector<std::string> folders;
+	std::vector<std::string> directories;
 
 	for (size_t start = 0, end; start <= list.size(); start = end + 1) {
 		end = std::min(list.find(';', start), list.size());
-		folders.push_back(end > start ? list.substr(start, end - start) : "."); // an empty one is the working directory
+		directories.push_back(end > start ? list.substr(start, end - start) : "."); // an empty one is the working directory
 	}
 
-	return folders;
+	return directories;
 }
 
 } // namespace px4_posix

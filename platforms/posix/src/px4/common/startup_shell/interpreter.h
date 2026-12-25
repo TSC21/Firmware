@@ -124,8 +124,8 @@ struct Environment {
 	std::map<std::string, Function> functions;
 	Aliases aliases;
 	Files files;
-	std::string folder;             ///< the working directory
-	bool folder_changed{false};     ///< it is not the one of the process
+	std::string directory;          ///< the working directory
+	bool directory_changed{false};  ///< it is not the one of the process
 	std::string script;             ///< $0
 	Words parameters;               ///< $1, $2 and so on
 	std::string options;            ///< the letters of those that are on
@@ -255,10 +255,10 @@ constexpr bool ON_WINDOWS = false;
 /** On Windows, paths can start with a drive ("C:/") and names can be separated by a backslash. */
 bool is_absolute(const std::string &path, bool windows = ON_WINDOWS);
 
-/** The path of a name in a folder. */
-std::string join_path(const std::string &folder, const std::string &name);
+/** The path of a name in a directory. */
+std::string join_path(const std::string &directory, const std::string &name);
 
-/** The folders in PATH. On Windows, a semicolon separates them too, and a colon can belong to a drive. */
+/** The directories in PATH. On Windows, a semicolon separates them too, and a colon can belong to a drive. */
 Words split_path(const std::string &list, bool windows = ON_WINDOWS);
 
 /** PATH as programs expect it: on Windows with semicolons only. */

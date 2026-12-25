@@ -98,8 +98,8 @@ int Shell::run_script(const std::string &script, const Words &arguments, const W
 		}
 	}
 
-	state.folder = working_directory(state.variables["PWD"].value);
-	state.variables["PWD"] = {state.folder, true, true};
+	state.directory = working_directory(state.variables["PWD"].value);
+	state.variables["PWD"] = {state.directory, true, true};
 
 	const std::pair<const char *, std::string> defaults[] {
 		{"IFS", " \t\n"}, {"OPTIND", "1"}, {"PPID", std::to_string(getppid())}, {"PS1", "$ "}, {"PS2", "> "}, {"PS4", "+ "}
@@ -111,8 +111,8 @@ int Shell::run_script(const std::string &script, const Words &arguments, const W
 	int status = 0;
 
 	if (shell.get("PX4_SH", program) && !program.empty()) {
-		// The scripts put the working directory into PATH, where a colon separates two folders. The shells of Git and
-		// MSYS2 have a name without one for it, /c/px4, unless they find C:/px4 here
+		// The scripts put the working directory into PATH, where a colon separates two directories. The shells of Git
+		// and MSYS2 have a name without one for it, /c/px4, unless they find C:/px4 here
 		if (ON_WINDOWS) { state.variables.erase("PWD"); }
 
 		Words words{"sh", script};

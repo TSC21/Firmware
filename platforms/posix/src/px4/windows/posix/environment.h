@@ -48,7 +48,7 @@ namespace px4_posix
 /** What CreateProcessW() takes as the environment of a child that gets these strings "NAME=value". */
 std::wstring environment_block(char *const variables[]);
 
-/** The folders of the variable PATH. */
+/** The directories of the variable PATH. */
 std::vector<std::string> search_path();
 
 } // namespace px4_posix

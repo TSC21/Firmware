@@ -184,23 +184,23 @@ int run_cd(Interpreter &shell, const Words &words)
 
 	if (shell.get("CDPATH", list) && !list.empty()) { return shell.unsupported("CDPATH"); }
 
-	const std::string folder = normalize(is_absolute(target) ? target : join_path(environment.folder, target));
+	const std::string directory = normalize(is_absolute(target) ? target : join_path(environment.directory, target));
 
-	if (access(join_path(folder, ".").c_str(), X_OK) != 0) { return shell.error("cd: cannot change to " + target); }
+	if (access(join_path(directory, ".").c_str(), X_OK) != 0) { return shell.error("cd: cannot change to " + target); }
 
-	environment.variables["OLDPWD"] = {environment.folder, true, true};
-	environment.variables["PWD"] = {folder, true, true};
-	environment.folder = folder;
-	environment.folder_changed = true;
+	environment.variables["OLDPWD"] = {environment.directory, true, true};
+	environment.variables["PWD"] = {directory, true, true};
+	environment.directory = directory;
+	environment.directory_changed = true;
 
-	if (goes_back) { shell.print(folder + "\n"); }
+	if (goes_back) { shell.print(directory + "\n"); }
 
 	return 0;
 }
 
 int run_pwd(Interpreter &shell, const Words &words)
 {
-	if (Options(shell, words, "L").valid) { shell.print(shell.environment.folder + "\n"); }
+	if (Options(shell, words, "L").valid) { shell.print(shell.environment.directory + "\n"); }
 
 	return 0;
 }

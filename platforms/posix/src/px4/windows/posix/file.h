@@ -34,7 +34,7 @@
 /**
  * @file file.h
  *
- * The objects behind descriptors of files, folders and pipes.
+ * The objects behind descriptors of files, directories and pipes.
  */
 
 #pragma once
@@ -83,21 +83,21 @@ constexpr off_t WHOLE_FILE = RECORDS - 2;  ///< the lock of flock()
 constexpr off_t APPEND_GUARD_BYTE = RECORDS - 3;
 constexpr off_t OWNERS = off_t{1} << 61;   ///< one for each process that has locks of fcntl()
 
-/** An entry of a folder. */
+/** An entry of a directory. */
 struct Entry {
 	uint64_t number;
 	unsigned char type; ///< DT_REG and so on
 	std::string name;
 };
 
-/** A folder. Its content is read through <dirent.h>. In directory.cpp. */
-class Folder : public Object
+/** A directory. Its content is read through <dirent.h>. In directory.cpp. */
+class Directory : public Object
 {
 public:
 	static constexpr Kind object_kind = Kind::directory;
 
 	/** @param path the name by which it has been opened, in the form of Path::name */
-	Folder(HANDLE handle, int open_flags, const std::wstring &path) : Object(Kind::directory, open_flags), _handle(handle), _path(path) {}
+	Directory(HANDLE handle, int open_flags, const std::wstring &path) : Object(Kind::directory, open_flags), _handle(handle), _path(path) {}
 
 	ssize_t read(void *, size_t) override { return fail(EISDIR); }
 	ssize_t write(const void *, size_t) override { return fail(EBADF); }
@@ -107,9 +107,9 @@ public:
 
 	/**
 	 * Gives the next entries to a function until it returns false. An entry for which it does that is
-	 * the next one again. The first call after rewind() reads the folder.
+	 * the next one again. The first call after rewind() reads the directory.
 	 *
-	 * @return false with errno if the folder cannot be read
+	 * @return false with errno if the directory cannot be read
 	 */
 	bool for_next(const std::function<bool(const Entry &)> &take);
 

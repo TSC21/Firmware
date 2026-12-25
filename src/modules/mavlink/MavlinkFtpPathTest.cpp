@@ -32,7 +32,7 @@
  ****************************************************************************/
 
 /**
- * Tests the two checks that keep the MAVLink file transfer in its folders. _validatePath() is asked for every path,
+ * Tests the two checks that keep the MAVLink file transfer in its directories. _validatePath() is asked for every path,
  * _validatePathIsWritable() also for those that a client wants to change.
  */
 
@@ -62,10 +62,10 @@ private:
 	MavlinkFTP _ftp{*reinterpret_cast<Mavlink *>(_no_link)};
 };
 
-static std::vector<std::string> namesIn(const char *folder)
+static std::vector<std::string> namesIn(const char *directory)
 {
 	std::vector<std::string> names;
-	DIR *const stream = opendir(folder);
+	DIR *const stream = opendir(directory);
 
 	while (const dirent *entry = stream ? readdir(stream) : nullptr) {
 		if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0) {
@@ -82,7 +82,7 @@ static std::vector<std::string> namesIn(const char *folder)
 
 TEST_F(MavlinkFtpPathTest, NoPathLeadsUp)
 {
-	// WHEN: a path has a parent folder at its start, in the middle or at its end
+	// WHEN: a path has a parent directory at its start, in the middle or at its end
 	// THEN: it is refused
 	EXPECT_FALSE(canRead(".."));
 	EXPECT_FALSE(canRead("../x"));
@@ -102,12 +102,12 @@ TEST_F(MavlinkFtpPathTest, NoPathLeadsUp)
 
 TEST_F(MavlinkFtpPathTest, OnlyTheStorageIsWritable)
 {
-	// WHEN: a client wants to change something in the storage folder
+	// WHEN: a client wants to change something in the storage directory
 	// THEN: it can
 	EXPECT_TRUE(canWrite(PX4_STORAGEDIR "/x"));
 	EXPECT_TRUE(canWrite(PX4_STORAGEDIR "/log/x"));
 
-	// WHEN: it wants to change the storage folder itself, or something next to it
+	// WHEN: it wants to change the storage directory itself, or something next to it
 	// THEN: it can only read there
 	for (const char *path : {PX4_STORAGEDIR, PX4_STORAGEDIR "2/x", PX4_ROOTFSDIR "/etc/x", PX4_ROOTFSDIR "/x", "/etc/x", "x"}) {
 		EXPECT_FALSE(canWrite(path)) << path;
@@ -117,7 +117,7 @@ TEST_F(MavlinkFtpPathTest, OnlyTheStorageIsWritable)
 
 TEST_F(MavlinkFtpPathTest, WhatIsWritableIsInTheStorage)
 {
-	// GIVEN: a root folder with nothing but the storage folder, two folders down
+	// GIVEN: a root directory with nothing but the storage directory, two directories down
 	char start[1024];
 	char top[] = "mavlink_ftp_XXXXXX";
 	ASSERT_NE(getcwd(start, sizeof(start)), nullptr);
@@ -130,7 +130,7 @@ TEST_F(MavlinkFtpPathTest, WhatIsWritableIsInTheStorage)
 	ASSERT_EQ(mkdir(PX4_STORAGEDIR, 0777), 0);
 	ASSERT_EQ(mkdir(PX4_STORAGEDIR "/log", 0777), 0);
 
-	// WHEN: a client creates files with names that lead out of it, if slashes and backslashes separate folders. For
+	// WHEN: a client creates files with names that lead out of it, if slashes and backslashes separate directories. For
 	// POSIX a backslash is a letter like others, and Windows has no names with one
 	for (const char *name : {
 		     "/x", "/../x", "/../../x", "/log/../../x", "/..\\x", "/..\\..\\x", "/log/..\\..\\x", "/log\\..\\..\\x",
@@ -144,15 +144,15 @@ TEST_F(MavlinkFtpPathTest, WhatIsWritableIsInTheStorage)
 		}
 	}
 
-	// THEN: they are in the storage folder, or they do not exist
+	// THEN: they are in the storage directory, or they do not exist
 	EXPECT_EQ(namesIn("."), std::vector<std::string> {strrchr(PX4_STORAGEDIR, '/') + 1});
 	EXPECT_EQ(namesIn(".."), std::vector<std::string> {"root"});
 	EXPECT_EQ(namesIn("../.."), std::vector<std::string> {"above"});
 	EXPECT_EQ(access(PX4_STORAGEDIR "/x", F_OK), 0);
 
-	for (const char *folder : {PX4_STORAGEDIR "/log", PX4_STORAGEDIR}) {
-		for (const std::string &name : namesIn(folder)) {
-			remove((std::string(folder) + "/" + name).c_str());
+	for (const char *directory : {PX4_STORAGEDIR "/log", PX4_STORAGEDIR}) {
+		for (const std::string &name : namesIn(directory)) {
+			remove((std::string(directory) + "/" + name).c_str());
 		}
 	}
 

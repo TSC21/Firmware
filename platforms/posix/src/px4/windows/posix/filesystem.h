@@ -34,7 +34,7 @@
 /**
  * @file filesystem.h
  *
- * What more than one file of the layer needs to know about the entries of a folder.
+ * What more than one file of the layer needs to know about the entries of a directory.
  */
 
 #pragma once
@@ -58,10 +58,10 @@ bool link_target(HANDLE link, std::string &target);
 /** True if umask() leaves the owner the right to write in a file that is created with this mode. */
 bool is_created_writable(mode_t mode);
 
-/** Fills in what stat() returns for an open file or folder. */
+/** Fills in what stat() returns for an open file or directory. */
 int stat_handle(HANDLE handle, struct stat &status);
 
-/** Removes a file or an empty folder at once, also while it is open. Needs DELETE access. */
+/** Removes a file or an empty directory at once, also while it is open. Needs DELETE access. */
 bool remove_name(HANDLE handle);
 
 /** A name that no other file has, from 128 random bits. For files that no program looks for by name. */

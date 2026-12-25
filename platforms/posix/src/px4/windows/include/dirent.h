@@ -34,9 +34,9 @@
 /**
  * @file dirent.h
  *
- * <dirent.h>. A stream knows the entries that were in the folder when it was read for the first time
- * after opendir() or rewinddir(), so files can be removed meanwhile without another one being left
- * out. d_type is always known.
+ * <dirent.h>. A stream knows the entries that were in the directory when it was read for the first
+ * time after opendir() or rewinddir(), so files can be removed meanwhile without another one being
+ * left out. d_type is always known.
  */
 
 #pragma once
@@ -75,7 +75,7 @@ struct posix_dent {
 	char d_name[3 * NAME_MAX + 1]; // only as much of it as the name needs, see d_reclen
 };
 
-typedef struct px4_posix_folder_stream DIR;
+typedef struct px4_posix_directory_stream DIR;
 
 PX4_POSIX_C_BEGIN
 

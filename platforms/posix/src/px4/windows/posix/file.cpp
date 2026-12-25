@@ -257,7 +257,7 @@ static int open_file(const Path &file, int flags, mode_t mode)
 	const int access_mode = flags & O_ACCMODE;
 	const bool is_device = file.name.compare(0, 4, L"\\\\.\\") == 0;
 
-	if (creates && (file.is_folder || (is_device && (flags & O_EXCL)))) {
+	if (creates && (file.is_directory || (is_device && (flags & O_EXCL)))) {
 		const DWORD attributes = GetFileAttributesW(file.name.c_str());
 
 		if (attributes == INVALID_FILE_ATTRIBUTES) {
@@ -277,7 +277,7 @@ static int open_file(const Path &file, int flags, mode_t mode)
 	}
 
 	DWORD access = access_mode == O_RDONLY ? GENERIC_READ : access_mode == O_WRONLY ? GENERIC_WRITE : GENERIC_READ | GENERIC_WRITE;
-	DWORD attributes = FILE_FLAG_BACKUP_SEMANTICS; // opens folders too
+	DWORD attributes = FILE_FLAG_BACKUP_SEMANTICS; // opens directories too
 	DWORD disposition = OPEN_EXISTING;
 
 	if (flags & O_TRUNC) {
@@ -314,18 +314,18 @@ static int open_file(const Path &file, int flags, mode_t mode)
 	}
 
 	FILE_BASIC_INFO information{};
-	const bool is_folder = !is_device && GetFileInformationByHandleEx(handle, FileBasicInfo, &information, sizeof(information))
-			       && (information.FileAttributes & FILE_ATTRIBUTE_DIRECTORY);
+	const bool is_directory = !is_device && GetFileInformationByHandleEx(handle, FileBasicInfo, &information, sizeof(information))
+				  && (information.FileAttributes & FILE_ATTRIBUTE_DIRECTORY);
 
-	if (is_folder) {
+	if (is_directory) {
 		if (creates || access_mode != O_RDONLY || (flags & O_TRUNC)) {
 			return fail(EISDIR);
 		}
 
-		return install(new Folder(opened.take(), flags, file.name), flags);
+		return install(new Directory(opened.take(), flags, file.name), flags);
 	}
 
-	if (file.is_folder || (flags & O_DIRECTORY)) {
+	if (file.is_directory || (flags & O_DIRECTORY)) {
 		return fail(ENOTDIR);
 	}
 
@@ -337,7 +337,7 @@ static int open_file(const Path &file, int flags, mode_t mode)
 	return install(new File(opened.take(), flags), flags);
 }
 
-int px4_posix_open(int folder, const char *path, int flags, mode_t mode)
+int px4_posix_open(int directory, const char *path, int flags, mode_t mode)
 {
 	pthread_testcancel();
 	Path file;
@@ -357,7 +357,7 @@ int px4_posix_open(int folder, const char *path, int flags, mode_t mode)
 		errno = error;
 	}
 
-	return translate(folder, path, file, flags & O_CREAT ? Purpose::create : Purpose::lookup) ? open_file(file, flags, mode) : -1;
+	return translate(directory, path, file, flags & O_CREAT ? Purpose::create : Purpose::lookup) ? open_file(file, flags, mode) : -1;
 }
 
 /** The file of a descriptor. Pipes, sockets and terminals have no position and no size: `error`. */
@@ -380,19 +380,19 @@ off_t px4_posix_lseek(int fd, off_t offset, int whence)
 	}
 
 	if (object->kind == Kind::directory) {
-		Folder &folder = static_cast<Folder &>(*object);
+		Directory &directory = static_cast<Directory &>(*object);
 
 		if (offset == 0 && whence == SEEK_SET) {
-			folder.rewind();
+			directory.rewind();
 
 		} else if (whence == SEEK_SET) {
-			folder.set_position(static_cast<long>(offset));
+			directory.set_position(static_cast<long>(offset));
 
 		} else if (offset != 0 || whence != SEEK_CUR) {
 			return fail(EINVAL);
 		}
 
-		return folder.position();
+		return directory.position();
 	}
 
 	return object->kind == Kind::file ? static_cast<File &>(*object).seek(offset, whence) : fail(ESPIPE);

@@ -297,8 +297,8 @@ size_t px4_posix_confstr(int name, char *buffer, size_t size)
 		return 0; // no compiler option or variable is needed
 	}
 
-	wchar_t folder[MAX_PATH];
-	const std::string path = to_utf8(folder, GetSystemDirectoryW(folder, MAX_PATH));
+	wchar_t directory[MAX_PATH];
+	const std::string path = to_utf8(directory, GetSystemDirectoryW(directory, MAX_PATH));
 	copy_text(path, buffer, size);
 	return path.size() + 1;
 }

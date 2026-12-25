@@ -34,7 +34,7 @@
 /**
  * @file directory.cpp
  *
- * <dirent.h>: the entries of a folder.
+ * <dirent.h>: the entries of a directory.
  */
 
 #include "file.h"
@@ -71,17 +71,17 @@ union Block {
 
 } // namespace
 
-bool Folder::read_entries()
+bool Directory::read_entries()
 {
-	// Wine lists what was in the folder when the handle was used for that for the first time
+	// Wine lists what was in the directory when the handle was used for that for the first time
 	const Handle fresh = is_wine() ? reopen(handle(), GENERIC_READ) : Handle();
-	const HANDLE folder = fresh ? fresh.get() : handle();
+	const HANDLE directory = fresh ? fresh.get() : handle();
 	const auto block = std::make_unique<Block>();
-	const std::wstring prefix = final_name(folder) + L'\\';
+	const std::wstring prefix = final_name(directory) + L'\\';
 	FILE_INFO_BY_HANDLE_CLASS request = FileIdBothDirectoryRestartInfo;
 	_entries.clear();
 
-	while (GetFileInformationByHandleEx(folder, request, block.get(), sizeof(Block))) {
+	while (GetFileInformationByHandleEx(directory, request, block.get(), sizeof(Block))) {
 		const FILE_ID_BOTH_DIR_INFO *information = &block->first;
 		request = FileIdBothDirectoryInfo;
 
@@ -105,11 +105,11 @@ bool Folder::read_entries()
 	}
 
 	const DWORD error = GetLastError();
-	_is_read = error == ERROR_NO_MORE_FILES || error == ERROR_FILE_NOT_FOUND; // the second one for an empty folder
+	_is_read = error == ERROR_NO_MORE_FILES || error == ERROR_FILE_NOT_FOUND; // the second one for an empty directory
 	return _is_read || fail_windows(error) == 0;
 }
 
-bool Folder::for_next(const std::function<bool(const Entry &)> &take)
+bool Directory::for_next(const std::function<bool(const Entry &)> &take)
 {
 	const LockGuard guard(_lock);
 	const bool is_read = _is_read || read_entries();
@@ -119,19 +119,19 @@ bool Folder::for_next(const std::function<bool(const Entry &)> &take)
 	return is_read;
 }
 
-long Folder::position()
+long Directory::position()
 {
 	const SharedLockGuard guard(_lock);
 	return static_cast<long>(_next);
 }
 
-void Folder::set_position(long position)
+void Directory::set_position(long position)
 {
 	const LockGuard guard(_lock);
 	_next = static_cast<size_t>(std::max(position, 0L));
 }
 
-void Folder::rewind()
+void Directory::rewind()
 {
 	const LockGuard guard(_lock);
 	_is_read = false;
@@ -142,16 +142,16 @@ void Folder::rewind()
 
 using namespace px4_posix;
 
-struct px4_posix_folder_stream {
+struct px4_posix_directory_stream {
 	const int fd;
-	const Reference<Folder> folder;
+	const Reference<Directory> directory;
 	struct dirent entry; ///< what readdir() has returned
 };
 
 DIR *px4_posix_fdopendir(int fd)
 {
-	Reference<Folder> folder = find<Folder>(fd, ENOTDIR);
-	return folder ? new DIR{fd, std::move(folder), {}} : nullptr;
+	Reference<Directory> directory = find<Directory>(fd, ENOTDIR);
+	return directory ? new DIR{fd, std::move(directory), {}} : nullptr;
 }
 
 DIR *px4_posix_opendir(const char *path)
@@ -173,7 +173,7 @@ int px4_posix_readdir_r(DIR *stream, struct dirent *entry, struct dirent **resul
 {
 	const int error = errno;
 	bool is_found = false;
-	const bool is_read = stream->folder->for_next([&](const Entry & next) {
+	const bool is_read = stream->directory->for_next([&](const Entry & next) {
 		if (is_found) {
 			return false;
 		}
@@ -196,26 +196,26 @@ struct dirent *px4_posix_readdir(DIR *stream)
 	const int error = px4_posix_readdir_r(stream, &stream->entry, &result);
 
 	if (error != 0) {
-		errno = error; // and nothing changes at the end of the folder
+		errno = error; // and nothing changes at the end of the directory
 	}
 
 	return result;
 }
 
-void px4_posix_rewinddir(DIR *stream) { stream->folder->rewind(); }
+void px4_posix_rewinddir(DIR *stream) { stream->directory->rewind(); }
 
-long px4_posix_telldir(DIR *stream) { return stream->folder->position(); }
+long px4_posix_telldir(DIR *stream) { return stream->directory->position(); }
 
-void px4_posix_seekdir(DIR *stream, long position) { stream->folder->set_position(position); }
+void px4_posix_seekdir(DIR *stream, long position) { stream->directory->set_position(position); }
 
 ssize_t px4_posix_getdents(int fd, void *buffer, size_t size, int flags)
 {
-	const Reference<Folder> folder = find<Folder>(fd, ENOTDIR);
+	const Reference<Directory> directory = find<Directory>(fd, ENOTDIR);
 	char *const begin = static_cast<char *>(buffer);
 	size_t used = 0;
 	bool is_too_small = false;
 
-	if (!folder) {
+	if (!directory) {
 		return -1;
 	}
 
@@ -223,7 +223,7 @@ ssize_t px4_posix_getdents(int fd, void *buffer, size_t size, int flags)
 		return fail(EINVAL);
 	}
 
-	const bool is_read = folder->for_next([&](const Entry & next) {
+	const bool is_read = directory->for_next([&](const Entry & next) {
 		constexpr size_t ALIGNMENT = alignof(struct posix_dent);
 		const size_t length = offsetof(struct posix_dent, d_name) + next.name.size() + 1;
 		const size_t padded = (length + ALIGNMENT - 1) / ALIGNMENT * ALIGNMENT;

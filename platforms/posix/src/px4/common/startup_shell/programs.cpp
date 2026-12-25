@@ -653,19 +653,19 @@ int run_ls(Interpreter &shell, const Words &words)
 	const std::string path = shell.path(name);
 	struct stat status {};
 	const bool exists = stat(path.c_str(), &status) == 0;
-	const bool is_folder = exists && S_ISDIR(status.st_mode);
-	DIR *const folder = is_folder ? opendir(path.c_str()) : nullptr;
+	const bool is_directory = exists && S_ISDIR(status.st_mode);
+	DIR *const directory = is_directory ? opendir(path.c_str()) : nullptr;
 	Words names;
 
-	if (!exists || (is_folder && folder == nullptr)) { return shell.error("ls: " + name + ": " + strerror(errno)); }
+	if (!exists || (is_directory && directory == nullptr)) { return shell.error("ls: " + name + ": " + strerror(errno)); }
 
-	if (!is_folder) { names.push_back(name); }
+	if (!is_directory) { names.push_back(name); }
 
-	while (const dirent *const entry = is_folder ? readdir(folder) : nullptr) {
+	while (const dirent *const entry = is_directory ? readdir(directory) : nullptr) {
 		if (entry->d_name[0] != '.') { names.emplace_back(entry->d_name); }
 	}
 
-	if (is_folder) { closedir(folder); }
+	if (is_directory) { closedir(directory); }
 
 	std::sort(names.begin(), names.end());
 

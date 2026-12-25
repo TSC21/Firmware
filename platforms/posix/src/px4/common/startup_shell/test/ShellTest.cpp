@@ -149,7 +149,7 @@ std::string parse(const std::string &script, const Aliases &aliases = {})
 	return result;
 }
 
-/** Runs scripts that are written to a file in an own folder. */
+/** Runs scripts that are written to a file in a directory of their own. */
 class ShellTest : public ::testing::Test
 {
 protected:
@@ -161,33 +161,33 @@ protected:
 
 	void SetUp() override
 	{
-		std::string folder = "/tmp/shell-test-XXXXXX";
-		ASSERT_NE(mkdtemp(folder.data()), nullptr);
-		_former_folder = working_directory();
+		std::string directory = "/tmp/shell-test-XXXXXX";
+		ASSERT_NE(mkdtemp(directory.data()), nullptr);
+		_former_directory = working_directory();
 		ASSERT_EQ(chdir(PX4_SOURCE_DIR), 0);
 		_source = working_directory(); // on Windows with the drive
-		ASSERT_EQ(chdir(folder.c_str()), 0);
-		_folder = working_directory(); // without links
+		ASSERT_EQ(chdir(directory.c_str()), 0);
+		_directory = working_directory(); // without links
 		signal(SIGPIPE, SIG_IGN); // as in PX4
 	}
 
 	void TearDown() override
 	{
-		EXPECT_EQ(chdir(_former_folder.c_str()), 0);
-		remove_all(_folder);
+		EXPECT_EQ(chdir(_former_directory.c_str()), 0);
+		remove_all(_directory);
 	}
 
-	/** Removes a file, or a folder and what is in it, but never what a link leads to (std::filesystem of MinGW does). */
+	/** Removes a file, or a directory and what is in it, but never what a link leads to (std::filesystem of MinGW does). */
 	static void remove_all(const std::string &path)
 	{
 		struct stat status {};
 		ASSERT_EQ(lstat(path.c_str(), &status), 0) << path;
 		Words names;
 
-		if (DIR *const folder = S_ISDIR(status.st_mode) ? opendir(path.c_str()) : nullptr) {
-			while (const dirent *const entry = readdir(folder)) { names.emplace_back(entry->d_name); }
+		if (DIR *const directory = S_ISDIR(status.st_mode) ? opendir(path.c_str()) : nullptr) {
+			while (const dirent *const entry = readdir(directory)) { names.emplace_back(entry->d_name); }
 
-			closedir(folder);
+			closedir(directory);
 		}
 
 		for (const std::string &name : names) {
@@ -197,7 +197,7 @@ protected:
 		EXPECT_EQ(remove(path.c_str()), 0) << path;
 	}
 
-	std::string file(const std::string &name) const { return _folder + "/" + name; }
+	std::string file(const std::string &name) const { return _directory + "/" + name; }
 	std::string source(const std::string &name) const { return _source + "/" + name; }
 
 	std::string write(const std::string &name, const std::string &text) const
@@ -253,7 +253,7 @@ protected:
 		return run(shell, script, environment, arguments);
 	}
 
-	/** Runs a script of constructs.txt in a folder of its own and returns the line with its result. */
+	/** Runs a script of constructs.txt in a directory of its own and returns the line with its result. */
 	std::string run_construct(const std::string &script, const Words &environment)
 	{
 		const std::string name = std::to_string(_count++);
@@ -263,13 +263,13 @@ protected:
 		const auto start = std::chrono::steady_clock::now();
 		Shell shell({nullptr, [start] { return std::chrono::steady_clock::now() - start > std::chrono::seconds(20); }});
 		const Result result = run_file(shell, "script", environment, {"first", "second one"});
-		EXPECT_EQ(chdir(_folder.c_str()), 0);
+		EXPECT_EQ(chdir(_directory.c_str()), 0);
 
 		if (result.status == 2 && result.error.find(": not supported, set PX4_SH") != std::string::npos) { return "refused"; }
 
 		std::string line = std::to_string(result.status) + (result.error.empty() ? " \"" : " error \"");
 
-		for (const char c : std::regex_replace(result.output, std::regex(file(name)), "<folder>")) {
+		for (const char c : std::regex_replace(result.output, std::regex(file(name)), "<directory>")) {
 			char code[8];
 			snprintf(code, sizeof(code), c == '\n' ? "\\n" : c >= 0 && c < ' ' ? "\\%03o" : "%c", c);
 			line += code;
@@ -279,8 +279,8 @@ protected:
 	}
 
 private:
-	std::string _former_folder;
-	std::string _folder;
+	std::string _former_directory;
+	std::string _directory;
 	std::string _source;
 	std::atomic<int> _count{0};
 };
@@ -335,8 +335,8 @@ TEST_F(ShellTest, StartupScriptsNeedNoOtherShell)
 	const std::regex command("\\(([^ ()]+)");
 	const std::set<std::string> not_on_windows{"px4-rc.gzsim", "px4-rc.rotorpy", "px4-rc.zenoh"}; // free to use any program
 
-	for (const char *const folder : {"ROMFS/px4fmu_common/init.d-posix", "posix-configs/SITL"}) {
-		for (const auto &entry : std::filesystem::recursive_directory_iterator(source(folder))) {
+	for (const char *const directory : {"ROMFS/px4fmu_common/init.d-posix", "posix-configs/SITL"}) {
+		for (const auto &entry : std::filesystem::recursive_directory_iterator(source(directory))) {
 			// GIVEN: a file with a script that px4.exe runs
 			if (!entry.is_regular_file() || entry.path().extension() == ".txt"
 			    || not_on_windows.count(entry.path().filename().string()) > 0) { continue; }
@@ -510,7 +510,7 @@ TEST_F(ShellTest, DeepNestingIsAProblemAndNotACrash)
 		EXPECT_EQ(result.output, "") << script;
 	}
 
-	// GIVEN: a pattern of 32768 folders, and arithmetic with too many and with many signs
+	// GIVEN: a pattern of 32768 directories, and arithmetic with too many and with many signs
 	// WHEN: they run
 	// THEN: they have the result of short ones
 	EXPECT_EQ(run("a=/x*y; " + grow + "set -- $a; echo ${#1}").output, std::to_string(4 * 32768) + "\n");
@@ -667,7 +667,7 @@ TEST_F(ShellTest, TheStopFlagEndsAScript)
 TEST_F(ShellTest, TwoShellsShareNothing)
 {
 	// GIVEN: a process with a working directory and an environment
-	const std::string folder = working_directory();
+	const std::string directory = working_directory();
 	const std::string script =
 		"cd $1; export X=$2; alias e=\"echo $2\"; i=0\nf() { e $PWD; }\n"
 		"while [ $i -lt 200 ]; do i=$((i+1)); [ \"$(f) $X $(echo $2 | cat)\" = \"$2 $1 $2 $2\" ] || echo wrong; done; echo $X";
@@ -675,7 +675,7 @@ TEST_F(ShellTest, TwoShellsShareNothing)
 	ASSERT_EQ(mkdir(file("second").c_str(), 0777), 0);
 	Result results[2];
 
-	// WHEN: two shells run at the same time, each with its own variables, folder, aliases, functions and pipes
+	// WHEN: two shells run at the same time, each with its own variables, directory, aliases, functions and pipes
 	std::thread first([&] { results[0] = run(script, {}, {file("first"), "1"}); });
 	std::thread second([&] { results[1] = run(script, {}, {file("second"), "2"}); });
 	first.join();
@@ -684,7 +684,7 @@ TEST_F(ShellTest, TwoShellsShareNothing)
 	// THEN: none of them sees anything of the other one, and the process is as it was
 	EXPECT_EQ(results[0].output, "1\n");
 	EXPECT_EQ(results[1].output, "2\n");
-	EXPECT_EQ(working_directory(), folder);
+	EXPECT_EQ(working_directory(), directory);
 	EXPECT_EQ(getenv("X"), nullptr);
 }
 
@@ -709,7 +709,7 @@ TEST_F(ShellTest, CommandsInTheBackgroundCanRunLongerThanTheScript)
 
 TEST_F(ShellTest, AMissingScriptIsAnError)
 {
-	// GIVEN: the name of a script that does not exist, and a folder
+	// GIVEN: the name of a script that does not exist, and a directory
 	// WHEN: they run
 	// THEN: the status is that of a shell
 	Shell shell{Host()};
@@ -720,20 +720,20 @@ TEST_F(ShellTest, AMissingScriptIsAnError)
 TEST_F(ShellTest, TheWorkingDirectoryKeepsItsName)
 {
 	// GIVEN: a link to the working directory
-	const std::string folder = working_directory();
+	const std::string directory = working_directory();
 
-	if (symlink(folder.c_str(), file("link").c_str()) != 0) { GTEST_SKIP() << "Windows does not let every user do this"; }
+	if (symlink(directory.c_str(), file("link").c_str()) != 0) { GTEST_SKIP() << "Windows does not let every user do this"; }
 
 	// WHEN: PWD names the working directory by the link, or names something else
 	// THEN: the script gets the name only if it is right
 	EXPECT_EQ(run("pwd", {"PWD=" + file("link")}).output, file("link") + "\n");
-	EXPECT_EQ(run("pwd", {"PWD=/usr"}).output, folder + "\n");
-	EXPECT_EQ(run("pwd", {"PWD=."}).output, folder + "\n");
+	EXPECT_EQ(run("pwd", {"PWD=/usr"}).output, directory + "\n");
+	EXPECT_EQ(run("pwd", {"PWD=."}).output, directory + "\n");
 }
 
 TEST(ShellPaths, WindowsHasDrivesAndTwoSeparators)
 {
-	// GIVEN: PATH as Windows has it, and as a script leaves it that adds a folder in the way of POSIX
+	// GIVEN: PATH as Windows has it, and as a script leaves it that adds a directory in the way of POSIX
 	// WHEN: it is split
 	// THEN: a colon that belongs to a drive separates nothing
 	EXPECT_EQ(split_path("C:\\Windows;D:/px4/bin", true), (Words{"C:\\Windows", "D:/px4/bin"}));
@@ -764,7 +764,7 @@ TEST_F(ShellTest, ProgramsOfWindowsRun)
 	// GIVEN: the search path under the name and in the form that Windows gives it
 	const Words environment{"Path=C:\\nowhere;C:\\Windows\\System32", "ProgramFiles(x86)=C:/a b"};
 
-	// WHEN: a script calls programs without the .exe of their names, in a pipeline, in another folder and with variables
+	// WHEN: a script calls programs without the .exe of their names, in a pipeline, in another directory and with variables
 	const Result result = run("cmd /c 'exit 3'; echo $?; printf 'a\\nb\\n' | findstr b | cat\n"
 				  "cd C:/Windows; cmd /c cd; A=x cmd /c 'echo %A% %ProgramFiles(x86)%'", environment);
 
@@ -881,9 +881,9 @@ TEST_F(ShellTest, AScriptRunsWithoutAWorkingDirectory)
 {
 	// GIVEN: a process whose working directory has been deleted
 	const int former = open(".", O_RDONLY);
-	ASSERT_EQ(mkdir(file("folder").c_str(), 0777), 0);
-	ASSERT_EQ(chdir(file("folder").c_str()), 0);
-	ASSERT_EQ(rmdir(file("folder").c_str()), 0);
+	ASSERT_EQ(mkdir(file("directory").c_str(), 0777), 0);
+	ASSERT_EQ(chdir(file("directory").c_str()), 0);
+	ASSERT_EQ(rmdir(file("directory").c_str()), 0);
 
 	// WHEN: a script runs that does not need it
 	const Result result = run("echo a; cd /; pwd");

@@ -42,14 +42,14 @@
  *  - Names differ in more than upper and lower case: "Log" and "log" are the same file. NTFS keeps
  *    the spelling of the first one.
  *  - A name cannot have the characters < > : " | ? * \ or one below 32: EILSEQ.
- *  - Who may open a file is up to the access list that it inherits from its folder. Of the mode of
- *    open(), chmod() and umask(), only the permission of the owner to write has a counterpart, the
- *    read-only attribute. stat() shows what is in effect.
+ *  - Who may open a file is up to the access list that it inherits from its directory. Of the mode
+ *    of open(), chmod() and umask(), only the permission of the owner to write has a counterpart,
+ *    the read-only attribute. stat() shows what is in effect.
  *  - A symbolic link to a file needs Developer Mode or an administrator, otherwise EPERM. One to a
- *    folder works for every user. FAT has neither, and no hard links.
+ *    directory works for every user. FAT has neither, and no hard links.
  *  - On FAT, on network shares and under Wine before version 10, a file that is removed while it is
- *    open keeps a hidden name in its folder until it is closed, and a folder keeps its own. So rmdir()
- *    of the folder above fails until then. NFS does the same on other systems.
+ *    open keeps a hidden name in its directory until it is closed, and a directory keeps its own. So
+ *    rmdir() of the directory above fails until then. NFS does the same on other systems.
  *  - The working directory has at most 258 characters, or chdir() fails with ENAMETOOLONG. Other
  *    paths may have PATH_MAX.
  */
@@ -67,34 +67,34 @@ struct flock;
 
 PX4_POSIX_C_BEGIN
 
-// `folder` is where a relative path starts: a descriptor or AT_FDCWD. `flags` are those of the
+// `directory` is where a relative path starts: a descriptor or AT_FDCWD. `flags` are those of the
 // function that has "at" in its name
 
-int px4_posix_open(int folder, const char *path, int flags, mode_t mode);
+int px4_posix_open(int directory, const char *path, int flags, mode_t mode);
 int px4_posix_lock(int fd, int command, struct flock *lock);
 int px4_posix_fadvise(int fd, off_t offset, off_t length, int advice);
 int px4_posix_fallocate(int fd, off_t offset, off_t length);
 
-int px4_posix_access(int folder, const char *path, int mode, int flags);
+int px4_posix_access(int directory, const char *path, int mode, int flags);
 int px4_posix_chdir(const char *path);
-int px4_posix_chown(int folder, const char *path, uid_t owner, gid_t group, int flags);
+int px4_posix_chown(int directory, const char *path, uid_t owner, gid_t group, int flags);
 int px4_posix_fchdir(int fd);
 int px4_posix_fchown(int fd, uid_t owner, gid_t group);
 int px4_posix_fsync(int fd);
 int px4_posix_ftruncate(int fd, off_t length);
 char *px4_posix_getcwd(char *buffer, size_t size);
-int px4_posix_link(int folder, const char *path, int new_folder, const char *new_path, int flags);
+int px4_posix_link(int directory, const char *path, int new_directory, const char *new_path, int flags);
 int px4_posix_lockf(int fd, int command, off_t size);
 off_t px4_posix_lseek(int fd, off_t offset, int whence);
 int px4_posix_pipe(int fds[2], int flags);
 ssize_t px4_posix_pread(int fd, void *buffer, size_t count, off_t offset);
 ssize_t px4_posix_pwrite(int fd, const void *buffer, size_t count, off_t offset);
-ssize_t px4_posix_readlink(int folder, const char *path, char *buffer, size_t size);
+ssize_t px4_posix_readlink(int directory, const char *path, char *buffer, size_t size);
 int px4_posix_rmdir(const char *path);
-int px4_posix_symlink(const char *target, int folder, const char *path);
+int px4_posix_symlink(const char *target, int directory, const char *path);
 void px4_posix_sync(void);
 int px4_posix_truncate(const char *path, off_t length);
-int px4_posix_unlink(int folder, const char *path, int flags);
+int px4_posix_unlink(int directory, const char *path, int flags);
 
 size_t px4_posix_confstr(int name, char *buffer, size_t size);
 long px4_posix_fpathconf(int fd, int name);
@@ -159,17 +159,17 @@ PX4_POSIX_INLINE int chown(const char *path, uid_t owner, gid_t group)
 	return px4_posix_chown(PX4_POSIX_AT_FDCWD, path, owner, group, 0);
 }
 
-PX4_POSIX_INLINE int faccessat(int folder, const char *path, int mode, int flags)
+PX4_POSIX_INLINE int faccessat(int directory, const char *path, int mode, int flags)
 {
-	return px4_posix_access(folder, path, mode, flags);
+	return px4_posix_access(directory, path, mode, flags);
 }
 
 PX4_POSIX_INLINE int fchdir(int fd) { return px4_posix_fchdir(fd); }
 PX4_POSIX_INLINE int fchown(int fd, uid_t owner, gid_t group) { return px4_posix_fchown(fd, owner, group); }
 
-PX4_POSIX_INLINE int fchownat(int folder, const char *path, uid_t owner, gid_t group, int flags)
+PX4_POSIX_INLINE int fchownat(int directory, const char *path, uid_t owner, gid_t group, int flags)
 {
-	return px4_posix_chown(folder, path, owner, group, flags);
+	return px4_posix_chown(directory, path, owner, group, flags);
 }
 
 PX4_POSIX_INLINE int fdatasync(int fd) { return px4_posix_fsync(fd); }
@@ -187,9 +187,9 @@ PX4_POSIX_INLINE int link(const char *path, const char *new_path)
 	return px4_posix_link(PX4_POSIX_AT_FDCWD, path, PX4_POSIX_AT_FDCWD, new_path, 0);
 }
 
-PX4_POSIX_INLINE int linkat(int folder, const char *path, int new_folder, const char *new_path, int flags)
+PX4_POSIX_INLINE int linkat(int directory, const char *path, int new_directory, const char *new_path, int flags)
 {
-	return px4_posix_link(folder, path, new_folder, new_path, flags);
+	return px4_posix_link(directory, path, new_directory, new_path, flags);
 }
 
 PX4_POSIX_INLINE int lockf(int fd, int command, off_t size) { return px4_posix_lockf(fd, command, size); }
@@ -212,27 +212,27 @@ PX4_POSIX_INLINE ssize_t readlink(const char *path, char *buffer, size_t size)
 	return px4_posix_readlink(PX4_POSIX_AT_FDCWD, path, buffer, size);
 }
 
-PX4_POSIX_INLINE ssize_t readlinkat(int folder, const char *path, char *buffer, size_t size)
+PX4_POSIX_INLINE ssize_t readlinkat(int directory, const char *path, char *buffer, size_t size)
 {
-	return px4_posix_readlink(folder, path, buffer, size);
+	return px4_posix_readlink(directory, path, buffer, size);
 }
 
 PX4_POSIX_INLINE int rmdir(const char *path) { return px4_posix_rmdir(path); }
 
-PX4_POSIX_INLINE int symlinkat(const char *target, int folder, const char *path)
+PX4_POSIX_INLINE int symlinkat(const char *target, int directory, const char *path)
 {
-	return px4_posix_symlink(target, folder, path);
+	return px4_posix_symlink(target, directory, path);
 }
 
 PX4_POSIX_INLINE void sync(void) { px4_posix_sync(); }
 PX4_POSIX_INLINE int truncate(const char *path, off_t length) { return px4_posix_truncate(path, length); }
 PX4_POSIX_INLINE int unlink(const char *path) { return px4_posix_unlink(PX4_POSIX_AT_FDCWD, path, 0); }
-PX4_POSIX_INLINE int unlinkat(int folder, const char *path, int flags) { return px4_posix_unlink(folder, path, flags); }
+PX4_POSIX_INLINE int unlinkat(int directory, const char *path, int flags) { return px4_posix_unlink(directory, path, flags); }
 
 /**
  * Makes a link. `target` may name something that does not exist.
  *
- * Without the right to make symbolic links, a link to a folder becomes a junction. That is a link
+ * Without the right to make symbolic links, a link to a directory becomes a junction. That is a link
  * too, for readlink(), lstat() and unlink() and for other programs, but it leads to one place for
  * good: a relative target is resolved here and not when the link is used. Under the same condition a
  * link to a file, or to nothing, fails with EPERM.
