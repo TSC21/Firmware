@@ -9,21 +9,14 @@
  * <sys/resource.h>.
  *
  * The limits can be read. Windows has no limits that a process sets for itself: setrlimit() accepts the
- * values that are in effect and refuses others. A priority belongs to a process: Windows has six
- * classes, and setpriority() picks the nearest one, so getpriority() may return another number.
+ * values that are in effect and refuses others. getpriority(), getrusage() and setpriority() are not declared.
  */
 
 #pragma once
 
 #include <px4_posix/linkage.h>
-#include <sys/types.h> // id_t
 
 #include <stdint.h>
-#include <time.h> // struct timeval
-
-#define PRIO_PROCESS 0
-#define PRIO_PGRP    1
-#define PRIO_USER    2
 
 typedef uint64_t rlim_t;
 
@@ -44,23 +37,9 @@ struct rlimit {
 	rlim_t rlim_max;
 };
 
-#define RUSAGE_SELF     0
-#define RUSAGE_CHILDREN (-1)
-#define RUSAGE_THREAD   1 // not in POSIX, but in Linux
-
-struct rusage {
-	struct timeval ru_utime;
-	struct timeval ru_stime;
-	long ru_maxrss; ///< KiB, of the process
-	long ru_minflt; ///< page faults of the process, with and without reading a file
-};
-
 PX4_POSIX_C_BEGIN
 
-int getpriority(int which, id_t who);
 int getrlimit(int resource, struct rlimit *limit);
-int getrusage(int who, struct rusage *usage);
-int setpriority(int which, id_t who, int value);
 int setrlimit(int resource, const struct rlimit *limit);
 
 PX4_POSIX_C_END

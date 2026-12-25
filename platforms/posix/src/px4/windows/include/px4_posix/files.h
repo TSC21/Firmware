@@ -80,7 +80,6 @@ int px4_posix_getlogin_r(char *buffer, size_t size);
 pid_t px4_posix_getpid(void);
 pid_t px4_posix_getppid(void);
 uid_t px4_posix_getuid(void);
-int px4_posix_nice(int increment);
 long px4_posix_pathconf(const char *path, int name);
 void px4_posix_swab(const void *from, void *to, ssize_t count);
 long px4_posix_sysconf(int name);
@@ -232,7 +231,6 @@ PX4_POSIX_INLINE int getpagesize(void) { return (int)px4_posix_sysconf(_SC_PAGES
 PX4_POSIX_INLINE pid_t getpid(void) { return px4_posix_getpid(); }
 PX4_POSIX_INLINE pid_t getppid(void) { return px4_posix_getppid(); }
 PX4_POSIX_INLINE uid_t getuid(void) { return px4_posix_getuid(); }
-PX4_POSIX_INLINE int nice(int increment) { return px4_posix_nice(increment); }
 PX4_POSIX_INLINE long pathconf(const char *path, int name) { return px4_posix_pathconf(path, name); }
 PX4_POSIX_INLINE void swab(const void *from, void *to, ssize_t count) { px4_posix_swab(from, to, count); }
 PX4_POSIX_INLINE long sysconf(int name) { return px4_posix_sysconf(name); }

@@ -15,8 +15,8 @@
  *  - TZ can have every form that POSIX describes, except the names of the tz database (Europe/Berlin),
  *    which Windows does not have. They stand for UTC. Without TZ the zone is that of Windows, whose
  *    names are long: "Pacific Standard Time".
- *  - strftime() and strptime() use the names of the POSIX locale.
- *  - getdate() is not declared.
+ *  - strftime() uses the names of the POSIX locale.
+ *  - clock_getcpuclockid(), strptime() and getdate() are not declared.
  */
 
 #pragma once
@@ -109,7 +109,6 @@ struct itimerspec {
 
 PX4_POSIX_C_BEGIN
 
-int clock_getcpuclockid(int pid, clockid_t *clock);
 int clock_getres(clockid_t clock, struct timespec *resolution);
 int clock_gettime(clockid_t clock, struct timespec *now);
 int clock_nanosleep(clockid_t clock, int flags, const struct timespec *request, struct timespec *remaining);
@@ -127,7 +126,6 @@ extern char *tzname[2];
 extern long timezone;
 extern int daylight;
 
-char *strptime(const char *text, const char *format, struct tm *time);
 time_t timegm(struct tm *time); // not in POSIX, but in Linux and macOS
 
 char *px4_posix_asctime(const struct tm *time);

@@ -46,7 +46,6 @@ typedef struct pthread_attr_t {
 	unsigned char detach_state;
 	unsigned char inherit_sched;
 	unsigned char policy;
-	unsigned char scope;
 } pthread_attr_t;
 
 // <limits.h>, except what the machine alone limits

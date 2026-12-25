@@ -150,7 +150,7 @@ constexpr DWORD EXIT_BY_SIGNAL = 0xE0535000;
  */
 void on_interrupt_key();
 
-/** For waitpid(), once for each child that has ended: times() and getrusage() report the sum. */
+/** For waitpid(), once for each child that has ended: times() reports the sum. */
 void add_child_time(HANDLE process);
 
 } // namespace px4_posix

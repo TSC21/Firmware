@@ -84,15 +84,11 @@ int pthread_getschedparam(pthread_t thread, int *policy, struct sched_param *par
 int pthread_join(pthread_t thread, void **result);
 pthread_t pthread_self(void);
 int pthread_setschedparam(pthread_t thread, int policy, const struct sched_param *param);
-int pthread_setschedprio(pthread_t thread, int priority);
 
 int pthread_attr_destroy(pthread_attr_t *attr);
 int pthread_attr_getdetachstate(const pthread_attr_t *attr, int *state);
 int pthread_attr_getguardsize(const pthread_attr_t *attr, size_t *size);
-int pthread_attr_getinheritsched(const pthread_attr_t *attr, int *inherit);
 int pthread_attr_getschedparam(const pthread_attr_t *attr, struct sched_param *param);
-int pthread_attr_getschedpolicy(const pthread_attr_t *attr, int *policy);
-int pthread_attr_getscope(const pthread_attr_t *attr, int *scope);
 int pthread_attr_getstacksize(const pthread_attr_t *attr, size_t *size);
 int pthread_attr_init(pthread_attr_t *attr);
 int pthread_attr_setdetachstate(pthread_attr_t *attr, int state);

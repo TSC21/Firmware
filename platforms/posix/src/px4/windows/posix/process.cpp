@@ -28,7 +28,6 @@
 #include <spawn.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -842,16 +841,4 @@ pid_t px4_posix_getppid(void)
 			       && GetProcessTimes(process.get(), &theirs, &ignored, &ignored, &ignored)
 			       && GetProcessTimes(GetCurrentProcess(), &ours, &ignored, &ignored, &ignored) && CompareFileTime(&theirs, &ours) <= 0;
 	return is_parent || is_hidden ? static_cast<pid_t>(parent) : 1; // the number of init, which adopts orphans
-}
-
-int px4_posix_nice(int increment)
-{
-	errno = 0;
-	const int now = getpriority(PRIO_PROCESS, 0);
-
-	if (errno != 0 || setpriority(PRIO_PROCESS, 0, now + increment) == -1) {
-		return errno == EACCES ? fail(EPERM) : -1;
-	}
-
-	return getpriority(PRIO_PROCESS, 0);
 }

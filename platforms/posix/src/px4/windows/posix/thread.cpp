@@ -789,12 +789,6 @@ int pthread_attr_setguardsize(pthread_attr_t *attr, size_t size)
 	return 0;
 }
 
-int pthread_attr_getinheritsched(const pthread_attr_t *attr, int *inherit)
-{
-	*inherit = attr->inherit_sched;
-	return 0;
-}
-
 int pthread_attr_setinheritsched(pthread_attr_t *attr, int inherit)
 {
 	if (inherit != PTHREAD_INHERIT_SCHED && inherit != PTHREAD_EXPLICIT_SCHED) {
@@ -822,12 +816,6 @@ int pthread_attr_setschedparam(pthread_attr_t *attr, const struct sched_param *p
 	return 0;
 }
 
-int pthread_attr_getschedpolicy(const pthread_attr_t *attr, int *policy)
-{
-	*policy = attr->policy;
-	return 0;
-}
-
 int pthread_attr_setschedpolicy(pthread_attr_t *attr, int policy)
 {
 	if (policy != SCHED_OTHER && policy != SCHED_FIFO && policy != SCHED_RR) {
@@ -838,20 +826,9 @@ int pthread_attr_setschedpolicy(pthread_attr_t *attr, int policy)
 	return 0;
 }
 
-int pthread_attr_getscope(const pthread_attr_t *attr, int *scope)
+int pthread_attr_setscope(pthread_attr_t *, int scope)
 {
-	*scope = attr->scope;
-	return 0;
-}
-
-int pthread_attr_setscope(pthread_attr_t *attr, int scope)
-{
-	if (scope != PTHREAD_SCOPE_SYSTEM) {
-		return scope == PTHREAD_SCOPE_PROCESS ? ENOTSUP : EINVAL;
-	}
-
-	attr->scope = static_cast<unsigned char>(scope);
-	return 0;
+	return scope == PTHREAD_SCOPE_SYSTEM ? 0 : scope == PTHREAD_SCOPE_PROCESS ? ENOTSUP : EINVAL;
 }
 
 int pthread_attr_getstacksize(const pthread_attr_t *attr, size_t *size)
@@ -920,13 +897,6 @@ int pthread_setschedparam(pthread_t id, int policy, const struct sched_param *pa
 	return find(id) ? check_policy(policy, param) : ESRCH;
 }
 
-int pthread_setschedprio(pthread_t id, int priority)
-{
-	struct sched_param param;
-	param.sched_priority = priority;
-	return pthread_setschedparam(id, SCHED_OTHER, &param);
-}
-
 int sched_get_priority_max(int policy)
 {
 	if (policy != SCHED_OTHER && policy != SCHED_FIFO && policy != SCHED_RR) {
@@ -942,8 +912,6 @@ int sched_get_priority_min(int policy)
 	const int highest = sched_get_priority_max(policy);
 	return highest > 0 ? 1 : highest;
 }
-
-int sched_getscheduler(pid_t pid) { return process_exists(pid) ? SCHED_OTHER : -1; }
 
 int sched_getparam(pid_t pid, struct sched_param *param)
 {
@@ -962,16 +930,6 @@ int sched_setscheduler(pid_t pid, int policy, const struct sched_param *param)
 }
 
 int sched_setparam(pid_t pid, const struct sched_param *param) { return sched_setscheduler(pid, SCHED_OTHER, param); }
-
-int sched_rr_get_interval(pid_t pid, struct timespec *interval)
-{
-	DWORD adjustment;
-	DWORD tick_100ns = 0;
-	BOOL disabled;
-	GetSystemTimeAdjustment(&adjustment, &tick_100ns, &disabled);
-	*interval = {0, static_cast<long>(2 * tick_100ns * 100)};
-	return process_exists(pid) ? 0 : -1;
-}
 
 int sched_yield(void)
 {

@@ -21,8 +21,6 @@
 #include <sys/times.h>
 #include <time.h>
 
-#include <psapi.h>
-
 #include <algorithm>
 #include <atomic>
 
@@ -203,16 +201,6 @@ int clock_settime(clockid_t clock, const struct timespec *now)
 	return fail(clock == CLOCK_REALTIME && is_valid(now) ? EPERM : EINVAL);
 }
 
-int clock_getcpuclockid(int pid, clockid_t *clock)
-{
-	if (pid != 0 && pid != static_cast<int>(GetCurrentProcessId())) {
-		return kill(pid, 0) == 0 ? EPERM : errno;
-	}
-
-	*clock = CLOCK_PROCESS_CPUTIME_ID;
-	return 0;
-}
-
 int pthread_getcpuclockid(pthread_t id, clockid_t *clock)
 {
 	const LockGuard guard(threads_lock);
@@ -256,115 +244,6 @@ clock_t times(struct tms *used)
 	used->tms_cutime = children_user_ns / NS_PER_TICK;
 	used->tms_cstime = children_system_ns / NS_PER_TICK;
 	return clock_ns(CLOCK_MONOTONIC) / NS_PER_TICK;
-}
-
-int getrusage(int who, struct rusage *usage)
-{
-	ProcessorTime time;
-
-	if (who == RUSAGE_SELF) {
-		time = process_time(GetCurrentProcess());
-
-	} else if (who == RUSAGE_THREAD) {
-		time = thread_time(GetCurrentThread());
-
-	} else if (who == RUSAGE_CHILDREN) {
-		time = {children_user_ns, children_system_ns};
-
-	} else {
-		return fail(EINVAL);
-	}
-
-	*usage = {};
-	usage->ru_utime = to_timeval(time.user_ns);
-	usage->ru_stime = to_timeval(time.system_ns);
-
-	if (who != RUSAGE_CHILDREN) {
-		PROCESS_MEMORY_COUNTERS memory {};
-		K32GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof(memory));
-		usage->ru_maxrss = static_cast<long>(memory.PeakWorkingSetSize / 1024);
-		usage->ru_minflt = static_cast<long>(memory.PageFaultCount);
-	}
-
-	return 0;
-}
-
-// Priority of a process
-
-namespace
-{
-
-/** The classes of Windows and the nice values that they stand for. */
-constexpr struct {
-	DWORD priority_class;
-	int lowest;
-	int typical;
-} CLASSES[] {
-	{HIGH_PRIORITY_CLASS, -20, -20},
-	{ABOVE_NORMAL_PRIORITY_CLASS, -14, -10},
-	{NORMAL_PRIORITY_CLASS, -4, 0},
-	{BELOW_NORMAL_PRIORITY_CLASS, 5, 10},
-	{IDLE_PRIORITY_CLASS, 15, 19}
-};
-
-/** The process with this id, 0 for the own one, or null with errno. Users and groups have no counterpart. */
-HANDLE open_process(int which, id_t who, DWORD access)
-{
-	if (which != PRIO_PROCESS && which != PRIO_PGRP && which != PRIO_USER) {
-		errno = EINVAL;
-		return nullptr;
-	}
-
-	const HANDLE process = which == PRIO_USER ? nullptr : OpenProcess(access, FALSE, who ? who : GetCurrentProcessId());
-
-	if (!process) {
-		errno = which != PRIO_USER && GetLastError() == ERROR_ACCESS_DENIED ? EPERM : ESRCH;
-	}
-
-	return process;
-}
-
-} // namespace
-
-int getpriority(int which, id_t who)
-{
-	const HANDLE process = open_process(which, who, PROCESS_QUERY_LIMITED_INFORMATION);
-
-	if (!process) {
-		return -1;
-	}
-
-	const DWORD priority_class = GetPriorityClass(process);
-	CloseHandle(process);
-
-	for (const auto &known : CLASSES) {
-		if (known.priority_class == priority_class) {
-			return known.typical;
-		}
-	}
-
-	return -20; // REALTIME_PRIORITY_CLASS, which setpriority() does not set
-}
-
-int setpriority(int which, id_t who, int value)
-{
-	const HANDLE process = open_process(which, who, PROCESS_SET_INFORMATION);
-
-	if (!process) {
-		return -1;
-	}
-
-	DWORD priority_class = HIGH_PRIORITY_CLASS;
-
-	for (const auto &known : CLASSES) {
-		if (value >= known.lowest) {
-			priority_class = known.priority_class;
-		}
-	}
-
-	const bool done = SetPriorityClass(process, priority_class);
-	CloseHandle(process);
-	return done ? 0 : fail(EACCES);
 }
 
 // Limits
