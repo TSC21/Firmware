@@ -1,40 +1,12 @@
-/****************************************************************************
- *
- *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
- *
- *   Redistribution and use in source and binary forms, with or without
- *   modification, are permitted provided that the following conditions
- *   are met:
- *
- *   1. Redistributions of source code must retain the above copyright
- *      notice, this list of conditions and the following disclaimer.
- *   2. Redistributions in binary form must reproduce the above copyright
- *      notice, this list of conditions and the following disclaimer in
- *      the documentation and/or other materials provided with the
- *      distribution.
- *   3. Neither the name PX4 nor the names of its contributors may be
- *      used to endorse or promote products derived from this software
- *      without specific prior written permission.
- *
- *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
- *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
- *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
- *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
- *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
- *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
- *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
- *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
- *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- *   POSSIBILITY OF SUCH DAMAGE.
- *
- ****************************************************************************/
+/*
+ * Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
 
 /**
  * @file conformance.h
  *
- * What the conformance tests share: assertions on errno, a temporary folder, time and child processes.
+ * What the conformance tests share: assertions on errno, a temporary directory, time and child processes.
  */
 
 #pragma once
@@ -88,6 +60,9 @@
 namespace conformance
 {
 
+/** The largest amount of memory that this process has used at once, in KiB. */
+long memory_kb();
+
 /** What a call returned and left in errno. The braces of the macros above guarantee the order. */
 struct Outcome {
 	long long result;
@@ -97,20 +72,20 @@ struct Outcome {
 	testing::AssertionResult failed_with(int expected) const { return failed_with({expected}); }
 };
 
-/** A folder of its own for each test, removed with everything in it. */
-class TempFolder : public testing::Test
+/** A directory of its own for each test, removed with everything in it. */
+class TempDirectory : public testing::Test
 {
 protected:
-	TempFolder();
-	~TempFolder() override;
+	TempDirectory();
+	~TempDirectory() override;
 
-	/** The path of a name inside the folder. */
-	std::string path(const std::string &name) const { return _folder + "/" + name; }
+	/** The path of a name inside the directory. */
+	std::string path(const std::string &name) const { return _directory + "/" + name; }
 
-	const std::string &folder() const { return _folder; }
+	const std::string &directory() const { return _directory; }
 
 private:
-	std::string _folder;
+	std::string _directory;
 };
 
 /** Closes a descriptor at the end of the scope. */
@@ -172,6 +147,12 @@ private:
 
 	std::chrono::steady_clock::time_point _start{std::chrono::steady_clock::now()};
 };
+
+/** Lets a time pass that is shorter than any sleep. */
+inline void spin(double ms)
+{
+	for (const Stopwatch time; time.ms() < ms;) {}
+}
 
 using ChildFunction = int (*)(const std::vector<std::string> &args);
 

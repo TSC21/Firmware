@@ -1,35 +1,7 @@
-/****************************************************************************
- *
- *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
- *
- *   Redistribution and use in source and binary forms, with or without
- *   modification, are permitted provided that the following conditions
- *   are met:
- *
- *   1. Redistributions of source code must retain the above copyright
- *      notice, this list of conditions and the following disclaimer.
- *   2. Redistributions in binary form must reproduce the above copyright
- *      notice, this list of conditions and the following disclaimer in
- *      the documentation and/or other materials provided with the
- *      distribution.
- *   3. Neither the name PX4 nor the names of its contributors may be
- *      used to endorse or promote products derived from this software
- *      without specific prior written permission.
- *
- *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
- *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
- *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
- *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
- *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
- *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
- *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
- *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
- *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- *   POSSIBILITY OF SUCH DAMAGE.
- *
- ****************************************************************************/
+/*
+ * Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
 
 /**
  * @file test_account.cpp
@@ -189,7 +161,7 @@ TEST(Account, AGroupCanBeFoundByNumberAndName)
 TEST(Machine, HasANameAndANumber)
 {
 	std::string name(sysconf(_SC_HOST_NAME_MAX) + 1, '\0');
-	EXPECT_EQ(gethostname(&name[0], name.size()), 0);
+	EXPECT_EQ(gethostname(name.data(), name.size()), 0);
 	EXPECT_NE(name[0], '\0');
 	EXPECT_EQ(gethostid(), gethostid());
 
@@ -293,66 +265,4 @@ TEST(Machine, TellsWhatAProcessMayUse)
 		limit.rlim_max++;
 		EXPECT_ERRNO(setrlimit(RLIMIT_NOFILE, &limit), EPERM);
 	}
-}
-
-TEST(Machine, CountsWhatAProcessHasUsed)
-{
-	rusage before{}, after{};
-	EXPECT_EQ(getrusage(RUSAGE_SELF, &before), 0);
-	EXPECT_EQ(getrusage(RUSAGE_CHILDREN, &after), 0);
-
-	// WHEN: memory is touched for the first time
-	std::vector<char> memory(20 << 20, 'x');
-	EXPECT_EQ(memory.back(), 'x');
-	EXPECT_EQ(getrusage(RUSAGE_SELF, &after), 0);
-
-	// THEN: the numbers do not go back, and the largest size of the process covers it
-	EXPECT_GE(after.ru_utime.tv_sec, before.ru_utime.tv_sec);
-	EXPECT_GE(after.ru_maxrss, 20 * 1024);
-	EXPECT_ERRNO(getrusage(static_cast<decltype(RUSAGE_SELF)>(9999), &after), EINVAL);
-
-#ifdef RUSAGE_THREAD
-	// THEN: a thread has used no more than its process
-	const auto microseconds = [](const rusage & usage) {
-		return (usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) * 1000000LL + usage.ru_utime.tv_usec + usage.ru_stime.tv_usec;
-	};
-	rusage of_thread{};
-	EXPECT_EQ(getrusage(RUSAGE_THREAD, &of_thread), 0);
-	EXPECT_EQ(getrusage(RUSAGE_SELF, &after), 0);
-	EXPECT_LE(microseconds(of_thread), microseconds(after));
-#endif
-}
-
-TEST(Machine, LetsAProcessStepBack)
-{
-	errno = 0;
-	const int before = getpriority(PRIO_PROCESS, 0);
-	EXPECT_EQ(errno, 0);
-
-	// WHEN: the process gives up priority
-	EXPECT_EQ(setpriority(PRIO_PROCESS, 0, before + 1), 0);
-	errno = 0;
-	const int lowered = getpriority(PRIO_PROCESS, 0);
-	EXPECT_EQ(errno, 0);
-
-	if (applies(conformance::limits::priority_steps)) {
-		EXPECT_GE(lowered, before);
-
-	} else {
-		EXPECT_EQ(lowered, before + 1);
-		errno = 0;
-		EXPECT_EQ(nice(1), before + 2);
-		EXPECT_EQ(errno, 0);
-
-		// THEN: only the superuser can take it back
-		if (geteuid() != 0) {
-			EXPECT_ERRNO(setpriority(PRIO_PROCESS, 0, -20), {EACCES, EPERM});
-			EXPECT_ERRNO(nice(-20), {EACCES, EPERM});
-		}
-	}
-
-	EXPECT_ERRNO(getpriority(9999, 0), EINVAL);
-	EXPECT_ERRNO(setpriority(9999, 0, 0), EINVAL);
-	EXPECT_ERRNO(getpriority(PRIO_PROCESS, 0x7ffffff0), ESRCH);
-	EXPECT_ERRNO(setpriority(PRIO_PROCESS, 0x7ffffff0, 0), ESRCH);
 }

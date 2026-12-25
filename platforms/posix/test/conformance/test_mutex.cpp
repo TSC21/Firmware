@@ -1,35 +1,7 @@
-/****************************************************************************
- *
- *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
- *
- *   Redistribution and use in source and binary forms, with or without
- *   modification, are permitted provided that the following conditions
- *   are met:
- *
- *   1. Redistributions of source code must retain the above copyright
- *      notice, this list of conditions and the following disclaimer.
- *   2. Redistributions in binary form must reproduce the above copyright
- *      notice, this list of conditions and the following disclaimer in
- *      the documentation and/or other materials provided with the
- *      distribution.
- *   3. Neither the name PX4 nor the names of its contributors may be
- *      used to endorse or promote products derived from this software
- *      without specific prior written permission.
- *
- *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
- *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
- *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
- *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
- *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
- *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
- *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
- *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
- *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- *   POSSIBILITY OF SUCH DAMAGE.
- *
- ****************************************************************************/
+/*
+ * Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
 
 /**
  * @file test_mutex.cpp
@@ -71,7 +43,7 @@ struct Mutex {
 
 	~Mutex() { EXPECT_EQ(pthread_mutex_destroy(&value), 0); }
 
-	pthread_mutex_t *operator&() { return &value; }
+	operator pthread_mutex_t *() { return &value; }
 
 	pthread_mutex_t value;
 };
@@ -111,12 +83,12 @@ TEST(Mutex, ExcludesOtherThreads)
 		Mutex mutex(type);
 
 		// WHEN: this thread has the mutex
-		EXPECT_EQ(pthread_mutex_lock(&mutex), 0);
+		EXPECT_EQ(pthread_mutex_lock(mutex), 0);
 
 		// THEN: another one does not get it until it is given back
-		EXPECT_EQ(elsewhere([&] { return pthread_mutex_trylock(&mutex); }), EBUSY);
-		EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
-		EXPECT_EQ(elsewhere([&] { return pthread_mutex_trylock(&mutex) + pthread_mutex_unlock(&mutex); }), 0);
+		EXPECT_EQ(elsewhere([&] { return pthread_mutex_trylock(mutex); }), EBUSY);
+		EXPECT_EQ(pthread_mutex_unlock(mutex), 0);
+		EXPECT_EQ(elsewhere([&] { return pthread_mutex_trylock(mutex) + pthread_mutex_unlock(mutex); }), 0);
 	}
 }
 
@@ -128,17 +100,18 @@ TEST(Mutex, KeepsEveryUpdateUnderContention)
 		long counter = 0;
 		std::atomic<int> inside{0}, violations{0};
 		std::vector<Thread> threads;
+		threads.reserve(8);
 
 		// WHEN: eight threads change it
 		for (int i = 0; i < 8; i++) {
 			threads.emplace_back([&] {
 				for (int n = 0; n < 5000; n++)
 				{
-					EXPECT_EQ(pthread_mutex_lock(&mutex), 0);
+					EXPECT_EQ(pthread_mutex_lock(mutex), 0);
 					violations += inside++ != 0;
 					counter++;
 					inside--;
-					EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
+					EXPECT_EQ(pthread_mutex_unlock(mutex), 0);
 				}
 			});
 		}
@@ -155,6 +128,7 @@ TEST(Mutex, StaticallyInitializedOnesWork)
 {
 	static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 	std::vector<Thread> threads;
+	threads.reserve(8);
 	static int counter;
 	counter = 0;
 
@@ -181,48 +155,48 @@ TEST(Mutex, StaticallyInitializedOnesWork)
 TEST(Mutex, AnErrorCheckingOneReportsMisuse)
 {
 	Mutex mutex(PTHREAD_MUTEX_ERRORCHECK);
-	EXPECT_EQ(pthread_mutex_unlock(&mutex), EPERM);
-	EXPECT_EQ(pthread_mutex_lock(&mutex), 0);
-	EXPECT_EQ(pthread_mutex_lock(&mutex), EDEADLK);
-	EXPECT_EQ(pthread_mutex_trylock(&mutex), EBUSY);
-	EXPECT_EQ(elsewhere([&] { return pthread_mutex_unlock(&mutex); }), EPERM);
-	EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
-	EXPECT_EQ(pthread_mutex_unlock(&mutex), EPERM);
+	EXPECT_EQ(pthread_mutex_unlock(mutex), EPERM);
+	EXPECT_EQ(pthread_mutex_lock(mutex), 0);
+	EXPECT_EQ(pthread_mutex_lock(mutex), EDEADLK);
+	EXPECT_EQ(pthread_mutex_trylock(mutex), EBUSY);
+	EXPECT_EQ(elsewhere([&] { return pthread_mutex_unlock(mutex); }), EPERM);
+	EXPECT_EQ(pthread_mutex_unlock(mutex), 0);
+	EXPECT_EQ(pthread_mutex_unlock(mutex), EPERM);
 }
 
 TEST(Mutex, ARecursiveOneCountsItsLocks)
 {
 	Mutex mutex(PTHREAD_MUTEX_RECURSIVE);
-	EXPECT_EQ(pthread_mutex_unlock(&mutex), EPERM);
+	EXPECT_EQ(pthread_mutex_unlock(mutex), EPERM);
 
 	// WHEN: the owner locks it three times
-	EXPECT_EQ(pthread_mutex_lock(&mutex), 0);
-	EXPECT_EQ(pthread_mutex_lock(&mutex), 0);
-	EXPECT_EQ(pthread_mutex_trylock(&mutex), 0);
-	EXPECT_EQ(elsewhere([&] { return pthread_mutex_unlock(&mutex); }), EPERM);
+	EXPECT_EQ(pthread_mutex_lock(mutex), 0);
+	EXPECT_EQ(pthread_mutex_lock(mutex), 0);
+	EXPECT_EQ(pthread_mutex_trylock(mutex), 0);
+	EXPECT_EQ(elsewhere([&] { return pthread_mutex_unlock(mutex); }), EPERM);
 
 	// THEN: others get it after the third unlock
 	for (int i = 0; i < 3; i++) {
-		EXPECT_EQ(elsewhere([&] { return pthread_mutex_trylock(&mutex); }), EBUSY);
-		EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
+		EXPECT_EQ(elsewhere([&] { return pthread_mutex_trylock(mutex); }), EBUSY);
+		EXPECT_EQ(pthread_mutex_unlock(mutex), 0);
 	}
 
-	EXPECT_EQ(elsewhere([&] { return pthread_mutex_trylock(&mutex) + pthread_mutex_unlock(&mutex); }), 0);
-	EXPECT_EQ(pthread_mutex_unlock(&mutex), EPERM);
+	EXPECT_EQ(elsewhere([&] { return pthread_mutex_trylock(mutex) + pthread_mutex_unlock(mutex); }), 0);
+	EXPECT_EQ(pthread_mutex_unlock(mutex), EPERM);
 }
 
 TEST(Mutex, ANormalOneIsNotRecursive)
 {
 	Mutex mutex(PTHREAD_MUTEX_NORMAL);
-	EXPECT_EQ(pthread_mutex_lock(&mutex), 0);
-	EXPECT_EQ(pthread_mutex_trylock(&mutex), EBUSY);
+	EXPECT_EQ(pthread_mutex_lock(mutex), 0);
+	EXPECT_EQ(pthread_mutex_trylock(mutex), EBUSY);
 #ifndef LACKS_TIMED_LOCKS
 	// THEN: the owner waits for itself until the time is over
 	const timespec deadline = in_ms(CLOCK_REALTIME, 30);
-	EXPECT_EQ(pthread_mutex_timedlock(&mutex, &deadline), ETIMEDOUT);
+	EXPECT_EQ(pthread_mutex_timedlock(mutex, &deadline), ETIMEDOUT);
 	EXPECT_TRUE(reached(CLOCK_REALTIME, deadline));
 #endif
-	EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
+	EXPECT_EQ(pthread_mutex_unlock(mutex), 0);
 }
 
 TEST(Mutex, CanBeDestroyedAsSoonAsItIsUnlocked)
@@ -330,7 +304,7 @@ TEST_P(MutexTimeout, GivesUpAtTheDeadlineButNeverBefore)
 		Mutex mutex(type);
 		std::atomic<int> state{0};
 		Thread owner([&] {
-			pthread_mutex_lock(&mutex);
+			pthread_mutex_lock(mutex);
 			state = 1;
 
 			while (state != 2)
@@ -338,7 +312,7 @@ TEST_P(MutexTimeout, GivesUpAtTheDeadlineButNeverBefore)
 				std::this_thread::sleep_for(std::chrono::milliseconds(1));
 			}
 
-			pthread_mutex_unlock(&mutex);
+			pthread_mutex_unlock(mutex);
 		});
 
 		while (state != 1) {
@@ -349,19 +323,19 @@ TEST_P(MutexTimeout, GivesUpAtTheDeadlineButNeverBefore)
 		for (double ms : {0.5, 3., 20.}) {
 			const timespec deadline = in_ms(clock, ms);
 			const Stopwatch time;
-			EXPECT_EQ(lock(&mutex, &deadline), ETIMEDOUT);
+			EXPECT_EQ(lock(mutex, &deadline), ETIMEDOUT);
 			EXPECT_TRUE(reached(clock, deadline)) << ms;
 			EXPECT_LT(time.ms(), 2000);
 		}
 
 		// THEN: a deadline in the past ends the wait at once, and a time that is no time is an error
 		const timespec past = in_ms(clock, -1000);
-		EXPECT_EQ(lock(&mutex, &past), ETIMEDOUT);
+		EXPECT_EQ(lock(mutex, &past), ETIMEDOUT);
 
 		for (long wrong : {-1L, 1000000000L}) {
 			timespec invalid = in_ms(clock, 1000);
 			invalid.tv_nsec = wrong;
-			EXPECT_EQ(lock(&mutex, &invalid), EINVAL);
+			EXPECT_EQ(lock(mutex, &invalid), EINVAL);
 		}
 
 		// WHEN: the mutex is given back during the wait
@@ -370,13 +344,13 @@ TEST_P(MutexTimeout, GivesUpAtTheDeadlineButNeverBefore)
 			std::this_thread::sleep_for(std::chrono::milliseconds(20));
 			state = 2;
 		});
-		EXPECT_EQ(lock(&mutex, &deadline), 0);
+		EXPECT_EQ(lock(mutex, &deadline), 0);
 		EXPECT_FALSE(reached(clock, deadline));
 
 		// THEN: a free mutex is locked whatever the time is
-		EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
-		EXPECT_EQ(lock(&mutex, &past), 0);
-		EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
+		EXPECT_EQ(pthread_mutex_unlock(mutex), 0);
+		EXPECT_EQ(lock(mutex, &past), 0);
+		EXPECT_EQ(pthread_mutex_unlock(mutex), 0);
 	}
 }
 
@@ -386,15 +360,15 @@ TEST_P(MutexTimeout, ChecksTheOwnerFirst)
 	const timespec past = in_ms(clock, -1000);
 
 	Mutex checking(PTHREAD_MUTEX_ERRORCHECK);
-	EXPECT_EQ(lock(&checking, &past), 0);
-	EXPECT_EQ(lock(&checking, &past), EDEADLK);
-	EXPECT_EQ(pthread_mutex_unlock(&checking), 0);
+	EXPECT_EQ(lock(checking, &past), 0);
+	EXPECT_EQ(lock(checking, &past), EDEADLK);
+	EXPECT_EQ(pthread_mutex_unlock(checking), 0);
 
 	Mutex recursive(PTHREAD_MUTEX_RECURSIVE);
-	EXPECT_EQ(lock(&recursive, &past), 0);
-	EXPECT_EQ(lock(&recursive, &past), 0);
-	EXPECT_EQ(pthread_mutex_unlock(&recursive), 0);
-	EXPECT_EQ(pthread_mutex_unlock(&recursive), 0);
+	EXPECT_EQ(lock(recursive, &past), 0);
+	EXPECT_EQ(lock(recursive, &past), 0);
+	EXPECT_EQ(pthread_mutex_unlock(recursive), 0);
+	EXPECT_EQ(pthread_mutex_unlock(recursive), 0);
 }
 
 INSTANTIATE_TEST_SUITE_P(Mutex, MutexTimeout, testing::ValuesIn(timed_locks), timed_lock_name);
@@ -402,10 +376,10 @@ INSTANTIATE_TEST_SUITE_P(Mutex, MutexTimeout, testing::ValuesIn(timed_locks), ti
 TEST(Mutex, ClocklockRefusesOtherClocks)
 {
 	Mutex mutex;
-	EXPECT_EQ(pthread_mutex_lock(&mutex), 0);
+	EXPECT_EQ(pthread_mutex_lock(mutex), 0);
 	const timespec deadline = in_ms(CLOCK_MONOTONIC, 10);
-	EXPECT_EQ(pthread_mutex_clocklock(&mutex, CLOCK_PROCESS_CPUTIME_ID, &deadline), EINVAL);
-	EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
+	EXPECT_EQ(pthread_mutex_clocklock(mutex, CLOCK_PROCESS_CPUTIME_ID, &deadline), EINVAL);
+	EXPECT_EQ(pthread_mutex_unlock(mutex), 0);
 }
 
 #endif // LACKS_TIMED_LOCKS
@@ -419,20 +393,20 @@ TEST(RobustMutex, TellsTheNextOwnerThatTheLastOneDied)
 
 		for (const auto &lock : kLocks) {
 			// GIVEN: a thread that ends with the mutex locked
-			EXPECT_EQ(elsewhere([&] { return lock(&mutex); }), 0);
+			EXPECT_EQ(elsewhere([&] { return lock(mutex); }), 0);
 
 			// WHEN: this thread wants it
 			// THEN: it gets the mutex and the news
-			EXPECT_EQ(lock(&mutex), EOWNERDEAD);
-			EXPECT_EQ(elsewhere([&] { return pthread_mutex_trylock(&mutex); }), EBUSY);
+			EXPECT_EQ(lock(mutex), EOWNERDEAD);
+			EXPECT_EQ(elsewhere([&] { return pthread_mutex_trylock(mutex); }), EBUSY);
 
 			// WHEN: it repairs the state
 			// THEN: the mutex is as good as new
-			EXPECT_EQ(pthread_mutex_consistent(&mutex), 0);
-			EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
-			EXPECT_EQ(lock(&mutex), 0);
-			EXPECT_EQ(pthread_mutex_consistent(&mutex), EINVAL);
-			EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
+			EXPECT_EQ(pthread_mutex_consistent(mutex), 0);
+			EXPECT_EQ(pthread_mutex_unlock(mutex), 0);
+			EXPECT_EQ(lock(mutex), 0);
+			EXPECT_EQ(pthread_mutex_consistent(mutex), EINVAL);
+			EXPECT_EQ(pthread_mutex_unlock(mutex), 0);
 		}
 	}
 }
@@ -440,17 +414,17 @@ TEST(RobustMutex, TellsTheNextOwnerThatTheLastOneDied)
 TEST(RobustMutex, IsLostWhenNobodyRepairsIt)
 {
 	Mutex mutex(PTHREAD_MUTEX_NORMAL, true);
-	EXPECT_EQ(elsewhere([&] { return pthread_mutex_lock(&mutex); }), 0);
-	EXPECT_EQ(pthread_mutex_trylock(&mutex), EOWNERDEAD);
+	EXPECT_EQ(elsewhere([&] { return pthread_mutex_lock(mutex); }), 0);
+	EXPECT_EQ(pthread_mutex_trylock(mutex), EOWNERDEAD);
 
 	// WHEN: it is unlocked without repair
-	EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
+	EXPECT_EQ(pthread_mutex_unlock(mutex), 0);
 
 	// THEN: nobody gets it any more
-	EXPECT_EQ(elsewhere([&] { return pthread_mutex_lock(&mutex); }), ENOTRECOVERABLE);
+	EXPECT_EQ(elsewhere([&] { return pthread_mutex_lock(mutex); }), ENOTRECOVERABLE);
 
 	for (const auto &lock : kLocks) {
-		EXPECT_EQ(lock(&mutex), ENOTRECOVERABLE);
+		EXPECT_EQ(lock(mutex), ENOTRECOVERABLE);
 	}
 }
 
@@ -459,7 +433,7 @@ TEST(RobustMutex, WakesAThreadThatAlreadyWaits)
 	Mutex mutex(PTHREAD_MUTEX_NORMAL, true);
 	std::atomic<bool> locked{false};
 	Thread owner([&] {
-		EXPECT_EQ(pthread_mutex_lock(&mutex), 0);
+		EXPECT_EQ(pthread_mutex_lock(mutex), 0);
 		locked = true;
 		std::this_thread::sleep_for(std::chrono::milliseconds(50));
 	});
@@ -468,21 +442,21 @@ TEST(RobustMutex, WakesAThreadThatAlreadyWaits)
 		std::this_thread::yield();
 	}
 
-	EXPECT_EQ(pthread_mutex_lock(&mutex), EOWNERDEAD);
-	EXPECT_EQ(pthread_mutex_consistent(&mutex), 0);
-	EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
+	EXPECT_EQ(pthread_mutex_lock(mutex), EOWNERDEAD);
+	EXPECT_EQ(pthread_mutex_consistent(mutex), 0);
+	EXPECT_EQ(pthread_mutex_unlock(mutex), 0);
 }
 
 TEST(RobustMutex, ChecksItsOwnerForEveryType)
 {
 	Mutex mutex(PTHREAD_MUTEX_NORMAL, true);
-	EXPECT_EQ(pthread_mutex_unlock(&mutex), EPERM);
-	EXPECT_EQ(pthread_mutex_lock(&mutex), 0);
-	EXPECT_EQ(elsewhere([&] { return pthread_mutex_unlock(&mutex); }), EPERM);
-	EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
+	EXPECT_EQ(pthread_mutex_unlock(mutex), EPERM);
+	EXPECT_EQ(pthread_mutex_lock(mutex), 0);
+	EXPECT_EQ(elsewhere([&] { return pthread_mutex_unlock(mutex); }), EPERM);
+	EXPECT_EQ(pthread_mutex_unlock(mutex), 0);
 
 	Mutex stalled;
-	EXPECT_EQ(pthread_mutex_consistent(&stalled), EINVAL);
+	EXPECT_EQ(pthread_mutex_consistent(stalled), EINVAL);
 
 	pthread_mutexattr_t attributes;
 	ASSERT_EQ(pthread_mutexattr_init(&attributes), 0);

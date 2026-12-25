@@ -1,35 +1,7 @@
-/****************************************************************************
- *
- *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
- *
- *   Redistribution and use in source and binary forms, with or without
- *   modification, are permitted provided that the following conditions
- *   are met:
- *
- *   1. Redistributions of source code must retain the above copyright
- *      notice, this list of conditions and the following disclaimer.
- *   2. Redistributions in binary form must reproduce the above copyright
- *      notice, this list of conditions and the following disclaimer in
- *      the documentation and/or other materials provided with the
- *      distribution.
- *   3. Neither the name PX4 nor the names of its contributors may be
- *      used to endorse or promote products derived from this software
- *      without specific prior written permission.
- *
- *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
- *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
- *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
- *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
- *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
- *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
- *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
- *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
- *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- *   POSSIBILITY OF SUCH DAMAGE.
- *
- ****************************************************************************/
+/*
+ * Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
 
 /**
  * @file test_cancel.cpp
@@ -192,11 +164,11 @@ std::vector<Point> points()
 	add("Connect", [](Ready & r) {
 		sockaddr_in address = conformance::address_of(r.listener);
 		const Fd fd{socket(AF_INET, SOCK_STREAM, 0)};
-		connect(fd, conformance::generic(address), sizeof(address));
+		(void)!connect(fd, conformance::generic(address), sizeof(address));
 	});
 	add("Recv", [](Ready & r) { recv(r.datagram.first, &byte, 1, 0); });
 	add("Recvfrom", [](Ready & r) { recvfrom(r.datagram.first, &byte, 1, 0, nullptr, nullptr); });
-	add("Recvmsg", [](Ready & r) { recvmsg(r.datagram.first, &message, 0); });
+	add("Recvmsg", [](Ready & r) { (void)!recvmsg(r.datagram.first, &message, 0); });
 	add("Send", [](Ready & r) { send(r.datagram.first, &byte, 1, 0); });
 	add("Sendmsg", [](Ready & r) { sendmsg(r.datagram.first, &message, 0); });
 	add("Sendto", [](Ready & r) {
@@ -236,7 +208,7 @@ std::string point_name(const testing::TestParamInfo<Point> &point) { return poin
 
 } // namespace
 
-class CancellationPoint : public conformance::TempFolder, public testing::WithParamInterface<Point>
+class CancellationPoint : public conformance::TempDirectory, public testing::WithParamInterface<Point>
 {
 };
 
@@ -360,21 +332,23 @@ TEST(Cancel, ACancelledWaiterTakesNoSignalFromOthers)
 {
 	static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 	static pthread_cond_t condition = PTHREAD_COND_INITIALIZER;
-	static int waiting, tokens;
+	static struct {
+		int waiting, tokens;
+	} count;
 
 	for (int round = 0; round < 200; round++) {
 		// GIVEN: two threads that wait for one token
-		waiting = tokens = 0;
+		count = {0, 0};
 		void *(*const take)(void *) = [](void *argument) {
 			pthread_mutex_lock(&mutex);
 			pthread_cleanup_push([](void *) { pthread_mutex_unlock(&mutex); }, nullptr);
-			waiting++;
+			count.waiting++;
 
-			while (tokens == 0) {
+			while (count.tokens == 0) {
 				pthread_cond_wait(&condition, &mutex);
 			}
 
-			tokens--;
+			count.tokens--;
 			pthread_cleanup_pop(1);
 			return argument;
 		};
@@ -384,30 +358,72 @@ TEST(Cancel, ACancelledWaiterTakesNoSignalFromOthers)
 		while (!both) {
 			std::this_thread::yield();
 			pthread_mutex_lock(&mutex);
-			both = waiting == 2;
+			both = count.waiting == 2;
 			pthread_mutex_unlock(&mutex);
 		}
 
 		// WHEN: one is cancelled at the moment of the signal
 		first.cancel();
 		pthread_mutex_lock(&mutex);
-		tokens = 1;
+		count.tokens = 1;
 		pthread_cond_signal(&condition);
 		pthread_mutex_unlock(&mutex);
 
 		// THEN: the token is taken by one of them, so that the other one ends in any case
 		if (first.join() == nullptr) {
 			pthread_mutex_lock(&mutex);
-			tokens = 1;
+			count.tokens = 1;
 			pthread_cond_signal(&condition);
 			pthread_mutex_unlock(&mutex);
 		}
 
 		EXPECT_EQ(second.join(), nullptr);
-		EXPECT_EQ(tokens, 0);
+		EXPECT_EQ(count.tokens, 0);
 	}
 }
 #endif
+
+TEST(Cancel, InAHandlerItLeavesNothingBehindInACall)
+{
+	struct Case {
+		const char *name;
+		int reader;
+		int writer;
+	};
+	const conformance::Pipe pipe;
+	const conformance::TcpPair tcp;
+	const conformance::UnixPair local;
+
+	for (const Case &c : {Case{"pipe", pipe.reader, pipe.writer}, Case{"TCP", tcp.first, tcp.second}, Case{"AF_UNIX", local.first, local.second}}) {
+		// GIVEN: a thread that waits in read(), and a handler that interrupts it and waits itself
+		state = 0;
+		const conformance::Handler handler(SIGUSR1, SA_RESTART, [](int) {
+			state = 1;
+			usleep(20000000);
+		});
+		const Cancellable reader([](void *descriptor) {
+			char data;
+			return read(*static_cast<const int *>(descriptor), &data, 1) == 1 ? descriptor : nullptr;
+		}, const_cast<int *>(&c.reader));
+		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		EXPECT_EQ(pthread_kill(reader.id(), SIGUSR1), 0);
+		wait_for(state, 1);
+
+		// WHEN: the thread is cancelled in the handler
+		reader.cancel();
+		EXPECT_EQ(reader.join(), PTHREAD_CANCELED);
+
+		// THEN: the next thread that waits for the same descriptor hears of the data when it comes
+		conformance::Thread writer([&c] {
+			std::this_thread::sleep_for(std::chrono::milliseconds(50));
+			EXPECT_EQ(write(c.writer, "x", 1), 1);
+		});
+		const Stopwatch time;
+		pollfd entry{c.reader, POLLIN, 0};
+		EXPECT_EQ(poll(&entry, 1, 10000), 1) << c.name;
+		EXPECT_LT(time.seconds(), 5) << c.name;
+	}
+}
 
 TEST(Cancel, AJoinCanBeCancelled)
 {

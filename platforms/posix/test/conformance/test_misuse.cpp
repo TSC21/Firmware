@@ -1,35 +1,7 @@
-/****************************************************************************
- *
- *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
- *
- *   Redistribution and use in source and binary forms, with or without
- *   modification, are permitted provided that the following conditions
- *   are met:
- *
- *   1. Redistributions of source code must retain the above copyright
- *      notice, this list of conditions and the following disclaimer.
- *   2. Redistributions in binary form must reproduce the above copyright
- *      notice, this list of conditions and the following disclaimer in
- *      the documentation and/or other materials provided with the
- *      distribution.
- *   3. Neither the name PX4 nor the names of its contributors may be
- *      used to endorse or promote products derived from this software
- *      without specific prior written permission.
- *
- *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
- *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
- *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
- *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
- *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
- *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
- *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
- *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
- *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- *   POSSIBILITY OF SUCH DAMAGE.
- *
- ****************************************************************************/
+/*
+ * Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
 
 /**
  * @file test_misuse.cpp
@@ -87,7 +59,7 @@ int option(int fd, int level, int name)
 }
 
 /** Sockets with a name in the file system. */
-class UnixMisuse : public conformance::TempFolder
+class UnixMisuse : public conformance::TempDirectory
 {
 protected:
 	static const sockaddr *generic(const sockaddr_un &address) { return reinterpret_cast<const sockaddr *>(&address); }
@@ -97,7 +69,7 @@ protected:
 	{
 		sockaddr_un address{};
 		address.sun_family = AF_UNIX;
-		const std::string relative = folder().substr(folder().rfind('/') + 1) + "/" + name;
+		const std::string relative = directory().substr(directory().rfind('/') + 1) + "/" + name;
 		strncpy(address.sun_path, relative.c_str(), sizeof(address.sun_path) - 1);
 		return address;
 	}
@@ -299,7 +271,7 @@ TEST_F(UnixMisuse, AWriteTakesWhatFits)
 	std::string received(1 << 20, ' ');
 	size_t got = 0;
 
-	while ((length = read(pair.second, &received[0], received.size())) > 0) {
+	while ((length = read(pair.second, received.data(), received.size())) > 0) {
 		got += length;
 	}
 
@@ -314,7 +286,7 @@ TEST_F(UnixMisuse, AWriteTakesWhatFits)
 		while (left > 0)
 		{
 			std::this_thread::sleep_for(std::chrono::milliseconds(1));
-			const ssize_t part = read(pair.second, &received[0], 10000);
+			const ssize_t part = read(pair.second, received.data(), 10000);
 			left -= part > 0 ? part : left;
 		}
 	});
@@ -712,7 +684,7 @@ TEST(NameMisuse, EveryErrorHasAText)
 		ASSERT_NE(text, nullptr);
 		EXPECT_STRNE(text, "");
 		EXPECT_EQ(std::count(texts.begin(), texts.end(), text), 0) << text;
-		texts.push_back(text);
+		texts.emplace_back(text);
 	}
 
 	EXPECT_NE(gai_strerror(12345), nullptr);

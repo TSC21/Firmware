@@ -1,35 +1,7 @@
-/****************************************************************************
- *
- *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
- *
- *   Redistribution and use in source and binary forms, with or without
- *   modification, are permitted provided that the following conditions
- *   are met:
- *
- *   1. Redistributions of source code must retain the above copyright
- *      notice, this list of conditions and the following disclaimer.
- *   2. Redistributions in binary form must reproduce the above copyright
- *      notice, this list of conditions and the following disclaimer in
- *      the documentation and/or other materials provided with the
- *      distribution.
- *   3. Neither the name PX4 nor the names of its contributors may be
- *      used to endorse or promote products derived from this software
- *      without specific prior written permission.
- *
- *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
- *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
- *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
- *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
- *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
- *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
- *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
- *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
- *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- *   POSSIBILITY OF SUCH DAMAGE.
- *
- ****************************************************************************/
+/*
+ * Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
 
 /**
  * @file known_limits.h
@@ -98,20 +70,10 @@ constexpr Limit time_zone_names{
 	"means UTC; rules such as CET-1CEST,M3.5.0,M10.5.0/3 work",
 	"Windows has other names for its time zones"};
 
-constexpr Limit priority_steps{
-	"nice(), getpriority() and setpriority()",
-	"move between six levels, so that a small step may have no effect",
-	"Windows has six priority classes for a process instead of 40 values"};
-
 constexpr Limit set_clock{
 	"clock_settime()",
 	"fails with EPERM for every user",
 	"The clock of the PC is not PX4's to set; in simulation PX4 keeps its own time"};
-
-constexpr Limit process_clock{
-	"clock_getcpuclockid() with the number of another process",
-	"fails with EPERM or ESRCH",
-	"A clock is a number, and Windows reads the time of another process only through a handle that somebody has to close"};
 
 constexpr Limit file_names{
 	"open(), mkdir(), rename() and symlink() with a new name that contains one of \\ : ? * < > | \"",
@@ -129,9 +91,9 @@ constexpr Limit letter_case{
 	"NTFS compares names without their case"};
 
 constexpr Limit symlink_permission{
-	"symlink() and symlinkat() to anything but a folder",
+	"symlink() and symlinkat() to anything but a directory",
 	"fail with EPERM unless the user is an administrator or Developer Mode is on",
-	"Windows allows symbolic links only with a privilege that ordinary users do not have; for folders the layer makes a junction"};
+	"Windows allows symbolic links only with a privilege that ordinary users do not have; for directories the layer makes a junction"};
 
 constexpr Limit permission_bits{
 	"chmod(), umask() and the mode given to open() and mkdir()",
@@ -148,16 +110,21 @@ constexpr Limit ownership{
 	"succeed only for the present owner and group",
 	"Windows identifies owners by security identifiers, not by numbers"};
 
+constexpr Limit data_before_a_reset{
+	"recv(), read() and the like after the peer has reset a TCP connection",
+	"fail with ECONNRESET at once, and what has arrived before is lost",
+	"Windows drops it with the connection"};
+
 constexpr Limit mapped_files{
 	"unlink() of a file that is mapped",
 	"fails with EBUSY",
 	"Wine keeps a file as long as it is mapped, unlike Windows",
 	Where::Wine};
 
-constexpr Limit removed_folders{
-	"openat() and mkdirat() with the descriptor of a folder that has been removed",
+constexpr Limit removed_directories{
+	"openat() and mkdirat() with the descriptor of a directory that has been removed",
 	"succeed as long as the descriptor is open",
-	"Wine 9 keeps the folder until then, unlike Windows and later versions of Wine",
+	"Wine 9 keeps the directory until then, unlike Windows and later versions of Wine",
 	Where::Wine9};
 
 constexpr Limit unlinked_files{

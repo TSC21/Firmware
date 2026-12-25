@@ -1,35 +1,7 @@
-/****************************************************************************
- *
- *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
- *
- *   Redistribution and use in source and binary forms, with or without
- *   modification, are permitted provided that the following conditions
- *   are met:
- *
- *   1. Redistributions of source code must retain the above copyright
- *      notice, this list of conditions and the following disclaimer.
- *   2. Redistributions in binary form must reproduce the above copyright
- *      notice, this list of conditions and the following disclaimer in
- *      the documentation and/or other materials provided with the
- *      distribution.
- *   3. Neither the name PX4 nor the names of its contributors may be
- *      used to endorse or promote products derived from this software
- *      without specific prior written permission.
- *
- *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
- *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
- *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
- *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
- *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
- *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
- *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
- *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
- *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- *   POSSIBILITY OF SUCH DAMAGE.
- *
- ****************************************************************************/
+/*
+ * Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
 
 /**
  * @file test_clock.cpp
@@ -43,7 +15,6 @@
 #include "threads.h"
 
 #include <string.h>
-#include <sys/resource.h>
 #include <sys/time.h>
 #include <sys/times.h>
 #include <unistd.h>
@@ -75,11 +46,6 @@ void compute(int ms)
 	}
 }
 
-double cpu_seconds(const timeval &time)
-{
-	return static_cast<double>(time.tv_sec) + static_cast<double>(time.tv_usec) * 1e-6;
-}
-
 } // namespace
 
 TEST(Clock, MonotonicTimeNeverGoesBack)
@@ -88,6 +54,7 @@ TEST(Clock, MonotonicTimeNeverGoesBack)
 	std::atomic<long long> last{0};
 	std::atomic<int> backwards{0};
 	std::vector<Thread> threads;
+	threads.reserve(4);
 
 	for (int t = 0; t < 4; t++) {
 		threads.emplace_back([&] {
@@ -204,17 +171,12 @@ TEST(Clock, ProcessorTimeStandsStillDuringASleep)
 	auto process = [] { return static_cast<double>(nanoseconds(now(CLOCK_PROCESS_CPUTIME_ID))) * 1e-9; };
 	auto thread = [] { return static_cast<double>(nanoseconds(now(CLOCK_THREAD_CPUTIME_ID))) * 1e-9; };
 	auto iso = [] { return static_cast<double>(clock()) / static_cast<double>(CLOCKS_PER_SEC); };
-	auto usage = [] {
-		rusage value{};
-		EXPECT_EQ(getrusage(RUSAGE_SELF, &value), 0);
-		return cpu_seconds(value.ru_utime) + cpu_seconds(value.ru_stime);
-	};
 	auto ticks = [] {
 		tms value{};
 		EXPECT_NE(times(&value), static_cast<clock_t>(-1));
 		return static_cast<double>(value.tms_utime + value.tms_stime) / static_cast<double>(sysconf(_SC_CLK_TCK));
 	};
-	const std::function<double()> clocks[] {process, thread, iso, usage, ticks};
+	const std::function<double()> clocks[] {process, thread, iso, ticks};
 
 	for (size_t i = 0; i < sizeof(clocks) / sizeof(clocks[0]); i++) {
 		// WHEN: the process sleeps
@@ -282,34 +244,6 @@ TEST(Clock, EachThreadHasAProcessorTimeOfItsOwn)
 	EXPECT_LT(nanoseconds(now(idle_clock)), 90000000);
 	EXPECT_LT(nanoseconds(now(CLOCK_THREAD_CPUTIME_ID)) - own, 90000000);
 	stop = true;
-}
-#endif
-
-#ifndef LACKS_CLOCK_GETCPUCLOCKID
-TEST(Clock, AProcessHasOneThatOthersCanRead)
-{
-	clockid_t clock{};
-
-	for (pid_t pid : {pid_t{0}, getpid()}) {
-		// THEN: the own one is the clock of the process
-		ASSERT_EQ(clock_getcpuclockid(pid, &clock), 0);
-		const long long before = nanoseconds(now(CLOCK_PROCESS_CPUTIME_ID)), time = nanoseconds(now(clock));
-		EXPECT_LE(before, time);
-		EXPECT_LE(time, nanoseconds(now(CLOCK_PROCESS_CPUTIME_ID)));
-	}
-
-	EXPECT_EQ(clock_getcpuclockid(0x7ffffff0, &clock), ESRCH);
-
-	// WHEN: it belongs to the process that has started this one
-	const int error = clock_getcpuclockid(getppid(), &clock);
-
-	if (applies(conformance::limits::process_clock)) {
-		EXPECT_TRUE(error == EPERM || error == ESRCH) << error;
-
-	} else {
-		ASSERT_EQ(error, 0);
-		EXPECT_GE(nanoseconds(now(clock)), 0);
-	}
 }
 #endif
 

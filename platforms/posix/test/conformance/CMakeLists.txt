@@ -1,35 +1,5 @@
-############################################################################
-#
-#   Copyright (c) 2026 PX4 Development Team. All rights reserved.
-#
-#   Redistribution and use in source and binary forms, with or without
-#   modification, are permitted provided that the following conditions
-#   are met:
-#
-#   1. Redistributions of source code must retain the above copyright
-#      notice, this list of conditions and the following disclaimer.
-#   2. Redistributions in binary form must reproduce the above copyright
-#      notice, this list of conditions and the following disclaimer in
-#      the documentation and/or other materials provided with the
-#      distribution.
-#   3. Neither the name PX4 nor the names of its contributors may be
-#      used to endorse or promote products derived from this software
-#      without specific prior written permission.
-#
-#   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
-#   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-#   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
-#   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
-#   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
-#   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
-#   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
-#   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
-#   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
-#   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
-#   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-#   POSSIBILITY OF SUCH DAMAGE.
-#
-############################################################################
+# Copyright (c) 2026 PX4 Development Team. All rights reserved.
+# SPDX-License-Identifier: BSD-3-Clause
 
 # Conformance suite of the POSIX layer for Windows
 # (platforms/posix/src/px4/windows).
@@ -42,7 +12,7 @@
 #
 #   make tests TESTFILTER=test_poll
 #
-# On its own the folder is a project that needs a C++ compiler and CMake only:
+# On its own the directory is a project that needs a C++ compiler and CMake only:
 #
 #   cmake -S platforms/posix/test/conformance -B build -G Ninja
 #   cmake --build build
@@ -50,24 +20,22 @@
 
 if(NOT COMMAND px4_add_unit_gtest)
 	cmake_minimum_required(VERSION 3.14) # FetchContent_MakeAvailable
+
+	get_filename_component(PX4_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../.. ABSOLUTE)
+	set(PX4_BINARY_DIR ${CMAKE_CURRENT_BINARY_DIR})
+	list(APPEND CMAKE_MODULE_PATH ${PX4_SOURCE_DIR}/platforms/posix/cmake ${PX4_SOURCE_DIR}/cmake)
+	include(init NO_POLICY_SCOPE) # Windows sets policies that project() reads
+
 	project(px4_posix_conformance C CXX)
 
 	set(CMAKE_C_STANDARD 11)
 	set(CMAKE_CXX_STANDARD 17)
 	set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-	if(MSVC)
-		add_compile_options(/W4 /permissive- /utf-8)
-	else()
-		add_compile_options(-Wall -Wextra -Wpedantic -Wshadow)
-	endif()
-
 	# PX4's own functions register the tests, so GoogleTest has the version PX4 uses
-	list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/../../../../cmake)
 	include(CTest)
 	include(px4_parse_function_args)
 	include(px4_add_gtest)
-	set(PX4_BINARY_DIR ${CMAKE_CURRENT_BINARY_DIR})
 	add_custom_target(test_results ALL)
 
 	set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
@@ -75,17 +43,21 @@ if(NOT COMMAND px4_add_unit_gtest)
 	set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 	px4_setup_gtest_without_fuzztest()
 
+	# What PX4 refuses fails here, too: the options of its function that concern warnings, and no others
+	include(px4_add_common_flags)
+	px4_add_common_flags()
+	get_directory_property(options COMPILE_OPTIONS)
+	list(FILTER options INCLUDE REGEX "-W")
+	set_directory_properties(PROPERTIES COMPILE_OPTIONS "${options};-Wpedantic" INCLUDE_DIRECTORIES "" COMPILE_DEFINITIONS "")
+
 	if(WIN32)
-		add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../src/px4/windows windows)
+		include(windows)
+		px4_windows_add_flags() # adds the POSIX layer as well
 	endif()
 
-	if(NOT MSVC)
-		# What PX4 refuses fails here, too: the options of its function that concern warnings, and no others
-		include(px4_add_common_flags)
-		px4_add_common_flags()
-		get_directory_property(options COMPILE_OPTIONS)
-		list(FILTER options INCLUDE REGEX "-W")
-		set_directory_properties(PROPERTIES COMPILE_OPTIONS "${options}" INCLUDE_DIRECTORIES "" COMPILE_DEFINITIONS "")
+	if(MSVC)
+		include(windows_msvc_options)
+		cmake_language(DEFER CALL px4_msvc_translate_targets ${CMAKE_CURRENT_SOURCE_DIR}) # when every target exists
 	endif()
 endif()
 
@@ -100,11 +72,6 @@ target_link_libraries(posix_conformance PUBLIC gtest)
 
 if(WIN32)
 	target_link_libraries(posix_conformance PUBLIC px4_windows_posix)
-endif()
-
-if(MINGW)
-	# A shared libstdc++ brings its own pthreads
-	target_link_options(posix_conformance INTERFACE -static)
 endif()
 
 foreach(topic
@@ -161,7 +128,7 @@ set(headers
 	arpa/inet.h dirent.h dlfcn.h endian.h errno.h fcntl.h fnmatch.h getopt.h glob.h grp.h ifaddrs.h inttypes.h libgen.h
 	limits.h locale.h math.h net/if.h netdb.h netinet/in.h netinet/tcp.h poll.h pthread.h pwd.h sched.h semaphore.h
 	signal.h spawn.h stdio.h stdlib.h string.h strings.h sys/file.h sys/ioctl.h sys/mman.h sys/mount.h sys/param.h
-	sys/poll.h sys/queue.h sys/random.h sys/resource.h sys/select.h sys/socket.h sys/stat.h sys/statfs.h sys/statvfs.h
+	sys/poll.h sys/random.h sys/resource.h sys/select.h sys/socket.h sys/stat.h sys/statfs.h sys/statvfs.h
 	sys/time.h sys/times.h sys/types.h sys/uio.h sys/un.h sys/utsname.h sys/vfs.h sys/wait.h syslog.h
 	termios.h time.h unistd.h wchar.h
 )
@@ -199,7 +166,7 @@ if(WIN32)
 	# Stops the build when the layer declares what it is meant to leave out
 	target_sources(unit-test_values PRIVATE absent.cpp)
 
-	# What the layer promises beyond POSIX. Only files with this name include headers of Windows
+	# What the layer promises beyond POSIX. Only tests with this name include headers of Windows
 	file(GLOB windows_topics RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS test_windows_*.cpp)
 
 	foreach(source ${windows_topics})

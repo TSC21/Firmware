@@ -1,35 +1,7 @@
-/****************************************************************************
- *
- *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
- *
- *   Redistribution and use in source and binary forms, with or without
- *   modification, are permitted provided that the following conditions
- *   are met:
- *
- *   1. Redistributions of source code must retain the above copyright
- *      notice, this list of conditions and the following disclaimer.
- *   2. Redistributions in binary form must reproduce the above copyright
- *      notice, this list of conditions and the following disclaimer in
- *      the documentation and/or other materials provided with the
- *      distribution.
- *   3. Neither the name PX4 nor the names of its contributors may be
- *      used to endorse or promote products derived from this software
- *      without specific prior written permission.
- *
- *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
- *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
- *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
- *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
- *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
- *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
- *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
- *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
- *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- *   POSSIBILITY OF SUCH DAMAGE.
- *
- ****************************************************************************/
+/*
+ * Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
 
 /**
  * @file test_windows_descriptors.cpp
@@ -41,6 +13,7 @@
 #include "files.h"
 #include "processes.h"
 #include "sockets.h"
+#include "threads.h"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -49,6 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <sys/uio.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -101,7 +75,8 @@ class PseudoConsole
 public:
 	struct Step {
 		const char *prompt;
-		std::string keys; ///< nothing: the window becomes larger
+		std::string keys; ///< nothing: the window becomes larger, or closes
+		bool closes = false;
 	};
 
 	PseudoConsole()
@@ -132,7 +107,7 @@ public:
 
 	~PseudoConsole()
 	{
-		_close(_console);
+		close();
 		_reader.join();
 		CloseHandle(_keyboard);
 		CloseHandle(_screen);
@@ -162,7 +137,7 @@ public:
 		std::string line = "\"" + conformance::program() + "\" --child " + child;
 		PROCESS_INFORMATION process{};
 
-		if (!CreateProcessA(nullptr, &line[0], nullptr, nullptr, FALSE, EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, &start.StartupInfo,
+		if (!CreateProcessA(nullptr, line.data(), nullptr, nullptr, FALSE, EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, &start.StartupInfo,
 				    &process)) {
 			ADD_FAILURE() << "error " << GetLastError() << " of " << line;
 			return -1;
@@ -182,7 +157,10 @@ public:
 			Sleep(200); // the child is in its read() by then
 			DWORD written;
 
-			if (steps[step].keys.empty()) {
+			if (steps[step].closes) {
+				close();
+
+			} else if (steps[step].keys.empty()) {
 				_resize(_console, COORD{120, 40});
 
 			} else {
@@ -206,6 +184,14 @@ public:
 	}
 
 private:
+	void close()
+	{
+		if (_console) {
+			_close(_console);
+			_console = nullptr;
+		}
+	}
+
 	using Create = HRESULT(WINAPI *)(COORD, HANDLE, HANDLE, DWORD, void **);
 	using Resize = HRESULT(WINAPI *)(void *, COORD);
 	using Close = void (WINAPI *)(void *);
@@ -221,13 +207,34 @@ private:
 	std::thread _reader;
 };
 
+/** Runs a child without a console and without streams, as a service can. Returns its exit code. */
+DWORD run_detached(const std::string &child)
+{
+	std::string line = "\"" + conformance::program() + "\" --child " + child;
+	STARTUPINFOA start{};
+	start.cb = sizeof(start);
+	PROCESS_INFORMATION process{};
+	DWORD code = STILL_ACTIVE;
+
+	if (!CreateProcessA(nullptr, line.data(), nullptr, nullptr, FALSE, DETACHED_PROCESS, nullptr, nullptr, &start, &process)) {
+		ADD_FAILURE() << "error " << GetLastError() << " of " << line;
+		return code;
+	}
+
+	EXPECT_EQ(WaitForSingleObject(process.hProcess, 30000), WAIT_OBJECT_0);
+	EXPECT_TRUE(GetExitCodeProcess(process.hProcess, &code));
+	CloseHandle(process.hThread);
+	CloseHandle(process.hProcess);
+	return code;
+}
+
 void say(const std::string &text) { EXPECT_EQ(write(STDOUT_FILENO, text.data(), text.size()), static_cast<ssize_t>(text.size())); }
 
 /** One read() of the standard input. */
 std::string typed(size_t size = 256)
 {
 	std::string text(size, '\0');
-	const ssize_t length = read(STDIN_FILENO, &text[0], size);
+	const ssize_t length = read(STDIN_FILENO, text.data(), size);
 	text.resize(length > 0 ? length : 0);
 	return text;
 }
@@ -434,6 +441,40 @@ TEST(WindowsConsole, MakesSignalsAndChangesItsSize)
 			<< "is the line of the first check that failed\n" << console.output();
 }
 
+CHILD(console_closes)
+{
+	// GIVEN: a program that sets its terminal back before it ends, as the shell of px4 does
+	Findings findings;
+	termios first;
+	struct sigaction action {};
+	action.sa_handler = [](int signal) { console_signal = signal; };
+	CHECK_IN_CHILD(sigaction(SIGHUP, &action, nullptr) == 0);
+	CHECK_IN_CHILD(tcgetattr(STDIN_FILENO, &first) == 0);
+	termios settings = first;
+	settings.c_lflag &= ~(ICANON | ECHO);
+	CHECK_IN_CHILD(tcsetattr(STDIN_FILENO, TCSANOW, &settings) == 0);
+
+	// WHEN: the window closes
+	say("pxh> ");
+	errno = 0;
+	char key;
+	CHECK_IN_CHILD(read(STDIN_FILENO, &key, 1) == -1 && errno == EINTR && console_signal == SIGHUP);
+	tcsetattr(STDIN_FILENO, TCSANOW, &first); // fails if the console is gone already
+	return findings.result();
+}
+
+TEST(WindowsConsole, LetsAProgramEndWhenItsWindowCloses)
+{
+	PseudoConsole console;
+
+	if (!console.available() || wine_version() == 9) {
+		GTEST_SKIP() << "no pseudo console. That of Wine 9 does not start programs in it";
+	}
+
+	// THEN: the program ends by itself. Windows ends it after five seconds with 0xc000013a
+	EXPECT_EQ(console.run("console_closes", {{"pxh>", "", true}}), 0) << "is the line of the first check that failed, or a code of Windows";
+}
+
 CHILD(without_console)
 {
 	Findings findings;
@@ -443,23 +484,43 @@ CHILD(without_console)
 	return findings.result();
 }
 
+CHILD(without_streams)
+{
+	// WHEN: it opens files and prints something
+	Findings findings;
+	std::vector<Fd> files;
+	files.reserve(3);
+
+	for (const char *name : {"one", "two", "three"}) {
+		files.emplace_back(open((args.at(0) + "/" + name).c_str(), O_CREAT | O_RDWR, 0600));
+	}
+
+	printf("PX4 starting.\n");
+	fprintf(stderr, "ERROR\n");
+	fflush(stdout);
+
+	// THEN: the files have other numbers than the streams, and the text is in none of them
+	for (const Fd &file : files) {
+		struct stat status {};
+		CHECK_IN_CHILD(file > STDERR_FILENO);
+		CHECK_IN_CHILD(fstat(file, &status) == 0 && status.st_size == 0);
+	}
+
+	char data;
+	CHECK_IN_CHILD(read(STDIN_FILENO, &data, 1) == 0);
+	return findings.result();
+}
+
 TEST(WindowsConsole, NeedNotExist)
 {
-	// WHEN: a program has none, as one that a service starts
-	std::string line = "\"" + conformance::program() + "\" --child without_console";
-	STARTUPINFOA start{};
-	start.cb = sizeof(start);
-	PROCESS_INFORMATION process{};
-	ASSERT_TRUE(CreateProcessA(nullptr, &line[0], nullptr, nullptr, FALSE, DETACHED_PROCESS, nullptr, nullptr, &start,
-				   &process)) << GetLastError();
-	DWORD code = 0;
-	EXPECT_EQ(WaitForSingleObject(process.hProcess, 30000), WAIT_OBJECT_0);
-	EXPECT_TRUE(GetExitCodeProcess(process.hProcess, &code));
-	CloseHandle(process.hThread);
-	CloseHandle(process.hProcess);
+	EXPECT_EQ(run_detached("without_console"), 0u) << "is the line of the first check that failed";
+}
 
-	// THEN: /dev/tty says so
-	EXPECT_EQ(code, 0u) << "is the line of the first check that failed";
+using WindowsStreams = conformance::TempDirectory;
+
+TEST_F(WindowsStreams, NeedNotExist)
+{
+	EXPECT_EQ(run_detached("without_streams \"" + directory() + "\""), 0u) << "is the line of the first check that failed";
 }
 
 TEST(WindowsSerial, APortThatDoesNotExistIsAFileThatDoesNotExist)
@@ -467,6 +528,114 @@ TEST(WindowsSerial, APortThatDoesNotExistIsAFileThatDoesNotExist)
 	for (const char *name : {"COM4000", "\\\\.\\COM4000", "//./COM4000", "/dev/ttyS3999"}) {
 		EXPECT_ERRNO(open(name, O_RDWR | O_NOCTTY), {ENOENT, ENXIO});
 	}
+}
+
+/**
+ * A serial port of Windows with nothing connected to it, such as COM2 of the runners of GitHub. Its name is in the
+ * environment variable CONFORMANCE_PORT. The tests do not choose a port themselves, because it may lead to a vehicle.
+ */
+class WindowsPort : public testing::Test
+{
+protected:
+	void SetUp() override
+	{
+		if (name == nullptr || access(name, F_OK) != 0) {
+			GTEST_SKIP() << "CONFORMANCE_PORT names no serial port";
+		}
+
+		port.reset(open(name, O_RDWR | O_NOCTTY));
+		ASSERT_GE(port, 0) << strerror(errno);
+	}
+
+	const char *const name = getenv("CONFORMANCE_PORT");
+	Fd port;
+};
+
+TEST_F(WindowsPort, StartsAsANewTerminal)
+{
+	// GIVEN: a port that another program has left with 7 bits, even parity and flow control
+	port.reset();
+	const HANDLE other = CreateFileA(("\\\\.\\" + std::string(name)).c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0,
+					 nullptr);
+	ASSERT_NE(other, INVALID_HANDLE_VALUE) << GetLastError();
+	DCB settings{};
+	settings.DCBlength = sizeof(settings);
+	EXPECT_TRUE(GetCommState(other, &settings));
+	settings.ByteSize = 7;
+	settings.Parity = EVENPARITY;
+	settings.fParity = TRUE;
+	settings.fOutxCtsFlow = TRUE;
+	settings.fOutX = TRUE;
+	settings.fInX = TRUE;
+	EXPECT_TRUE(SetCommState(other, &settings)) << GetLastError();
+	CloseHandle(other);
+
+	// WHEN: it is opened, as by mavlink, which then sets the speed only
+	port.reset(open(name, O_RDWR | O_NOCTTY));
+	termios state{};
+	EXPECT_EQ(tcgetattr(port, &state), 0);
+
+	// THEN: each byte arrives as it is
+	EXPECT_EQ(state.c_cflag & static_cast<tcflag_t>(CSIZE | PARENB | CSTOPB | CRTSCTS), static_cast<tcflag_t>(CS8));
+	EXPECT_EQ(state.c_iflag & static_cast<tcflag_t>(IXON | IXOFF), 0u);
+}
+
+TEST_F(WindowsPort, HasRoomAgainWhenTheOutputIsSent)
+{
+	// GIVEN: a port that takes no more for the moment
+	EXPECT_EQ(fcntl(port, F_SETFL, O_NONBLOCK), 0);
+	const std::string message(280, '.'); // one of MAVLink
+	ssize_t length;
+
+	for (int i = 0; i < 1000 && (length = write(port, message.data(), message.size())) > 0; i++) {}
+
+	// WHEN: it has time to send
+	pollfd entry{port, POLLOUT, 0};
+	EXPECT_EQ(poll(&entry, 1, 10000), 1);
+
+	// THEN: it takes more
+	EXPECT_EQ(write(port, "x", 1), 1);
+}
+
+TEST_F(WindowsPort, NobodyWaitsForOutputThatIsSent)
+{
+	// GIVEN: a thread that has written something and computes since then
+	std::atomic<bool> written{false}, stop{false};
+	const Stopwatch time;
+	conformance::Thread busy([&] {
+		EXPECT_EQ(write(port, "0123456789", 10), 10);
+		written = true;
+
+		while (!stop && time.seconds() < 20) {}
+	});
+
+	while (!written) {
+		usleep(1000);
+	}
+
+	usleep(100000);
+
+	// WHEN: others want to know whether it is sent
+	const Stopwatch waiting;
+	EXPECT_EQ(tcdrain(port), 0);
+	port.reset(); // close() waits for the output too
+
+	// THEN: they hear of it at once
+	EXPECT_LT(waiting.seconds(), 2);
+	stop = true;
+}
+
+TEST_F(WindowsPort, CloseEndsAReadInAnotherThread)
+{
+	std::atomic<int> error{0};
+	conformance::Thread reader([&] {
+		char data;
+		error = read(port, &data, 1) == -1 ? errno : -1;
+	});
+	usleep(100000);
+	port.reset();
+	reader.join();
+	EXPECT_EQ(error, EBADF);
 }
 
 TEST(WindowsDescriptor, TheRuntimeCanBeAskedAboutAClosedNumber)
@@ -519,8 +688,8 @@ CHILD(listens)
 	return rename((file + ".new").c_str(), file.c_str());
 }
 
-/** Files in a folder of the test. */
-class WineInput : public conformance::TempFolder
+/** Files in a directory of the test. */
+class WineInput : public conformance::TempDirectory
 {
 };
 
@@ -535,7 +704,7 @@ TEST_F(WineInput, CanBeAPipeOfTheHost)
 	// GIVEN: a shell of Linux that runs `(...; echo shutdown) | wine program`. Wine starts it, but gives no handle of it
 	const auto host_path = [](std::string path) {
 		std::replace(path.begin(), path.end(), '\\', '/');
-		return path.substr(path.find(":/") + 1); // Z:/ is the root folder, and Wine writes its own path as \??\Z:\...
+		return path.substr(path.find(":/") + 1); // Z:/ is the root directory, and Wine writes its own path as \??\Z:\...
 	};
 	const std::string file = host_path(path("result"));
 	std::string line = "sh -c \"(while [ ! -e '" + file + ".ready' ]; do sleep 0.01; done; echo shutdown) | '" + host_path(loader) + "' '"
@@ -543,7 +712,7 @@ TEST_F(WineInput, CanBeAPipeOfTheHost)
 	STARTUPINFOA start{};
 	start.cb = sizeof(start);
 	PROCESS_INFORMATION process{};
-	ASSERT_TRUE(CreateProcessA("Z:\\bin\\sh", &line[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &start, &process)) << GetLastError();
+	ASSERT_TRUE(CreateProcessA("Z:\\bin\\sh", line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &start, &process)) << GetLastError();
 
 	// WHEN: the program has waited for the line and has read it
 	const Stopwatch time;
@@ -555,6 +724,52 @@ TEST_F(WineInput, CanBeAPipeOfTheHost)
 	// THEN: it has seen nothing before, then the line, and then the end of the input
 	ASSERT_TRUE(conformance::exists(path("result")));
 	EXPECT_EQ(conformance::read_file(path("result")), "0") << "is the line of the first check that failed";
+}
+
+TEST(WindowsDescriptor, CloseEndsTheCallsOfOtherThreads)
+{
+	// GIVEN: descriptors on which a call waits. POSIX leaves open what close() does to it, and Linux lets it wait
+	conformance::Pipe empty, full, target;
+	conformance::TcpPair tcp;
+	conformance::UnixPair local;
+	Fd listener = conformance::listening_socket();
+	conformance::fill(full.writer);
+	EXPECT_EQ(fcntl(full.writer, F_SETFL, 0), 0);
+	const auto read_byte = [](int fd) { char data; return static_cast<int>(read(fd, &data, 1)); };
+	const auto write_byte = [](int fd) { return static_cast<int>(write(fd, "x", 1)); };
+	const auto accept_one = [](int fd) { return accept(fd, nullptr, nullptr); };
+
+	struct {
+		const char *name;
+		Fd &fd;
+		int (*call)(int fd);
+	} cases[] {{"read() of a pipe", empty.reader, read_byte}, {"write() to a pipe", full.writer, write_byte},
+		{"read() of TCP", tcp.first, read_byte}, {"read() of AF_UNIX", local.first, read_byte}, {"accept()", listener, accept_one}
+	};
+
+	for (auto &c : cases) {
+		std::atomic<int> error{0};
+		conformance::Thread caller([&error, call = c.call, fd = static_cast<int>(c.fd)] { error = call(fd) == -1 ? errno : -1; });
+		usleep(50000);
+
+		// WHEN: another thread closes it
+		const Stopwatch time;
+		c.fd.reset();
+		caller.join();
+
+		// THEN: the call says that at once
+		EXPECT_EQ(error, EBADF) << c.name;
+		EXPECT_LT(time.seconds(), 5) << c.name;
+	}
+
+	// WHEN: dup2() puts another file in the place of the descriptor
+	std::atomic<int> error{0};
+	conformance::Thread caller([&] { error = read_byte(target.reader) == -1 ? errno : -1; });
+	usleep(50000);
+	const Fd null{open("/dev/null", O_RDONLY)};
+	EXPECT_EQ(dup2(null, target.reader), static_cast<int>(target.reader));
+	caller.join();
+	EXPECT_EQ(error, EBADF);
 }
 
 TEST(WindowsDescriptor, TheLastNumberIsThatOfTheRuntime)
@@ -641,14 +856,14 @@ TEST(WindowsDescriptor, NothingIsOpenAfterTheRelease)
 }
 
 /** Sockets with a name in the file system. */
-class WindowsSocket : public conformance::TempFolder
+class WindowsSocket : public conformance::TempDirectory
 {
 protected:
 	void SetUp() override
 	{
 		sockaddr_un address{};
 		address.sun_family = AF_UNIX;
-		const std::string name = folder().substr(folder().rfind('/') + 1) + "/server";
+		const std::string name = directory().substr(directory().rfind('/') + 1) + "/server";
 		strncpy(address.sun_path, name.c_str(), sizeof(address.sun_path) - 1);
 		_address = address;
 		_listener.reset(socket(AF_UNIX, SOCK_STREAM, 0));

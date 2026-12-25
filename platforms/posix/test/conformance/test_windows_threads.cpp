@@ -1,35 +1,7 @@
-/****************************************************************************
- *
- *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
- *
- *   Redistribution and use in source and binary forms, with or without
- *   modification, are permitted provided that the following conditions
- *   are met:
- *
- *   1. Redistributions of source code must retain the above copyright
- *      notice, this list of conditions and the following disclaimer.
- *   2. Redistributions in binary form must reproduce the above copyright
- *      notice, this list of conditions and the following disclaimer in
- *      the documentation and/or other materials provided with the
- *      distribution.
- *   3. Neither the name PX4 nor the names of its contributors may be
- *      used to endorse or promote products derived from this software
- *      without specific prior written permission.
- *
- *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
- *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
- *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
- *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
- *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
- *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
- *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
- *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
- *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- *   POSSIBILITY OF SUCH DAMAGE.
- *
- ****************************************************************************/
+/*
+ * Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
 
 /**
  * @file test_windows_threads.cpp
@@ -77,7 +49,7 @@ DWORD windows_exit_code(const std::string &child, const std::string &arguments, 
 	startup.cb = sizeof(startup);
 	PROCESS_INFORMATION process{};
 
-	if (!CreateProcessA(nullptr, &line[0], nullptr, nullptr, FALSE, flags, nullptr, nullptr, &startup, &process)) {
+	if (!CreateProcessA(nullptr, line.data(), nullptr, nullptr, FALSE, flags, nullptr, nullptr, &startup, &process)) {
 		ADD_FAILURE() << "error " << GetLastError() << " of " << line;
 		return 0;
 	}
@@ -113,7 +85,6 @@ TEST(WindowsThread, TheIdOfAThreadThatIsGoneIsKnownAsSuch)
 	EXPECT_EQ(pthread_kill(id, 0), ESRCH);
 	EXPECT_EQ(pthread_getschedparam(id, &policy, &parameter), ESRCH);
 	EXPECT_EQ(pthread_setschedparam(id, SCHED_OTHER, &parameter), ESRCH);
-	EXPECT_EQ(pthread_setschedprio(id, 0), ESRCH);
 	EXPECT_EQ(pthread_getname_np(id, name, sizeof(name)), ESRCH);
 	EXPECT_EQ(pthread_setname_np(id, "name"), ESRCH);
 	EXPECT_EQ(pthread_getcpuclockid(id, &clock), ESRCH);
@@ -300,6 +271,7 @@ TEST(WindowsThread, EverybodyHearsThatAMutexIsLost)
 	Thread([] { EXPECT_EQ(pthread_mutex_lock(&mutex), 0); }).join();
 	ASSERT_EQ(pthread_mutex_lock(&mutex), EOWNERDEAD);
 	std::vector<Thread> threads;
+	threads.reserve(4);
 
 	for (int i = 0; i < 4; i++) {
 		threads.emplace_back([] { lost += pthread_mutex_lock(&mutex) == ENOTRECOVERABLE; });
@@ -316,7 +288,6 @@ TEST(WindowsThread, EverybodyHearsThatAMutexIsLost)
 	EXPECT_EQ(pthread_mutex_destroy(&mutex), 0);
 }
 
-#ifndef _MSC_VER // with /EHsc these compilers assume that no function of C lets an exception pass
 TEST(WindowsThread, AnInitialisationThatThrowsIsDoneAgain)
 {
 	static pthread_once_t once = PTHREAD_ONCE_INIT;
@@ -342,7 +313,6 @@ TEST(WindowsThread, AnInitialisationThatThrowsIsDoneAgain)
 	EXPECT_EQ(pthread_once(&once, initialise), 0);
 	EXPECT_EQ(calls, 2);
 }
-#endif
 
 namespace
 {

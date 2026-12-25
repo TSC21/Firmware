@@ -1,35 +1,7 @@
-/****************************************************************************
- *
- *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
- *
- *   Redistribution and use in source and binary forms, with or without
- *   modification, are permitted provided that the following conditions
- *   are met:
- *
- *   1. Redistributions of source code must retain the above copyright
- *      notice, this list of conditions and the following disclaimer.
- *   2. Redistributions in binary form must reproduce the above copyright
- *      notice, this list of conditions and the following disclaimer in
- *      the documentation and/or other materials provided with the
- *      distribution.
- *   3. Neither the name PX4 nor the names of its contributors may be
- *      used to endorse or promote products derived from this software
- *      without specific prior written permission.
- *
- *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
- *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
- *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
- *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
- *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
- *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
- *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
- *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
- *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- *   POSSIBILITY OF SUCH DAMAGE.
- *
- ****************************************************************************/
+/*
+ * Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
 
 /**
  * @file test_process.cpp
@@ -53,7 +25,6 @@
 
 using conformance::exit_code;
 using conformance::Fd;
-using conformance::Pipe;
 using conformance::PipedChild;
 using conformance::read_file;
 using conformance::spawn;
@@ -61,7 +32,7 @@ using conformance::status_of_child;
 using conformance::Stopwatch;
 using conformance::write_file;
 
-using Process = conformance::TempFolder;
+using Process = conformance::TempDirectory;
 
 CHILD(exit_with) { return std::stoi(args.at(0)); }
 
@@ -324,15 +295,15 @@ TEST_F(Process, SpawnReportsWhatCannotBeStarted)
 {
 	pid_t pid = -1;
 	std::string name = path("missing");
-	char *argv[] {&name[0], nullptr};
+	char *argv[] {name.data(), nullptr};
 	EXPECT_EQ(posix_spawn(&pid, name.c_str(), nullptr, nullptr, argv, environ), ENOENT);
 	EXPECT_EQ(posix_spawnp(&pid, "conformance-no-such-program", nullptr, nullptr, argv, environ), ENOENT);
-	EXPECT_EQ(posix_spawn(&pid, folder().c_str(), nullptr, nullptr, argv, environ), EACCES);
+	EXPECT_EQ(posix_spawn(&pid, directory().c_str(), nullptr, nullptr, argv, environ), EACCES);
 
 	// WHEN: a backslash stands where the slash in front of the name belongs
 	name = conformance::program();
 	name[name.rfind('/')] = '\\';
-	argv[0] = &name[0];
+	argv[0] = name.data();
 	EXPECT_EQ(posix_spawn(&pid, name.c_str(), nullptr, nullptr, argv, environ), ENOENT);
 	EXPECT_EQ(posix_spawnp(&pid, name.c_str(), nullptr, nullptr, argv, environ), ENOENT);
 	EXPECT_EQ(posix_spawnp(&pid, ".\\program", nullptr, nullptr, argv, environ), ENOENT);
@@ -342,16 +313,16 @@ TEST_F(Process, SpawnpSearchesThePath)
 {
 	const std::string &program = conformance::program();
 	const size_t slash = program.rfind('/');
-	const std::string own_folder = program.substr(0, slash);
+	const std::string own_directory = program.substr(0, slash);
 	const char *const saved = getenv("PATH");
 	const std::string old = saved ? saved : "";
 	std::string name = program.substr(slash + 1), child = "--child", function = "exit_with", code = "9";
-	char *argv[] {&name[0], &child[0], &function[0], &code[0], nullptr};
+	char *argv[] {name.data(), child.data(), function.data(), code.data(), nullptr};
 
-	// GIVEN: the folder of this program in PATH, from the root folder on and from the working directory on
-	for (const std::string &folder : {own_folder, "./" + std::filesystem::relative(std::filesystem::u8path(own_folder)).generic_u8string()}) {
-		SCOPED_TRACE(folder);
-		EXPECT_EQ(setenv("PATH", folder.c_str(), 1), 0);
+	// GIVEN: the directory of this program in PATH, from the root directory on and from the working directory on
+	for (const std::string &directory : {own_directory, "./" + std::filesystem::relative(std::filesystem::u8path(own_directory)).generic_u8string()}) {
+		SCOPED_TRACE(directory);
+		EXPECT_EQ(setenv("PATH", directory.c_str(), 1), 0);
 
 		// THEN: its name is enough
 		pid_t pid = -1;
@@ -372,7 +343,7 @@ TEST_F(Process, AttributesCanBeGiven)
 	EXPECT_EQ(posix_spawnattr_getflags(&attributes, &flags), 0);
 	EXPECT_EQ(flags, 0);
 	std::string name = conformance::program(), child = "--child", function = "exit_with", code = "4";
-	char *argv[] {&name[0], &child[0], &function[0], &code[0], nullptr};
+	char *argv[] {name.data(), child.data(), function.data(), code.data(), nullptr};
 	pid_t pid = -1;
 	EXPECT_EQ(posix_spawn(&pid, name.c_str(), nullptr, &attributes, argv, environ), 0);
 	EXPECT_EQ(exit_code(status_of_child(pid)), 4);

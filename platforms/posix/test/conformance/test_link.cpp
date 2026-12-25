@@ -1,35 +1,7 @@
-/****************************************************************************
- *
- *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
- *
- *   Redistribution and use in source and binary forms, with or without
- *   modification, are permitted provided that the following conditions
- *   are met:
- *
- *   1. Redistributions of source code must retain the above copyright
- *      notice, this list of conditions and the following disclaimer.
- *   2. Redistributions in binary form must reproduce the above copyright
- *      notice, this list of conditions and the following disclaimer in
- *      the documentation and/or other materials provided with the
- *      distribution.
- *   3. Neither the name PX4 nor the names of its contributors may be
- *      used to endorse or promote products derived from this software
- *      without specific prior written permission.
- *
- *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
- *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
- *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
- *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
- *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
- *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
- *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
- *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
- *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- *   POSSIBILITY OF SUCH DAMAGE.
- *
- ****************************************************************************/
+/*
+ * Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
 
 /**
  * @file test_link.cpp
@@ -52,9 +24,9 @@ using conformance::read_file;
 using conformance::status_of;
 using conformance::write_file;
 
-using HardLink = conformance::TempFolder;
+using HardLink = conformance::TempDirectory;
 
-class SymbolicLink : public conformance::TempFolder
+class SymbolicLink : public conformance::TempDirectory
 {
 protected:
 	void SetUp() override
@@ -71,7 +43,7 @@ protected:
 	static std::string target_of(const std::string &link)
 	{
 		std::string target(PATH_MAX, '\0');
-		const ssize_t length = readlink(link.c_str(), &target[0], target.size());
+		const ssize_t length = readlink(link.c_str(), target.data(), target.size());
 		EXPECT_GE(length, 0) << link << ": " << strerror(errno);
 		target.resize(length < 0 ? 0 : length);
 		return target;
@@ -114,7 +86,7 @@ TEST_F(SymbolicLink, SaysWhatItWasToldAndLeadsThere)
 		EXPECT_TRUE(S_ISLNK(status.st_mode)) << std::oct << status.st_mode;
 		EXPECT_EQ(status.st_size, static_cast<off_t>(link.target.size()));
 
-		// THEN: every function that follows links finds the file, seen from the folder of the link
+		// THEN: every function that follows links finds the file, seen from the directory of the link
 		struct stat target {};
 
 		if (link.leads) {
@@ -133,16 +105,16 @@ TEST_F(SymbolicLink, SaysWhatItWasToldAndLeadsThere)
 
 TEST_F(SymbolicLink, KeepsABackslashOrIsRefused)
 {
-	// GIVEN: a file that the link would lead to, if a backslash separated folders like a slash
-	ASSERT_EQ(mkdir(path("folder").c_str(), 0755), 0);
-	write_file(path("folder/file"), "x");
+	// GIVEN: a file that the link would lead to, if a backslash separated directories like a slash
+	ASSERT_EQ(mkdir(path("directory").c_str(), 0755), 0);
+	write_file(path("directory/file"), "x");
 
-	for (const std::string target : {"folder\\file", "folder\\", "\\folder", ".\\folder/file", "/missing\\file"}) {
+	for (const std::string target : {"directory\\file", "directory\\", "\\directory", ".\\directory/file", "/missing\\file"}) {
 		SCOPED_TRACE(target);
 
 		if (applies(conformance::limits::link_targets)) {
 			EXPECT_ERRNO(symlink(target.c_str(), path("link").c_str()), EILSEQ);
-			EXPECT_EQ(names_in(folder()), std::vector<std::string> {"folder"});
+			EXPECT_EQ(names_in(directory()), std::vector<std::string> {"directory"});
 
 		} else {
 			// THEN: the link has this text and leads nowhere
@@ -161,7 +133,7 @@ TEST_F(SymbolicLink, DoesNotTakeAnExistingName)
 
 	EXPECT_ERRNO(symlink("other", path("file").c_str()), EEXIST);
 	EXPECT_ERRNO(symlink("other", path("link").c_str()), EEXIST);
-	EXPECT_ERRNO(symlink("other", folder().c_str()), EEXIST);
+	EXPECT_ERRNO(symlink("other", directory().c_str()), EEXIST);
 	EXPECT_ERRNO(symlink("other", path("missing/link").c_str()), ENOENT);
 	EXPECT_ERRNO(symlink("other", path("file/link").c_str()), ENOTDIR);
 	EXPECT_ERRNO(mkdir(path("link").c_str(), 0755), EEXIST);
@@ -185,7 +157,7 @@ TEST_F(SymbolicLink, ReadlinkCutsWithoutAnEnd)
 	EXPECT_EQ(std::string(data, 8), "abcdef##");
 
 	EXPECT_ERRNO(readlink(path("file").c_str(), data, sizeof(data)), EINVAL);
-	EXPECT_ERRNO(readlink(folder().c_str(), data, sizeof(data)), EINVAL);
+	EXPECT_ERRNO(readlink(directory().c_str(), data, sizeof(data)), EINVAL);
 	EXPECT_ERRNO(readlink(path("missing").c_str(), data, sizeof(data)), ENOENT);
 	EXPECT_ERRNO(readlink(path("file/below").c_str(), data, sizeof(data)), ENOTDIR);
 }
@@ -201,7 +173,7 @@ TEST_F(SymbolicLink, IsRemovedAndRenamedItself)
 
 	// THEN: it is still a link to the same file
 	EXPECT_EQ(target_of(path("other")), "file");
-	EXPECT_EQ(names_in(folder()), (std::vector<std::string> {"file", "other"}));
+	EXPECT_EQ(names_in(directory()), (std::vector<std::string> {"file", "other"}));
 
 	// WHEN: a file is renamed over it
 	write_file(path("new"), "new");
@@ -217,11 +189,11 @@ TEST_F(SymbolicLink, IsRemovedAndRenamedItself)
 	EXPECT_EQ(read_file(path("file")), "content");
 }
 
-TEST_F(SymbolicLink, CanLeadToAFolder)
+TEST_F(SymbolicLink, CanLeadToADirectory)
 {
-	ASSERT_EQ(mkdir(path("folder").c_str(), 0755), 0);
-	write_file(path("folder/file"), "x");
-	ASSERT_EQ(symlink("folder", path("link").c_str()), 0);
+	ASSERT_EQ(mkdir(path("directory").c_str(), 0755), 0);
+	write_file(path("directory/file"), "x");
+	ASSERT_EQ(symlink("directory", path("link").c_str()), 0);
 
 	// THEN: names go through it, in both directions
 	EXPECT_EQ(read_file(path("link/file")), "x");
@@ -230,11 +202,11 @@ TEST_F(SymbolicLink, CanLeadToAFolder)
 	EXPECT_TRUE(S_ISDIR(status_of(path("link")).st_mode));
 	EXPECT_TRUE(S_ISLNK(link_status(path("link")).st_mode));
 	const std::unique_ptr<char, decltype(&free)> real(realpath(path("link/file").c_str(), nullptr), free);
-	const std::unique_ptr<char, decltype(&free)> expected(realpath(path("folder/file").c_str(), nullptr), free);
+	const std::unique_ptr<char, decltype(&free)> expected(realpath(path("directory/file").c_str(), nullptr), free);
 	EXPECT_STREQ(real.get(), expected.get());
 
-	// THEN: a list of the folder shows it as a link
-	DIR *const stream = opendir(folder().c_str());
+	// THEN: a list of the directory shows it as a link
+	DIR *const stream = opendir(directory().c_str());
 	ASSERT_NE(stream, nullptr);
 
 	while (const dirent *entry = readdir(stream)) {
@@ -245,10 +217,10 @@ TEST_F(SymbolicLink, CanLeadToAFolder)
 
 	EXPECT_EQ(closedir(stream), 0);
 
-	// THEN: it is removed as a file, not as a folder
+	// THEN: it is removed as a file, not as a directory
 	EXPECT_ERRNO(rmdir(path("link").c_str()), ENOTDIR);
 	EXPECT_EQ(unlink(path("link").c_str()), 0);
-	EXPECT_EQ(names_in(path("folder")).size(), 2u);
+	EXPECT_EQ(names_in(path("directory")).size(), 2u);
 }
 
 TEST_F(SymbolicLink, CanBeLeftUnfollowed)
@@ -305,7 +277,7 @@ TEST_F(SymbolicLink, ACircleIsAnError)
 	EXPECT_EQ(unlink(path("b").c_str()), 0);
 }
 
-TEST_F(SymbolicLink, CanBeRelativeToAnOpenFolder)
+TEST_F(SymbolicLink, CanBeRelativeToAnOpenDirectory)
 {
 	ASSERT_EQ(mkdir(path("a").c_str(), 0755), 0);
 	write_file(path("a/file"), "x");
@@ -359,15 +331,15 @@ TEST_F(HardLink, SaysWhatIsWrong)
 	EXPECT_ERRNO(link(path("missing").c_str(), path("c").c_str()), ENOENT);
 	EXPECT_ERRNO(link(path("a").c_str(), path("missing/c").c_str()), ENOENT);
 	EXPECT_ERRNO(link(path("a/b").c_str(), path("c").c_str()), ENOTDIR);
-	ASSERT_EQ(mkdir(path("folder").c_str(), 0755), 0);
-	EXPECT_ERRNO(link(path("folder").c_str(), path("c").c_str()), EPERM);
+	ASSERT_EQ(mkdir(path("directory").c_str(), 0755), 0);
+	EXPECT_ERRNO(link(path("directory").c_str(), path("c").c_str()), EPERM);
 	EXPECT_FALSE(exists(path("c")));
 
-	const Fd base{open(folder().c_str(), O_RDONLY | O_DIRECTORY)};
+	const Fd base{open(directory().c_str(), O_RDONLY | O_DIRECTORY)};
 	EXPECT_EQ(linkat(base, "a", base, "c", 0), 0);
 	EXPECT_EQ(status_of(path("c")).st_nlink, 2u);
 	EXPECT_ERRNO(linkat(-1, "a", base, "d", 0), EBADF);
 	EXPECT_ERRNO(linkat(base, "a", -1, "d", 0), EBADF);
 	EXPECT_ERRNO(linkat(base, "a", base, "d", 0x4000000), EINVAL);
-	EXPECT_ERRNO(linkat(base, "folder", base, "d", 0), EPERM);
+	EXPECT_ERRNO(linkat(base, "directory", base, "d", 0), EPERM);
 }

@@ -1,35 +1,7 @@
-/****************************************************************************
- *
- *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
- *
- *   Redistribution and use in source and binary forms, with or without
- *   modification, are permitted provided that the following conditions
- *   are met:
- *
- *   1. Redistributions of source code must retain the above copyright
- *      notice, this list of conditions and the following disclaimer.
- *   2. Redistributions in binary form must reproduce the above copyright
- *      notice, this list of conditions and the following disclaimer in
- *      the documentation and/or other materials provided with the
- *      distribution.
- *   3. Neither the name PX4 nor the names of its contributors may be
- *      used to endorse or promote products derived from this software
- *      without specific prior written permission.
- *
- *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
- *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
- *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
- *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
- *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
- *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
- *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
- *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
- *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- *   POSSIBILITY OF SUCH DAMAGE.
- *
- ****************************************************************************/
+/*
+ * Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
 
 /**
  * @file test_file.cpp
@@ -66,7 +38,7 @@ using conformance::size_of;
 using conformance::status_of;
 using conformance::write_file;
 
-using File = conformance::TempFolder;
+using File = conformance::TempDirectory;
 
 namespace
 {
@@ -79,7 +51,7 @@ const char *const kForeignName = "\xc3\xa9\xe6\x97\xa5\xf0\x9f\x9a\x81.ulg";
 std::string content_of(int fd)
 {
 	std::string content(100, '\0');
-	const ssize_t length = pread(fd, &content[0], content.size(), 0);
+	const ssize_t length = pread(fd, content.data(), content.size(), 0);
 	EXPECT_GE(length, 0);
 	content.resize(length < 0 ? 0 : length);
 	return content;
@@ -168,18 +140,18 @@ TEST_F(File, OpenCreatesTruncatesAndRefuses)
 	EXPECT_GE(Fd{open(name.c_str(), O_WRONLY | O_DSYNC)}, 0);
 }
 
-TEST_F(File, OpenKnowsFoldersFromFiles)
+TEST_F(File, OpenKnowsDirectoriesFromFiles)
 {
 	write_file(path("file"), "x");
 	EXPECT_ERRNO(open(path("file").c_str(), O_RDONLY | O_DIRECTORY), ENOTDIR);
-	EXPECT_ERRNO(open(folder().c_str(), O_WRONLY), EISDIR);
-	EXPECT_ERRNO(open(folder().c_str(), O_RDWR), EISDIR);
+	EXPECT_ERRNO(open(directory().c_str(), O_WRONLY), EISDIR);
+	EXPECT_ERRNO(open(directory().c_str(), O_RDWR), EISDIR);
 #ifndef LACKS_OPEN_CREAT_EISDIR
-	EXPECT_ERRNO(open(folder().c_str(), O_RDONLY | O_CREAT, 0644), EISDIR);
+	EXPECT_ERRNO(open(directory().c_str(), O_RDONLY | O_CREAT, 0644), EISDIR);
 #endif
 
-	// THEN: a folder can be opened for reading, but its bytes cannot be read
-	const Fd fd{open(folder().c_str(), O_RDONLY)};
+	// THEN: a directory can be opened for reading, but its bytes cannot be read
+	const Fd fd{open(directory().c_str(), O_RDONLY)};
 	ASSERT_GE(fd, 0);
 	char data[4];
 	EXPECT_ERRNO(read(fd, data, sizeof(data)), EISDIR);
@@ -385,7 +357,7 @@ TEST_F(File, TheLengthCanBeSet)
 	EXPECT_ERRNO(ftruncate(Fd{open(name.c_str(), O_RDONLY)}, 1), {EBADF, EINVAL});
 	EXPECT_ERRNO(ftruncate(-1, 1), {EBADF, EINVAL});
 	EXPECT_ERRNO(ftruncate(Pipe().writer, 1), EINVAL);
-	EXPECT_ERRNO(truncate(folder().c_str(), 1), EISDIR);
+	EXPECT_ERRNO(truncate(directory().c_str(), 1), EISDIR);
 	EXPECT_EQ(size_of(name), 6);
 }
 
@@ -528,12 +500,12 @@ TEST_F(File, StatDescribesTheFile)
 
 TEST_F(File, StatKnowsWhatIsNoFile)
 {
-	EXPECT_TRUE(S_ISDIR(status_of(folder()).st_mode));
-	EXPECT_TRUE(S_ISDIR(status_of(folder() + "/").st_mode));
+	EXPECT_TRUE(S_ISDIR(status_of(directory()).st_mode));
+	EXPECT_TRUE(S_ISDIR(status_of(directory() + "/").st_mode));
 	EXPECT_TRUE(S_ISDIR(status_of(".").st_mode));
 	EXPECT_TRUE(S_ISDIR(status_of("/").st_mode));
 	EXPECT_TRUE(S_ISCHR(status_of("/dev/null").st_mode));
-	EXPECT_EQ(status_of(folder()).st_ino, status_of(folder() + "/.").st_ino);
+	EXPECT_EQ(status_of(directory()).st_ino, status_of(directory() + "/.").st_ino);
 }
 
 TEST_F(File, NamesCanHaveAnyLetters)
@@ -560,7 +532,7 @@ TEST_F(File, TheCaseOfLettersMatters)
 
 	if (applies(conformance::limits::letter_case)) {
 		EXPECT_EQ(read_file(path("NAME")), "small");
-		EXPECT_EQ(conformance::names_in(folder()), std::vector<std::string> {"name"});
+		EXPECT_EQ(conformance::names_in(directory()), std::vector<std::string> {"name"});
 		return;
 	}
 
@@ -582,12 +554,12 @@ TEST_F(File, ANameIsUsedAsItIsOrRefused)
 			// THEN: a name that cannot be used creates nothing
 			EXPECT_EQ(fd, -1);
 			EXPECT_EQ(errno, EILSEQ) << strerror(errno);
-			EXPECT_TRUE(conformance::names_in(folder()).empty());
+			EXPECT_TRUE(conformance::names_in(directory()).empty());
 
 		} else {
-			// THEN: any other name is in the folder letter by letter
+			// THEN: any other name is in the directory letter by letter
 			EXPECT_GE(fd, 0) << strerror(errno);
-			EXPECT_EQ(conformance::names_in(folder()), std::vector<std::string> {name});
+			EXPECT_EQ(conformance::names_in(directory()), std::vector<std::string> {name});
 			EXPECT_EQ(unlink(path(name).c_str()), 0);
 		}
 	}
@@ -595,8 +567,8 @@ TEST_F(File, ANameIsUsedAsItIsOrRefused)
 
 TEST_F(File, PathsCanBeLongerThan260Characters)
 {
-	// GIVEN: folders inside each other
-	std::string deep = folder();
+	// GIVEN: directories inside each other
+	std::string deep = directory();
 
 	for (int i = 0; i < 5; i++) {
 		deep += "/" + std::string(100, static_cast<char>('a' + i));
@@ -611,7 +583,7 @@ TEST_F(File, PathsCanBeLongerThan260Characters)
 	EXPECT_EQ(size_of(deep + "/g"), 4);
 	EXPECT_EQ(unlink((deep + "/g").c_str()), 0);
 
-	while (deep != folder()) {
+	while (deep != directory()) {
 		EXPECT_EQ(rmdir(deep.c_str()), 0) << strerror(errno);
 		deep.resize(deep.rfind('/'));
 	}
@@ -624,8 +596,8 @@ TEST_F(File, PermissionsDecideWhatCanBeOpened)
 
 	auto by_name = [](const char *file, mode_t mode) { return chmod(file, mode); };
 	auto by_descriptor = [](const char *file, mode_t mode) { return fchmod(Fd{open(file, O_RDONLY)}, mode); };
-	auto by_folder = [](const char *file, mode_t mode) { return fchmodat(AT_FDCWD, file, mode, 0); };
-	const std::function<int(const char *, mode_t)> changes[] {by_name, by_descriptor, by_folder};
+	auto by_directory = [](const char *file, mode_t mode) { return fchmodat(AT_FDCWD, file, mode, 0); };
+	const std::function<int(const char *, mode_t)> changes[] {by_name, by_descriptor, by_directory};
 
 	for (const auto &change : changes) {
 		// WHEN: the file may only be read
@@ -697,7 +669,7 @@ TEST_F(File, AccessAnswersForEachKindOfUse)
 	write_file(path("data"), "x");
 	EXPECT_EQ(access(path("data").c_str(), F_OK), 0);
 	EXPECT_EQ(access(path("data").c_str(), R_OK | W_OK), 0);
-	EXPECT_EQ(access(folder().c_str(), R_OK | W_OK | X_OK), 0);
+	EXPECT_EQ(access(directory().c_str(), R_OK | W_OK | X_OK), 0);
 
 	// THEN: a plain file cannot be executed
 	if (applies(conformance::limits::execute_permission)) {
@@ -816,7 +788,7 @@ TEST_F(File, AnUnlinkedFileLivesUntilItIsClosed)
 
 	// THEN: the name is gone at once and can be used for another file
 	EXPECT_FALSE(exists(name));
-	EXPECT_TRUE(conformance::names_in(folder()).empty());
+	EXPECT_TRUE(conformance::names_in(directory()).empty());
 	EXPECT_ERRNO(open(name.c_str(), O_RDONLY), ENOENT);
 	EXPECT_GE(Fd{open(name.c_str(), O_CREAT | O_EXCL | O_WRONLY, 0644)}, 0);
 	write_file(name, "new");
@@ -834,14 +806,14 @@ TEST_F(File, AnUnlinkedFileLivesUntilItIsClosed)
 
 TEST_F(File, UnlinkNeedsNoPermissionOnTheFile)
 {
-	// THEN: the folder decides, not the mode of the file
+	// THEN: the directory decides, not the mode of the file
 	write_file(path("data"), "x");
 	EXPECT_EQ(chmod(path("data").c_str(), 0444), 0);
 	EXPECT_EQ(unlink(path("data").c_str()), 0);
 	EXPECT_FALSE(exists(path("data")));
 
-	// THEN: folders are removed by another function. Linux has an error of its own for this case
-	EXPECT_ERRNO(unlink(folder().c_str()), {EPERM, EISDIR});
+	// THEN: directories are removed by another function. Linux has an error of its own for this case
+	EXPECT_ERRNO(unlink(directory().c_str()), {EPERM, EISDIR});
 }
 
 TEST_F(File, RenameReplacesTheTarget)
@@ -873,10 +845,10 @@ TEST_F(File, RenameReplacesTheTarget)
 
 	// THEN: a name can change its case
 	EXPECT_EQ(rename(path("old").c_str(), path("OLD").c_str()), 0);
-	EXPECT_EQ(conformance::names_in(folder()), std::vector<std::string> {"OLD"});
+	EXPECT_EQ(conformance::names_in(directory()), std::vector<std::string> {"OLD"});
 }
 
-TEST_F(File, RenameTreatsFoldersAsFolders)
+TEST_F(File, RenameTreatsDirectoriesAsDirectories)
 {
 	ASSERT_EQ(mkdir(path("a").c_str(), 0755), 0);
 	ASSERT_EQ(mkdir(path("empty").c_str(), 0755), 0);
@@ -885,7 +857,7 @@ TEST_F(File, RenameTreatsFoldersAsFolders)
 	write_file(path("full/inside"), "y");
 	write_file(path("file"), "z");
 
-	const Fd base{open(folder().c_str(), O_RDONLY | O_DIRECTORY)};
+	const Fd base{open(directory().c_str(), O_RDONLY | O_DIRECTORY)};
 	const std::function<int(const char *, const char *)> renames[] {
 		[&](const char *from, const char *to) { return rename(path(from).c_str(), path(to).c_str()); },
 		[&](const char *from, const char *to) { return renameat(base, from, base, to); },
@@ -898,12 +870,12 @@ TEST_F(File, RenameTreatsFoldersAsFolders)
 		EXPECT_ERRNO(call("a", "a/b"), EINVAL);
 	}
 
-	// WHEN: the target is an empty folder or free
+	// WHEN: the target is an empty directory or free
 	EXPECT_EQ(rename(path("a").c_str(), path("empty").c_str()), 0);
 	EXPECT_EQ(rename(path("empty").c_str(), path("b").c_str()), 0);
 
 	// THEN: the content moves along
-	EXPECT_EQ(conformance::names_in(folder()), (std::vector<std::string> {"b", "file", "full"}));
+	EXPECT_EQ(conformance::names_in(directory()), (std::vector<std::string> {"b", "file", "full"}));
 	EXPECT_EQ(read_file(path("b/inside")), "x");
 }
 
@@ -942,7 +914,7 @@ TEST_F(File, AReaderSeesTheOldOrTheNewContent)
 	EXPECT_EQ(wrong, 0);
 }
 
-TEST_F(File, RemoveWorksForFilesAndFolders)
+TEST_F(File, RemoveWorksForFilesAndDirectories)
 {
 	ASSERT_EQ(mkdir(path("full").c_str(), 0755), 0);
 	write_file(path("full/file"), "x");
@@ -952,7 +924,7 @@ TEST_F(File, RemoveWorksForFilesAndFolders)
 	EXPECT_FALSE(exists(path("full")));
 }
 
-TEST_F(File, NamesCanBeRelativeToAnOpenFolder)
+TEST_F(File, NamesCanBeRelativeToAnOpenDirectory)
 {
 	ASSERT_EQ(mkdir(path("a").c_str(), 0755), 0);
 	write_file(path("file"), "x");
@@ -960,7 +932,7 @@ TEST_F(File, NamesCanBeRelativeToAnOpenFolder)
 	const Fd file{open(path("file").c_str(), O_RDONLY)};
 	ASSERT_GE(base, 0);
 
-	// WHEN: files are used through the descriptor of their folder
+	// WHEN: files are used through the descriptor of their directory
 	{
 		const Fd fd{openat(base, "one", O_CREAT | O_RDWR, 0644)};
 		EXPECT_EQ(write(fd, "12345", 5), 5);
@@ -989,7 +961,7 @@ TEST_F(File, NamesCanBeRelativeToAnOpenFolder)
 	EXPECT_EQ(unlinkat(base, "sub", AT_REMOVEDIR), 0);
 	EXPECT_TRUE(conformance::names_in(path("a")).empty());
 
-	// THEN: an absolute name does not need the descriptor, and AT_FDCWD means the working folder
+	// THEN: an absolute name does not need the descriptor, and AT_FDCWD means the working directory
 	EXPECT_EQ(fstatat(-1, path("file").c_str(), &status, 0), 0);
 	EXPECT_EQ(fstatat(AT_FDCWD, ".", &status, 0), 0);
 
@@ -1024,7 +996,7 @@ TEST_F(File, TemporaryNamesAreUniqueAndPrivate)
 
 	for (int i = 0; i < 200; i++) {
 		std::string name = path("log-XXXXXX");
-		const Fd fd{i % 2 ? mkstemp(&name[0]) : mkostemp(&name[0], O_CLOEXEC | O_APPEND)};
+		const Fd fd{i % 2 ? mkstemp(name.data()) : mkostemp(name.data(), O_CLOEXEC | O_APPEND)};
 		ASSERT_GE(fd, 0) << strerror(errno);
 		EXPECT_TRUE(names.insert(name).second);
 		EXPECT_EQ(name.size(), path("log-XXXXXX").size());
@@ -1039,20 +1011,20 @@ TEST_F(File, TemporaryNamesAreUniqueAndPrivate)
 	}
 
 	// THEN: all of them exist
-	EXPECT_EQ(conformance::names_in(folder()).size(), names.size());
+	EXPECT_EQ(conformance::names_in(directory()).size(), names.size());
 
-	std::string folder_name = path("d-XXXXXX");
-	EXPECT_EQ(mkdtemp(&folder_name[0]), &folder_name[0]);
-	EXPECT_TRUE(S_ISDIR(status_of(folder_name).st_mode));
+	std::string directory_name = path("d-XXXXXX");
+	EXPECT_EQ(mkdtemp(directory_name.data()), directory_name.data());
+	EXPECT_TRUE(S_ISDIR(status_of(directory_name).st_mode));
 
 	std::string missing = path("missing/XXXXXX");
-	EXPECT_ERRNO(mkstemp(&missing[0]), ENOENT);
+	EXPECT_ERRNO(mkstemp(missing.data()), ENOENT);
 #ifndef LACKS_MKSTEMP_EINVAL
 	// THEN: a template without six signs is refused
 	std::string wrong = path("log-XXXXX");
-	EXPECT_ERRNO(mkstemp(&wrong[0]), EINVAL);
-	EXPECT_ERRNO(mkostemp(&wrong[0], 0), EINVAL);
-	EXPECT_NULL_ERRNO(mkdtemp(&wrong[0]), EINVAL);
+	EXPECT_ERRNO(mkstemp(wrong.data()), EINVAL);
+	EXPECT_ERRNO(mkostemp(wrong.data(), 0), EINVAL);
+	EXPECT_NULL_ERRNO(mkdtemp(wrong.data()), EINVAL);
 #endif
 }
 
@@ -1077,7 +1049,7 @@ TEST_F(File, TheFileSystemHasASize)
 #ifndef LACKS_STATFS
 	// THEN: the function that the logger uses says the same
 	struct statfs old {};
-	ASSERT_EQ(statfs(folder().c_str(), &old), 0);
+	ASSERT_EQ(statfs(directory().c_str(), &old), 0);
 	EXPECT_EQ(static_cast<double>(old.f_blocks) * static_cast<double>(old.f_bsize),
 		  static_cast<double>(by_name.f_blocks) * static_cast<double>(by_name.f_frsize));
 	EXPECT_LE(old.f_bavail, old.f_bfree);
@@ -1089,13 +1061,13 @@ TEST_F(File, LimitsCanBeAskedFor)
 {
 	write_file(path("data"), "x");
 	const Fd fd{open(path("data").c_str(), O_RDONLY)};
-	EXPECT_EQ(pathconf(folder().c_str(), _PC_NAME_MAX), NAME_MAX);
-	EXPECT_GE(pathconf(folder().c_str(), _PC_PATH_MAX), 256);
+	EXPECT_EQ(pathconf(directory().c_str(), _PC_NAME_MAX), NAME_MAX);
+	EXPECT_GE(pathconf(directory().c_str(), _PC_PATH_MAX), 256);
 	EXPECT_GE(fpathconf(fd, _PC_LINK_MAX), 1);
 	EXPECT_GE(fpathconf(Pipe().reader, _PC_PIPE_BUF), _POSIX_PIPE_BUF);
 	EXPECT_EQ(fpathconf(fd, _PC_NAME_MAX), NAME_MAX);
-	EXPECT_NE(pathconf(folder().c_str(), _PC_NO_TRUNC), -1);
-	EXPECT_ERRNO(pathconf(folder().c_str(), 9999), EINVAL);
+	EXPECT_NE(pathconf(directory().c_str(), _PC_NO_TRUNC), -1);
+	EXPECT_ERRNO(pathconf(directory().c_str(), 9999), EINVAL);
 	EXPECT_ERRNO(fpathconf(fd, 9999), EINVAL);
 	EXPECT_ERRNO(fpathconf(-1, _PC_NAME_MAX), EBADF);
 	EXPECT_ERRNO(pathconf(path("missing").c_str(), _PC_LINK_MAX), ENOENT);

@@ -1,35 +1,7 @@
-/****************************************************************************
- *
- *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
- *
- *   Redistribution and use in source and binary forms, with or without
- *   modification, are permitted provided that the following conditions
- *   are met:
- *
- *   1. Redistributions of source code must retain the above copyright
- *      notice, this list of conditions and the following disclaimer.
- *   2. Redistributions in binary form must reproduce the above copyright
- *      notice, this list of conditions and the following disclaimer in
- *      the documentation and/or other materials provided with the
- *      distribution.
- *   3. Neither the name PX4 nor the names of its contributors may be
- *      used to endorse or promote products derived from this software
- *      without specific prior written permission.
- *
- *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
- *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
- *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
- *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
- *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
- *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
- *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
- *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
- *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- *   POSSIBILITY OF SUCH DAMAGE.
- *
- ****************************************************************************/
+/*
+ * Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
 
 /**
  * @file test_socket.cpp
@@ -41,6 +13,7 @@
 #include "reference_gaps.h"
 #include "processes.h"
 #include "sockets.h"
+#include "threads.h"
 
 #include <fcntl.h>
 #include <limits.h>
@@ -202,7 +175,7 @@ void reset_by_peer(conformance::TcpPair &pair)
 std::string receive(int fd, size_t size, int flags = 0)
 {
 	std::string data(size, '\0');
-	const ssize_t length = recv(fd, &data[0], size, flags);
+	const ssize_t length = recv(fd, data.data(), size, flags);
 	EXPECT_GE(length, 0) << strerror(errno);
 	data.resize(std::max<ssize_t>(length, 0));
 	return data;
@@ -403,6 +376,23 @@ TEST(Datagram, PeekLeavesTheData)
 	EXPECT_ERRNO(recv(pair.second, &data, 1, MSG_DONTWAIT), {EAGAIN, EWOULDBLOCK});
 }
 
+TEST(Datagram, AReadOfNoBytesTakesNothing)
+{
+	const conformance::UdpPair pair;
+	char data[4];
+
+	// WHEN: nothing is there. THEN: read() returns at once
+	EXPECT_EQ(read(pair.second, data, 0), 0);
+#ifndef LACKS_EMPTY_READS
+
+	// WHEN: a datagram is there. THEN: it stays
+	EXPECT_EQ(send(pair.first, "abc", 3, 0), 3);
+	EXPECT_EQ(wait_for(pair.second, POLLIN), POLLIN);
+	EXPECT_EQ(read(pair.second, data, 0), 0);
+	EXPECT_EQ(receive(pair.second, 4), "abc");
+#endif
+}
+
 TEST(Datagram, NothingToReceiveIsAnErrorForNonBlockingCalls)
 {
 	const conformance::UdpPair pair;
@@ -572,6 +562,7 @@ TEST(Datagram, EachOneGoesToOneOfSeveralReaders)
 	EXPECT_EQ(set_timeout(pair.second, SO_RCVTIMEO, 0, 500000), 0);
 	std::atomic<int> received[kCount] {};
 	std::vector<std::thread> readers;
+	readers.reserve(4);
 
 	for (int t = 0; t < 4; t++) {
 		readers.emplace_back([&] {
@@ -678,6 +669,34 @@ TEST(SocketTimeout, SendingGivesUpWhenTheBufferStaysFull)
 	EXPECT_GE(time.ms(), 50 - conformance::kEarlyMs);
 	EXPECT_LT(time.ms(), 2000);
 }
+
+#ifndef LACKS_ONE_TIME_LIMIT
+TEST(SocketTimeout, IsForTheWholeCall)
+{
+	// GIVEN: a limit of 200 ms, and a peer that sends a byte every 50 ms
+	const conformance::TcpPair pair;
+	EXPECT_EQ(set_timeout(pair.first, SO_RCVTIMEO, 0, 200000), 0);
+	std::atomic<bool> stop{false};
+	std::thread sender([&] {
+		while (!stop)
+		{
+			EXPECT_EQ(send(pair.second, "x", 1, 0), 1);
+			std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		}
+	});
+
+	// WHEN: a call wants more than comes in that time
+	const Stopwatch time;
+	const std::string data = receive(pair.first, 40, MSG_WAITALL);
+
+	// THEN: it returns after the time with what is there
+	EXPECT_LT(time.ms(), 1500);
+	EXPECT_LT(data.size(), 40u);
+	EXPECT_GT(data.size(), 0u);
+	stop = true;
+	sender.join();
+}
+#endif
 
 TEST(SocketTimeout, TimesOutOfRangeAreRefused)
 {
@@ -1013,6 +1032,24 @@ TEST(Stream, ACloseWithoutLingeringResetsThePeer)
 	EXPECT_ERRNO(recv(pair.second, data, sizeof(data), 0), ECONNRESET);
 }
 
+TEST(Stream, WhatHasArrivedOutlivesAReset)
+{
+	// GIVEN: a peer that sends something and resets the connection, as a simulator does that somebody ends
+	conformance::TcpPair pair;
+	EXPECT_EQ(send(pair.first, "last words", 10, 0), 10);
+	EXPECT_TRUE(wait_for(pair.second, POLLIN) & POLLIN);
+	reset_by_peer(pair);
+	EXPECT_TRUE(wait_for(pair.second, POLLHUP) & POLLHUP);
+	char data[20];
+
+	// THEN: the data stays until it is read, and the error comes after it
+	if (!applies(conformance::limits::data_before_a_reset)) {
+		EXPECT_EQ(recv(pair.second, data, sizeof(data), 0), 10);
+	}
+
+	EXPECT_ERRNO(recv(pair.second, data, sizeof(data), 0), ECONNRESET);
+}
+
 TEST(Stream, EveryFunctionThatReceivesSaysWhatIsWrong)
 {
 	for (const Receive &receive_with : kReceives) {
@@ -1092,6 +1129,34 @@ TEST(Stream, ConnectingToAClosedPortIsRefused)
 		EXPECT_EQ(errno, ECONNREFUSED);
 	}
 }
+
+#ifndef LACKS_RECONNECTING
+TEST(Stream, AFailedConnectIsReportedOnce)
+{
+	// GIVEN: a socket whose connect() has failed, and nobody has asked for the error
+	const Fd client{socket(AF_INET, SOCK_STREAM, 0)};
+	set_nonblocking(client);
+	errno = 0;
+
+	if (connect_to(client, closed_port(SOCK_STREAM)) == -1 && errno == EINPROGRESS) {
+		wait_for(client, POLLOUT);
+
+		// THEN: the next call says so
+		EXPECT_ERRNO(connect_to(client, closed_port(SOCK_STREAM)), ECONNREFUSED);
+	}
+
+	// WHEN: it connects to a port where somebody listens. THEN: the old error is gone
+	const Fd listener = listening_socket();
+	errno = 0;
+
+	if (connect_to(client, address_of(listener)) == -1) {
+		EXPECT_EQ(errno, EINPROGRESS) << strerror(errno);
+	}
+
+	EXPECT_EQ(wait_for(client, POLLOUT), POLLOUT);
+	EXPECT_EQ(option(client, SOL_SOCKET, SO_ERROR), 0);
+}
+#endif
 
 TEST(Stream, ANonBlockingConnectFinishesInTheBackground)
 {
@@ -1614,7 +1679,7 @@ TEST(SocketPair, IsPrivateAndHasTheFamilyItWasAskedFor)
 }
 
 /** Sockets with a name in the file system, which connect px4 and its px4-MODULE clients. */
-class UnixSocket : public conformance::TempFolder
+class UnixSocket : public conformance::TempDirectory
 {
 protected:
 	/** Addresses are short, so the name is relative to the working directory. */
@@ -1622,7 +1687,7 @@ protected:
 	{
 		sockaddr_un address{};
 		address.sun_family = AF_UNIX;
-		const std::string relative = folder().substr(folder().rfind('/') + 1) + "/" + name;
+		const std::string relative = directory().substr(directory().rfind('/') + 1) + "/" + name;
 		EXPECT_LT(relative.size(), sizeof(address.sun_path));
 		strncpy(address.sun_path, relative.c_str(), sizeof(address.sun_path) - 1);
 		return address;
@@ -1671,6 +1736,59 @@ TEST_F(UnixSocket, IsFoundByItsName)
 
 	EXPECT_EQ(shutdown(server, SHUT_RDWR), 0);
 	EXPECT_EQ(receive(client, 1), "");
+}
+
+TEST_F(UnixSocket, EveryClientEndsTheWaitOfTheServer)
+{
+	// GIVEN: a server that waits for clients and for the end of eight connections, as the one of px4 does
+	constexpr int kClients = 1000;
+	const Fd listener{socket(AF_UNIX, SOCK_STREAM, 0)};
+	ASSERT_EQ(bind_name(listener, "server"), 0) << strerror(errno);
+	ASSERT_EQ(listen(listener, 1), 0);
+	const std::vector<conformance::UnixPair> connections(8);
+	std::vector<pollfd> entries{{listener, POLLIN, 0}};
+
+	for (const conformance::UnixPair &connection : connections) {
+		entries.push_back({connection.first, POLLHUP, 0});
+	}
+
+	// WHEN: a client connects at any moment of that wait
+	std::atomic<int> round{0};
+	const conformance::Thread clients([&] {
+		const sockaddr_un address = named("server");
+
+		for (int i = 1; i <= kClients; i++)
+		{
+			const Fd client{socket(AF_UNIX, SOCK_STREAM, 0)};
+
+			while (round < i) {
+				std::this_thread::yield();
+			}
+
+			if (round > kClients) {
+				return;
+			}
+
+			conformance::spin(i % 100 * 0.007);
+			EXPECT_EQ(connect(client, generic(address), sizeof(address)), 0) << strerror(errno);
+			EXPECT_EQ(receive(client, 1), "");
+		}
+	});
+
+	// THEN: the server hears of it at once
+	double longest = 0;
+
+	for (int i = 1; i <= kClients && longest < 2000; i++) {
+		const Stopwatch time;
+		round = i;
+		EXPECT_EQ(poll(entries.data(), static_cast<nfds_t>(entries.size()), 4000), 1);
+		longest = std::max(longest, time.ms());
+		const Fd server{accept(listener, nullptr, nullptr)};
+		EXPECT_GE(server, 0);
+	}
+
+	EXPECT_LT(longest, 2000);
+	round = kClients + 1;
 }
 
 TEST_F(UnixSocket, WhatAProcessHasSentArrivesAfterItsEnd)
@@ -1734,7 +1852,7 @@ TEST_F(UnixSocket, ReportsWhatIsWrongWithAName)
 		EXPECT_ERRNO(bind_name(fd, "one/server"), ELOOP);
 	}
 
-	// WHEN: the folder is locked
+	// WHEN: the directory is locked
 	if (geteuid() != 0) {
 		EXPECT_EQ(mkdir(path("locked").c_str(), 0), 0);
 		EXPECT_ERRNO(connect_name(fd, "locked/server"), {EACCES, ENOENT});

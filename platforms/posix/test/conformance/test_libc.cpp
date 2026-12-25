@@ -1,35 +1,7 @@
-/****************************************************************************
- *
- *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
- *
- *   Redistribution and use in source and binary forms, with or without
- *   modification, are permitted provided that the following conditions
- *   are met:
- *
- *   1. Redistributions of source code must retain the above copyright
- *      notice, this list of conditions and the following disclaimer.
- *   2. Redistributions in binary form must reproduce the above copyright
- *      notice, this list of conditions and the following disclaimer in
- *      the documentation and/or other materials provided with the
- *      distribution.
- *   3. Neither the name PX4 nor the names of its contributors may be
- *      used to endorse or promote products derived from this software
- *      without specific prior written permission.
- *
- *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
- *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
- *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
- *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
- *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
- *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
- *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
- *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
- *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- *   POSSIBILITY OF SUCH DAMAGE.
- *
- ****************************************************************************/
+/*
+ * Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
 
 /**
  * @file test_libc.cpp
@@ -541,7 +513,7 @@ TEST(Sorting, OrdersAndFinds)
 	qsort_r(numbers, 6, sizeof(int), [](const void *a, const void *b, void *factor) {
 		return *static_cast<int *>(factor) * (*static_cast<const int *>(a) - *static_cast<const int *>(b));
 	}, &direction);
-	EXPECT_TRUE(std::is_sorted(numbers, numbers + 6, std::greater<int>()));
+	EXPECT_TRUE(std::is_sorted(numbers, numbers + 6, std::greater<>()));
 #endif
 }
 
@@ -581,9 +553,10 @@ TEST(Options, AreReadOneByOne)
 {
 	const auto parse = [](std::vector<std::string> arguments, const char *letters) {
 		std::vector<char *> argv;
+		argv.reserve(arguments.size());
 
 		for (std::string &argument : arguments) {
-			argv.push_back(&argument[0]);
+			argv.push_back(argument.data());
 		}
 
 		argv.push_back(nullptr);
@@ -613,7 +586,7 @@ TEST(Options, AreReadOneByOne)
 
 	// THEN: a mistake is reported unless that is switched off
 	opterr = 1;
-	EXPECT_NE(errors_of([&] { parse({"px4", "-x"}, "d"); }).find("x"), std::string::npos);
+	EXPECT_NE(errors_of([&] { parse({"px4", "-x"}, "d"); }).find('x'), std::string::npos);
 	EXPECT_EQ(errors_of([&] { parse({"px4", "-x"}, ":d"); }), "");
 }
 
@@ -625,9 +598,10 @@ TEST(Options, CanBeWords)
 	};
 	const auto parse = [&](std::vector<std::string> arguments) {
 		std::vector<char *> argv;
+		argv.reserve(arguments.size());
 
 		for (std::string &argument : arguments) {
-			argv.push_back(&argument[0]);
+			argv.push_back(argument.data());
 		}
 
 		argv.push_back(nullptr);
@@ -672,11 +646,11 @@ TEST(Options, CanBeListsInOneArgument)
 	EXPECT_EQ(*rest, '\0');
 }
 
-TEST(Path, HasAFolderAndAName)
+TEST(Path, HasADirectoryAndAName)
 {
 	// GIVEN: the examples of the standard
 	const struct {
-		const char *path, *folder, *name;
+		const char *path, *directory, *name;
 	} examples[] {
 		{"/usr/lib", "/usr", "lib"}, {"/usr/", "/", "usr"}, {"usr", ".", "usr"}, {"/", "/", "/"}, {".", ".", "."}, {"..", ".", ".."},
 		{"/usr/lib//", "/usr", "lib"}, {"a/b", "a", "b"}, {"", ".", "."}, {"//a", "/", "a"}, {"a\\b/c\\", "a\\b", "c\\"},
@@ -686,8 +660,8 @@ TEST(Path, HasAFolderAndAName)
 		char first[20], second[20];
 		strcpy(first, example.path);
 		strcpy(second, example.path);
-		const std::string folder = dirname(first);
-		EXPECT_EQ(folder == "//" ? "/" : folder, example.folder) << example.path;
+		const std::string directory = dirname(first);
+		EXPECT_EQ(directory == "//" ? "/" : directory, example.directory) << example.path;
 		EXPECT_STREQ(basename(second), example.name) << example.path;
 	}
 

@@ -1,35 +1,7 @@
-/****************************************************************************
- *
- *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
- *
- *   Redistribution and use in source and binary forms, with or without
- *   modification, are permitted provided that the following conditions
- *   are met:
- *
- *   1. Redistributions of source code must retain the above copyright
- *      notice, this list of conditions and the following disclaimer.
- *   2. Redistributions in binary form must reproduce the above copyright
- *      notice, this list of conditions and the following disclaimer in
- *      the documentation and/or other materials provided with the
- *      distribution.
- *   3. Neither the name PX4 nor the names of its contributors may be
- *      used to endorse or promote products derived from this software
- *      without specific prior written permission.
- *
- *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
- *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
- *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
- *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
- *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
- *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
- *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
- *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
- *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- *   POSSIBILITY OF SUCH DAMAGE.
- *
- ****************************************************************************/
+/*
+ * Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
 
 /**
  * @file test_rwlock.cpp
@@ -54,7 +26,7 @@ namespace
 struct Lock {
 	Lock() { EXPECT_EQ(pthread_rwlock_init(&value, nullptr), 0); }
 	~Lock() { EXPECT_EQ(pthread_rwlock_destroy(&value), 0); }
-	pthread_rwlock_t *operator&() { return &value; }
+	operator pthread_rwlock_t *() { return &value; }
 	pthread_rwlock_t value;
 };
 
@@ -80,22 +52,22 @@ TEST(RwLock, SharesReadersAndExcludesWriters)
 	Lock lock;
 
 	// WHEN: this thread reads
-	EXPECT_EQ(pthread_rwlock_rdlock(&lock), 0);
+	EXPECT_EQ(pthread_rwlock_rdlock(lock), 0);
 
 	// THEN: others can read but not write
-	EXPECT_EQ(elsewhere(&lock, pthread_rwlock_tryrdlock), 0);
-	EXPECT_EQ(elsewhere(&lock, pthread_rwlock_rdlock), 0);
-	EXPECT_EQ(elsewhere(&lock, pthread_rwlock_trywrlock), EBUSY);
-	EXPECT_EQ(pthread_rwlock_unlock(&lock), 0);
+	EXPECT_EQ(elsewhere(lock, pthread_rwlock_tryrdlock), 0);
+	EXPECT_EQ(elsewhere(lock, pthread_rwlock_rdlock), 0);
+	EXPECT_EQ(elsewhere(lock, pthread_rwlock_trywrlock), EBUSY);
+	EXPECT_EQ(pthread_rwlock_unlock(lock), 0);
 
 	// WHEN: this thread writes
-	EXPECT_EQ(pthread_rwlock_wrlock(&lock), 0);
+	EXPECT_EQ(pthread_rwlock_wrlock(lock), 0);
 
 	// THEN: others can do neither
-	EXPECT_EQ(elsewhere(&lock, pthread_rwlock_tryrdlock), EBUSY);
-	EXPECT_EQ(elsewhere(&lock, pthread_rwlock_trywrlock), EBUSY);
-	EXPECT_EQ(pthread_rwlock_unlock(&lock), 0);
-	EXPECT_EQ(elsewhere(&lock, pthread_rwlock_trywrlock), 0);
+	EXPECT_EQ(elsewhere(lock, pthread_rwlock_tryrdlock), EBUSY);
+	EXPECT_EQ(elsewhere(lock, pthread_rwlock_trywrlock), EBUSY);
+	EXPECT_EQ(pthread_rwlock_unlock(lock), 0);
+	EXPECT_EQ(elsewhere(lock, pthread_rwlock_trywrlock), 0);
 }
 
 TEST(RwLock, CountsTheReadersOfOneThread)
@@ -103,28 +75,28 @@ TEST(RwLock, CountsTheReadersOfOneThread)
 	Lock lock;
 
 	for (int i = 0; i < 3; i++) {
-		EXPECT_EQ(pthread_rwlock_rdlock(&lock), 0);
+		EXPECT_EQ(pthread_rwlock_rdlock(lock), 0);
 	}
 
 	for (int i = 0; i < 3; i++) {
-		EXPECT_EQ(elsewhere(&lock, pthread_rwlock_trywrlock), EBUSY);
-		EXPECT_EQ(pthread_rwlock_unlock(&lock), 0);
+		EXPECT_EQ(elsewhere(lock, pthread_rwlock_trywrlock), EBUSY);
+		EXPECT_EQ(pthread_rwlock_unlock(lock), 0);
 	}
 
-	EXPECT_EQ(elsewhere(&lock, pthread_rwlock_trywrlock), 0);
+	EXPECT_EQ(elsewhere(lock, pthread_rwlock_trywrlock), 0);
 }
 
 TEST(RwLock, TellsAWriterThatItWaitsForItself)
 {
 	Lock lock;
-	EXPECT_EQ(pthread_rwlock_wrlock(&lock), 0);
-	EXPECT_EQ(pthread_rwlock_wrlock(&lock), EDEADLK);
-	EXPECT_EQ(pthread_rwlock_rdlock(&lock), EDEADLK);
+	EXPECT_EQ(pthread_rwlock_wrlock(lock), 0);
+	EXPECT_EQ(pthread_rwlock_wrlock(lock), EDEADLK);
+	EXPECT_EQ(pthread_rwlock_rdlock(lock), EDEADLK);
 #ifndef LACKS_RWLOCK_EBUSY
-	EXPECT_EQ(pthread_rwlock_trywrlock(&lock), EBUSY);
-	EXPECT_EQ(pthread_rwlock_tryrdlock(&lock), EBUSY);
+	EXPECT_EQ(pthread_rwlock_trywrlock(lock), EBUSY);
+	EXPECT_EQ(pthread_rwlock_tryrdlock(lock), EBUSY);
 #endif
-	EXPECT_EQ(pthread_rwlock_unlock(&lock), 0);
+	EXPECT_EQ(pthread_rwlock_unlock(lock), 0);
 }
 
 TEST(RwLock, WakesThoseWhoWait)
@@ -133,12 +105,13 @@ TEST(RwLock, WakesThoseWhoWait)
 	std::atomic<int> readers{0}, writers{0};
 
 	// WHEN: readers wait for a writer
-	EXPECT_EQ(pthread_rwlock_wrlock(&lock), 0);
+	EXPECT_EQ(pthread_rwlock_wrlock(lock), 0);
 	std::vector<Thread> threads;
+	threads.reserve(5);
 
 	for (int i = 0; i < 5; i++) {
 		threads.emplace_back([&] {
-			EXPECT_EQ(pthread_rwlock_rdlock(&lock), 0);
+			EXPECT_EQ(pthread_rwlock_rdlock(lock), 0);
 			readers++;
 			const Stopwatch time;
 
@@ -149,28 +122,28 @@ TEST(RwLock, WakesThoseWhoWait)
 			}
 
 			EXPECT_EQ(readers, 5);
-			EXPECT_EQ(pthread_rwlock_unlock(&lock), 0);
+			EXPECT_EQ(pthread_rwlock_unlock(lock), 0);
 		});
 	}
 
 	std::this_thread::sleep_for(std::chrono::milliseconds(30));
 	EXPECT_EQ(readers, 0);
-	EXPECT_EQ(pthread_rwlock_unlock(&lock), 0);
+	EXPECT_EQ(pthread_rwlock_unlock(lock), 0);
 	threads.clear();
 
 	// WHEN: a writer waits for two readers
-	EXPECT_EQ(pthread_rwlock_rdlock(&lock), 0);
-	EXPECT_EQ(pthread_rwlock_rdlock(&lock), 0);
+	EXPECT_EQ(pthread_rwlock_rdlock(lock), 0);
+	EXPECT_EQ(pthread_rwlock_rdlock(lock), 0);
 	Thread writer([&] {
-		EXPECT_EQ(pthread_rwlock_wrlock(&lock), 0);
+		EXPECT_EQ(pthread_rwlock_wrlock(lock), 0);
 		writers++;
-		EXPECT_EQ(pthread_rwlock_unlock(&lock), 0);
+		EXPECT_EQ(pthread_rwlock_unlock(lock), 0);
 	});
 	std::this_thread::sleep_for(std::chrono::milliseconds(20));
-	EXPECT_EQ(pthread_rwlock_unlock(&lock), 0);
+	EXPECT_EQ(pthread_rwlock_unlock(lock), 0);
 	std::this_thread::sleep_for(std::chrono::milliseconds(20));
 	EXPECT_EQ(writers, 0);
-	EXPECT_EQ(pthread_rwlock_unlock(&lock), 0);
+	EXPECT_EQ(pthread_rwlock_unlock(lock), 0);
 
 	// THEN: it goes on after the last one
 	writer.join();
@@ -270,7 +243,7 @@ TEST_P(RwLockTimeout, GivesUpAtTheDeadlineButNeverBefore)
 
 	// GIVEN: a writer in another thread
 	Thread owner([&] {
-		EXPECT_EQ(pthread_rwlock_wrlock(&lock), 0);
+		EXPECT_EQ(pthread_rwlock_wrlock(lock), 0);
 		state = 1;
 
 		while (state != 2)
@@ -278,7 +251,7 @@ TEST_P(RwLockTimeout, GivesUpAtTheDeadlineButNeverBefore)
 			std::this_thread::sleep_for(std::chrono::milliseconds(1));
 		}
 
-		EXPECT_EQ(pthread_rwlock_unlock(&lock), 0);
+		EXPECT_EQ(pthread_rwlock_unlock(lock), 0);
 	});
 
 	while (state != 1) {
@@ -289,18 +262,18 @@ TEST_P(RwLockTimeout, GivesUpAtTheDeadlineButNeverBefore)
 		for (double ms : {0.5, 3., 20.}) {
 			const timespec deadline = in_ms(timed.clock, ms);
 			const Stopwatch time;
-			EXPECT_EQ(attempt(&lock, &deadline), ETIMEDOUT);
+			EXPECT_EQ(attempt(lock, &deadline), ETIMEDOUT);
 			EXPECT_TRUE(reached(timed.clock, deadline)) << ms;
 			EXPECT_LT(time.ms(), 2000);
 		}
 
 		const timespec past = in_ms(timed.clock, -1000);
-		EXPECT_EQ(attempt(&lock, &past), ETIMEDOUT);
+		EXPECT_EQ(attempt(lock, &past), ETIMEDOUT);
 
 		for (long wrong : {-1L, 1000000000L}) {
 			timespec invalid = in_ms(timed.clock, 1000);
 			invalid.tv_nsec = wrong;
-			EXPECT_EQ(attempt(&lock, &invalid), EINVAL);
+			EXPECT_EQ(attempt(lock, &invalid), EINVAL);
 		}
 	}
 
@@ -310,12 +283,12 @@ TEST_P(RwLockTimeout, GivesUpAtTheDeadlineButNeverBefore)
 
 	// THEN: the time does not matter
 	const timespec past = in_ms(timed.clock, -1000);
-	EXPECT_EQ(timed.read(&lock, &past), 0);
-	EXPECT_EQ(timed.read(&lock, &past), 0);
-	EXPECT_EQ(pthread_rwlock_unlock(&lock), 0);
-	EXPECT_EQ(pthread_rwlock_unlock(&lock), 0);
-	EXPECT_EQ(timed.write(&lock, &past), 0);
-	EXPECT_EQ(pthread_rwlock_unlock(&lock), 0);
+	EXPECT_EQ(timed.read(lock, &past), 0);
+	EXPECT_EQ(timed.read(lock, &past), 0);
+	EXPECT_EQ(pthread_rwlock_unlock(lock), 0);
+	EXPECT_EQ(pthread_rwlock_unlock(lock), 0);
+	EXPECT_EQ(timed.write(lock, &past), 0);
+	EXPECT_EQ(pthread_rwlock_unlock(lock), 0);
 }
 
 INSTANTIATE_TEST_SUITE_P(RwLock, RwLockTimeout, testing::ValuesIn(timed_locks), timed_lock_name);
@@ -324,10 +297,10 @@ TEST(RwLock, ClockVariantsRefuseOtherClocks)
 {
 	Lock lock;
 	const timespec deadline = in_ms(CLOCK_MONOTONIC, 1000);
-	EXPECT_EQ(pthread_rwlock_clockrdlock(&lock, CLOCK_PROCESS_CPUTIME_ID, &deadline), EINVAL);
-	EXPECT_EQ(pthread_rwlock_clockwrlock(&lock, conformance::kNoClock, &deadline), EINVAL);
-	EXPECT_EQ(pthread_rwlock_trywrlock(&lock), 0);
-	EXPECT_EQ(pthread_rwlock_unlock(&lock), 0);
+	EXPECT_EQ(pthread_rwlock_clockrdlock(lock, CLOCK_PROCESS_CPUTIME_ID, &deadline), EINVAL);
+	EXPECT_EQ(pthread_rwlock_clockwrlock(lock, conformance::kNoClock, &deadline), EINVAL);
+	EXPECT_EQ(pthread_rwlock_trywrlock(lock), 0);
+	EXPECT_EQ(pthread_rwlock_unlock(lock), 0);
 }
 
 #endif // LACKS_TIMED_LOCKS

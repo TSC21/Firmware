@@ -1,35 +1,7 @@
-/****************************************************************************
- *
- *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
- *
- *   Redistribution and use in source and binary forms, with or without
- *   modification, are permitted provided that the following conditions
- *   are met:
- *
- *   1. Redistributions of source code must retain the above copyright
- *      notice, this list of conditions and the following disclaimer.
- *   2. Redistributions in binary form must reproduce the above copyright
- *      notice, this list of conditions and the following disclaimer in
- *      the documentation and/or other materials provided with the
- *      distribution.
- *   3. Neither the name PX4 nor the names of its contributors may be
- *      used to endorse or promote products derived from this software
- *      without specific prior written permission.
- *
- *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
- *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
- *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
- *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
- *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
- *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
- *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
- *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
- *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- *   POSSIBILITY OF SUCH DAMAGE.
- *
- ****************************************************************************/
+/*
+ * Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
 
 /**
  * @file test_name.cpp
@@ -72,13 +44,13 @@ long result_of(int fd) { return Fd{fd} == -1 ? -1 : 0; }
 
 } // namespace
 
-class Name : public conformance::TempFolder
+class Name : public conformance::TempDirectory
 {
 protected:
 	void SetUp() override
 	{
 		write_file(path("file"), "x");
-		ASSERT_EQ(mkdir(path("folder").c_str(), 0755), 0);
+		ASSERT_EQ(mkdir(path("directory").c_str(), 0755), 0);
 		ASSERT_EQ(mkdir(path("locked").c_str(), 0), 0);
 
 		// Two links that lead to each other
@@ -195,13 +167,13 @@ TEST_F(Name, HasToExist)
 	EXPECT_FALSE(exists(path("missing")) || exists(path("new")));
 }
 
-TEST_F(Name, LeadsThroughFoldersOnly)
+TEST_F(Name, LeadsThroughDirectoriesOnly)
 {
 	expect_failure(users(), path("file/below"), ENOTDIR);
 	expect_failure(makers(), path("file/below"), ENOTDIR);
 	expect_failure(replacers(), path("file/below"), ENOTDIR);
 
-	// WHEN: a slash behind the name says that it is a folder
+	// WHEN: a slash behind the name says that it is a directory
 	for (const Call &call : users()) {
 #ifdef LACKS_REALPATH_ENOTDIR
 
@@ -225,10 +197,10 @@ TEST_F(Name, HasALargestLength)
 	}
 
 	// WHEN: each part is short, and all together are too long
-	std::string deep = folder();
+	std::string deep = directory();
 
 	while (deep.size() < 2 * PATH_MAX) {
-		deep += "/folder";
+		deep += "/directory";
 	}
 
 	EXPECT_ERRNO(open(deep.c_str(), O_RDONLY), {ENAMETOOLONG, ENOENT});
@@ -245,7 +217,7 @@ TEST_F(Name, CannotGoInCircles)
 	expect_failure(replacers(), path("one/file"), ELOOP);
 }
 
-TEST_F(Name, CannotLeadThroughALockedFolder)
+TEST_F(Name, CannotLeadThroughALockedDirectory)
 {
 	if (applies(conformance::limits::permission_bits)) {
 		EXPECT_GE(Fd{open(path("locked/file").c_str(), O_CREAT | O_RDWR, 0644)}, 0) << strerror(errno);
@@ -253,36 +225,36 @@ TEST_F(Name, CannotLeadThroughALockedFolder)
 	}
 
 	if (!permissions_apply()) {
-		GTEST_SKIP() << "permissions of folders do not stop this user";
+		GTEST_SKIP() << "permissions of directories do not stop this user";
 	}
 
 	expect_failure(users(), path("locked/file"), EACCES);
 	expect_failure(makers(), path("locked/file"), EACCES);
 	expect_failure(replacers(), path("locked/file"), EACCES);
 
-	// WHEN: a folder is locked after it has been opened
-	const Fd folder{open(path("folder").c_str(), O_RDONLY | O_DIRECTORY)};
-	EXPECT_EQ(chmod(path("folder").c_str(), 0), 0);
-	EXPECT_ERRNO(fchdir(folder), EACCES);
-	EXPECT_EQ(chmod(path("folder").c_str(), 0755), 0);
+	// WHEN: a directory is locked after it has been opened
+	const Fd directory{open(path("directory").c_str(), O_RDONLY | O_DIRECTORY)};
+	EXPECT_EQ(chmod(path("directory").c_str(), 0), 0);
+	EXPECT_ERRNO(fchdir(directory), EACCES);
+	EXPECT_EQ(chmod(path("directory").c_str(), 0755), 0);
 }
 
 TEST_F(Name, CanBeMadeOnce)
 {
 	expect_failure(makers(), path("file"), EEXIST);
-	expect_failure(makers(), path("folder"), EEXIST);
+	expect_failure(makers(), path("directory"), EEXIST);
 	EXPECT_EQ(read_file(path("file")), "x");
 }
 
 TEST_F(Name, WithASpecialCharacterIsUsedOrRefused)
 {
-	// GIVEN: files that a name with a backslash would lead to, if that separated folders like a slash
-	write_file(path("folder/file"), "y");
-	const std::vector<std::string> before = names_in(folder());
+	// GIVEN: files that a name with a backslash would lead to, if that separated directories like a slash
+	write_file(path("directory/file"), "y");
+	const std::vector<std::string> before = names_in(directory());
 
 	for (const std::string name : {
-		     "a:b", "a?b", "a*b", "a<b", "a>b", "a|b", "a\"b", "a\\b", "\\file", "file\\", ".\\file", "folder\\file",
-		     "folder\\..\\file", "folder/..\\file", "folder/..\\..\\up"
+		     "a:b", "a?b", "a*b", "a<b", "a>b", "a|b", "a\"b", "a\\b", "\\file", "file\\", ".\\file", "directory\\file",
+		     "directory\\..\\file", "directory/..\\file", "directory/..\\..\\up"
 	     }) {
 		// THEN: no function finds something else under it
 		expect_failure(users(), path(name), ENOENT);
@@ -299,10 +271,10 @@ TEST_F(Name, WithASpecialCharacterIsUsedOrRefused)
 			}
 		}
 
-		EXPECT_EQ(names_in(folder()), before);
-		EXPECT_EQ(names_in(path("folder")), std::vector<std::string> {"file"});
+		EXPECT_EQ(names_in(directory()), before);
+		EXPECT_EQ(names_in(path("directory")), std::vector<std::string> {"file"});
 	}
 
 	EXPECT_EQ(read_file(path("file")), "x");
-	EXPECT_EQ(read_file(path("folder/file")), "y");
+	EXPECT_EQ(read_file(path("directory/file")), "y");
 }

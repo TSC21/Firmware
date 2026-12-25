@@ -1,35 +1,7 @@
-/****************************************************************************
- *
- *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
- *
- *   Redistribution and use in source and binary forms, with or without
- *   modification, are permitted provided that the following conditions
- *   are met:
- *
- *   1. Redistributions of source code must retain the above copyright
- *      notice, this list of conditions and the following disclaimer.
- *   2. Redistributions in binary form must reproduce the above copyright
- *      notice, this list of conditions and the following disclaimer in
- *      the documentation and/or other materials provided with the
- *      distribution.
- *   3. Neither the name PX4 nor the names of its contributors may be
- *      used to endorse or promote products derived from this software
- *      without specific prior written permission.
- *
- *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
- *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
- *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
- *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
- *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
- *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
- *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
- *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
- *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- *   POSSIBILITY OF SUCH DAMAGE.
- *
- ****************************************************************************/
+/*
+ * Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
 
 /**
  * @file test_pipe.cpp
@@ -39,6 +11,7 @@
 
 #include "conformance.h"
 #include "reference_gaps.h"
+#include "threads.h"
 
 #include <fcntl.h>
 #include <limits.h>
@@ -167,7 +140,7 @@ TEST(Pipe, NonBlockingWritesFailWhileItIsFull)
 	std::string rest(1 << 16, '\0');
 
 	while (total < capacity) {
-		const ssize_t part = read(pipe.reader, &rest[0], std::min(rest.size(), capacity - total));
+		const ssize_t part = read(pipe.reader, rest.data(), std::min(rest.size(), capacity - total));
 		ASSERT_GT(part, 0);
 		total += part;
 	}
@@ -201,13 +174,46 @@ TEST(Pipe, WriteBlocksUntilThereIsRoom)
 	size_t total = 0;
 
 	while (total < capacity + 100000) {
-		const ssize_t length = read(pipe.reader, &data[0], data.size());
+		const ssize_t length = read(pipe.reader, data.data(), data.size());
 		ASSERT_GT(length, 0);
 		total += length;
 	}
 
 	writer.join();
 	EXPECT_EQ(total, capacity + 100000);
+}
+
+TEST(Pipe, AReaderThatFindsNothingDoesNotHoldUpTheWriter)
+{
+	// GIVEN: a thread that asks an empty pipe for data over and over
+	const Pipe pipe;
+	EXPECT_EQ(fcntl(pipe.reader, F_SETFL, O_NONBLOCK), 0);
+	std::atomic<bool> stop{false};
+	std::atomic<int> received{0};
+	const conformance::Thread reader([&] {
+		char byte;
+
+		while (!stop)
+		{
+			received += read(pipe.reader, &byte, 1) == 1;
+		}
+	});
+
+	// WHEN: another one writes a byte each time that the pipe is empty again
+	const Stopwatch time;
+
+	for (int count = 1; count <= 100; count++) {
+		EXPECT_EQ(write(pipe.writer, "x", 1), 1);
+
+		while (received < count && time.seconds() < 20) {
+			std::this_thread::yield();
+		}
+	}
+
+	// THEN: it does not have to wait for a moment in which the reader does not look
+	EXPECT_LT(time.seconds(), 2);
+	EXPECT_EQ(received, 100);
+	stop = true;
 }
 
 TEST(Pipe, TransfersMegabytesInOrder)
@@ -352,6 +358,7 @@ TEST(Pipe, TwoReadersShareTheData)
 	Pipe pipe;
 	std::atomic<int> total{0};
 	std::vector<std::thread> readers;
+	readers.reserve(2);
 
 	for (int i = 0; i < 2; i++) {
 		readers.emplace_back([&] {

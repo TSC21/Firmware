@@ -1,35 +1,7 @@
-/****************************************************************************
- *
- *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
- *
- *   Redistribution and use in source and binary forms, with or without
- *   modification, are permitted provided that the following conditions
- *   are met:
- *
- *   1. Redistributions of source code must retain the above copyright
- *      notice, this list of conditions and the following disclaimer.
- *   2. Redistributions in binary form must reproduce the above copyright
- *      notice, this list of conditions and the following disclaimer in
- *      the documentation and/or other materials provided with the
- *      distribution.
- *   3. Neither the name PX4 nor the names of its contributors may be
- *      used to endorse or promote products derived from this software
- *      without specific prior written permission.
- *
- *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
- *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
- *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
- *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
- *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
- *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
- *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
- *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
- *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- *   POSSIBILITY OF SUCH DAMAGE.
- *
- ****************************************************************************/
+/*
+ * Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
 
 /**
  * @file test_signal.cpp
@@ -62,7 +34,6 @@ using conformance::exit_code;
 using conformance::Fd;
 using conformance::from_nanoseconds;
 using conformance::Handler;
-using conformance::in_ms;
 using conformance::Pipe;
 using conformance::Silence;
 using conformance::set_of;
@@ -534,6 +505,23 @@ TEST(Signal, WaitCanHaveATimeLimit)
 	EXPECT_EQ(info.si_value.sival_int, 42);
 }
 
+/** Waits for a signal, and again if the thread has come back without one. */
+static int take_one(const sigset_t &set, siginfo_t &info)
+{
+	const timespec long_time{10, 0};
+	int number = sigtimedwait(&set, &info, &long_time);
+
+#ifdef LACKS_ONE_WAKEUP_PER_SIGNAL
+
+	while (number == -1 && errno == EINTR) {
+		number = sigtimedwait(&set, &info, &long_time);
+	}
+
+#endif
+
+	return number;
+}
+
 TEST(Signal, EachWaitingThreadGetsOne)
 {
 	// GIVEN: four threads that wait for the same signal
@@ -541,14 +529,14 @@ TEST(Signal, EachWaitingThreadGetsOne)
 	static std::atomic<int> waiting, values;
 	waiting = values = 0;
 	std::vector<Thread> threads;
+	threads.reserve(4);
 
 	for (int i = 0; i < 4; i++) {
 		threads.emplace_back([] {
 			const sigset_t set = set_of({SIGRTMIN});
-			const timespec long_time{10, 0};
 			siginfo_t info{};
 			waiting++;
-			EXPECT_EQ(sigtimedwait(&set, &info, &long_time), SIGRTMIN);
+			EXPECT_EQ(take_one(set, info), SIGRTMIN);
 			values += info.si_value.sival_int;
 		});
 	}
@@ -694,7 +682,79 @@ TEST_P(Interruption, RestartsTheCallIfTheHandlerWantsIt)
 	EXPECT_EQ(result, EINTR);
 }
 
+static std::atomic<bool> handler_waits;
+
+TEST_P(Interruption, LetsItsHandlerWaitToo)
+{
+	if (!GetParam().finish) {
+		return; // the call ends with EINTR anyway
+	}
+
+	// GIVEN: a call that goes on after a handler, and a handler that waits a moment itself
+	handler_waits = false;
+	const Handler handler(SIGUSR1, SA_RESTART, [](int) {
+		handler_waits = true;
+		EXPECT_EQ(poll(nullptr, 0, 200), 0);
+	});
+	const Handler way_out(SIGUSR2);
+	Silence silence{GetParam().needs_child()};
+	std::atomic<int> result{-1};
+	Thread waiting([&] { result = GetParam().call(silence); });
+	std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	EXPECT_EQ(pthread_kill(waiting.id(), SIGUSR1), 0);
+
+	while (!handler_waits) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+
+	// WHEN: what the call waits for comes while the handler runs
+	std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	GetParam().finish(silence);
+	const Stopwatch time;
+
+	while (result == -1 && time.seconds() < 5) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+
+	// THEN: the call takes it when the handler has ended
+	EXPECT_EQ(result, 0);
+
+	if (result == -1) {
+		EXPECT_EQ(pthread_kill(waiting.id(), SIGUSR2), 0); // so that the test ends
+	}
+}
+
 INSTANTIATE_TEST_SUITE_P(Signal, Interruption, testing::ValuesIn(conformance::blocking_calls()), conformance::call_name);
+
+TEST(Signal, AnInterruptedCallEndsWhateverWakesItsThread)
+{
+	// GIVEN: two threads that wait for the same pipe, the first one for a limited time
+	const Pipe pipe;
+	const Handler handler(SIGUSR1, 0, [](int) { usleep(400000); });
+	Thread first([&pipe] {
+		pollfd entry{pipe.reader, POLLIN, 0};
+		EXPECT_EQ(poll(&entry, 1, 200), 0);
+	});
+	std::this_thread::sleep_for(std::chrono::milliseconds(50));
+	std::atomic<int> error{-1};
+	Thread second([&pipe, &error] {
+		char data;
+		error = read(pipe.reader, &data, 1) == -1 ? errno : 0;
+	});
+	std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+	// WHEN: a signal interrupts the second one, and the wait of the first one ends while the handler runs
+	EXPECT_EQ(pthread_kill(second.id(), SIGUSR1), 0);
+	const Stopwatch time;
+
+	while (error == -1 && time.seconds() < 5) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+
+	// THEN: the call has ended because of the signal
+	EXPECT_EQ(error, EINTR);
+	EXPECT_EQ(write(pipe.writer, "x", 1), 1); // so that the test ends in any case
+}
 
 TEST(Signal, AnInterruptedSleepTellsTheRest)
 {

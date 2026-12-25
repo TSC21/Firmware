@@ -1,35 +1,7 @@
-/****************************************************************************
- *
- *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
- *
- *   Redistribution and use in source and binary forms, with or without
- *   modification, are permitted provided that the following conditions
- *   are met:
- *
- *   1. Redistributions of source code must retain the above copyright
- *      notice, this list of conditions and the following disclaimer.
- *   2. Redistributions in binary form must reproduce the above copyright
- *      notice, this list of conditions and the following disclaimer in
- *      the documentation and/or other materials provided with the
- *      distribution.
- *   3. Neither the name PX4 nor the names of its contributors may be
- *      used to endorse or promote products derived from this software
- *      without specific prior written permission.
- *
- *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
- *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
- *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
- *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
- *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
- *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
- *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
- *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
- *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- *   POSSIBILITY OF SUCH DAMAGE.
- *
- ****************************************************************************/
+/*
+ * Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
 
 /**
  * @file test_stream.cpp
@@ -58,6 +30,8 @@
 #include <memory>
 #include <thread>
 
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations" // Apple advises against sprintf(), tmpnam() and vsprintf()
+
 using conformance::exists;
 using conformance::Fd;
 using conformance::Handler;
@@ -68,7 +42,7 @@ using conformance::Stopwatch;
 using conformance::Thread;
 using conformance::write_file;
 
-using Stream = conformance::TempFolder;
+using Stream = conformance::TempDirectory;
 
 namespace
 {
@@ -165,7 +139,7 @@ TEST_F(Stream, OpensInEveryMode)
 	EXPECT_NULL_ERRNO(fopen(name.c_str(), "r"), ENOENT);
 	EXPECT_NULL_ERRNO(fopen(name.c_str(), "r+"), ENOENT);
 	EXPECT_NULL_ERRNO(fopen(path("missing/data").c_str(), "w"), ENOENT);
-	EXPECT_NULL_ERRNO(fopen(folder().c_str(), "w"), EISDIR);
+	EXPECT_NULL_ERRNO(fopen(directory().c_str(), "w"), EISDIR);
 	EXPECT_NULL_ERRNO(fopen(name.c_str(), "z"), EINVAL);
 
 	// WHEN: a file is created, extended and read
@@ -533,9 +507,6 @@ TEST_F(Stream, TemporaryFilesHaveNoNameOrANewOne)
 	EXPECT_STREQ(data, "temporary");
 
 	char name[L_tmpnam] {};
-#ifdef __GNUC__
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-#endif
 	EXPECT_EQ(tmpnam(name), name);
 	EXPECT_FALSE(exists(name));
 }

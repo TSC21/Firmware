@@ -1,35 +1,7 @@
-/****************************************************************************
- *
- *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
- *
- *   Redistribution and use in source and binary forms, with or without
- *   modification, are permitted provided that the following conditions
- *   are met:
- *
- *   1. Redistributions of source code must retain the above copyright
- *      notice, this list of conditions and the following disclaimer.
- *   2. Redistributions in binary form must reproduce the above copyright
- *      notice, this list of conditions and the following disclaimer in
- *      the documentation and/or other materials provided with the
- *      distribution.
- *   3. Neither the name PX4 nor the names of its contributors may be
- *      used to endorse or promote products derived from this software
- *      without specific prior written permission.
- *
- *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
- *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
- *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
- *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
- *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
- *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
- *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
- *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
- *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- *   POSSIBILITY OF SUCH DAMAGE.
- *
- ****************************************************************************/
+/*
+ * Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
 
 /**
  * @file test_poll.cpp
@@ -39,13 +11,17 @@
 
 #include "reference_gaps.h"
 #include "sockets.h"
+#include "threads.h"
 
 #include <fcntl.h>
 #include <poll.h>
 #include <string.h>
 #include <sys/select.h>
 #include <sys/time.h>
+#include <time.h>
 
+#include <algorithm>
+#include <atomic>
 #include <functional>
 #include <thread>
 
@@ -54,8 +30,8 @@ using conformance::fill;
 using conformance::Pipe;
 using conformance::Stopwatch;
 
-using Poll = conformance::TempFolder;
-using Select = conformance::TempFolder;
+using Poll = conformance::TempDirectory;
+using Select = conformance::TempDirectory;
 
 namespace
 {
@@ -68,11 +44,21 @@ short events_of(int fd, short events, int timeout_ms = 0)
 	return entry.revents;
 }
 
+/**
+ * A time from 0 to `longest`, for something that has to happen while a thread begins to wait. Most of the times are
+ * short, because that takes some microseconds on Windows and a hundred times as long under Wine.
+ */
+double short_time(int round, double longest)
+{
+	const double part = round % 100 * 0.01;
+	return longest * part * part;
+}
+
 /** Runs a function in another thread after some time. */
 class Later
 {
 public:
-	Later(int ms, std::function<void()> action) :
+	Later(int ms, const std::function<void()> &action) :
 		_thread([ms, action] { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); action(); })
 	{}
 
@@ -210,7 +196,7 @@ TEST_F(Poll, ReportsTheStatesOfAPipe)
 
 	// WHEN: the reader has made room
 	std::string data(1 << 20, '\0');
-	EXPECT_GT(read(pipe.reader, &data[0], data.size()), 0);
+	EXPECT_GT(read(pipe.reader, data.data(), data.size()), 0);
 	EXPECT_EQ(events_of(pipe.writer, POLLOUT), POLLOUT);
 	EXPECT_EQ(events_of(pipe.writer, POLLWRNORM), POLLWRNORM);
 
@@ -218,7 +204,7 @@ TEST_F(Poll, ReportsTheStatesOfAPipe)
 	pipe.writer.reset();
 	EXPECT_EQ(fcntl(pipe.reader, F_SETFL, O_NONBLOCK), 0);
 
-	while (read(pipe.reader, &data[0], data.size()) > 0) {}
+	while (read(pipe.reader, data.data(), data.size()) > 0) {}
 
 	// THEN: the end is reported even if nobody asked for it
 	EXPECT_TRUE(events_of(pipe.reader, POLLIN) & POLLHUP);
@@ -244,6 +230,31 @@ TEST_F(Poll, DataBeforeTheEndIsReported)
 	EXPECT_EQ(read(pipe.reader, data, sizeof(data)), 1);
 	EXPECT_TRUE(events_of(pipe.reader, POLLIN) & POLLHUP);
 	EXPECT_EQ(read(pipe.reader, data, sizeof(data)), 0);
+}
+
+TEST_F(Poll, TheEndOfAPipeShowsBesidesUnreadData)
+{
+	// GIVEN: a pipe with a byte that nobody reads
+	Pipe pipe;
+	EXPECT_EQ(write(pipe.writer, "x", 1), 1);
+#ifndef LACKS_POLL_WITHOUT_EVENTS
+
+	// WHEN: a thread waits for the end only, and the writer closes
+	const clock_t before = clock();
+	{
+		const Stopwatch time;
+		const Later close(500, [&] { pipe.writer.reset(); });
+		EXPECT_EQ(events_of(pipe.reader, 0, 5000), POLLHUP);
+		EXPECT_LT(time.ms(), 2000);
+	}
+
+	// THEN: it hears of the end, and has slept until then
+	EXPECT_LT(static_cast<double>(clock() - before) / CLOCKS_PER_SEC, 0.2);
+#endif
+
+	// THEN: one call shows both
+	pipe.writer.reset();
+	EXPECT_EQ(events_of(pipe.reader, POLLIN), POLLIN | POLLHUP);
 }
 
 TEST_F(Poll, ReportsTheStatesOfASocket)
@@ -288,6 +299,48 @@ TEST_F(Poll, AShutdownInAnotherThreadWakesTheServer)
 	EXPECT_LT(time.ms(), 2000);
 }
 
+#ifndef LACKS_HANGUP_WAKEUP
+TEST_F(Poll, HearsOfTheEndOfAClientWhoseDataAnotherThreadTakes)
+{
+	bool is_missed = false;
+
+	for (int round = 0; round < 400 && !is_missed; round++) {
+		// GIVEN: a thread that waits for the end of its clients, as in the server of px4, and one that reads from a client
+		conformance::UnixPair clients[3];
+		pollfd entries[] {{clients[0].first, POLLHUP, 0}, {clients[1].first, POLLHUP, 0}, {clients[2].first, POLLHUP, 0}};
+		std::atomic<bool> begins{false};
+		std::atomic<int> ready{-1};
+		conformance::Thread server([&] {
+			begins = true;
+			ready = poll(entries, 3, 2000);
+		});
+		conformance::Thread reader([&] {
+			char data;
+			EXPECT_EQ(read(clients[0].first, &data, 1), 1);
+		});
+
+		while (!begins) {
+			std::this_thread::yield();
+		}
+
+		// WHEN: the client sends something at some moment in which the first thread begins to wait, and ends later
+		conformance::spin(short_time(round, 0.5));
+		EXPECT_EQ(write(clients[0].second, "x", 1), 1);
+		reader.join();
+		usleep(1000);
+		const Stopwatch time;
+		clients[0].second.reset();
+		server.join();
+
+		// THEN: the first thread hears of it
+		EXPECT_EQ(ready, 1);
+		is_missed = time.ms() > 1000;
+	}
+
+	EXPECT_FALSE(is_missed);
+}
+#endif
+
 TEST_F(Poll, FilesAreAlwaysReady)
 {
 	const Fd file{open(path("file").c_str(), O_CREAT | O_RDWR, 0600)};
@@ -314,6 +367,7 @@ TEST_F(Poll, WatchesHundredsOfDescriptors)
 	std::vector<Pipe> pipes(kCount);
 	std::vector<conformance::UdpPair> sockets(kCount / 3);
 	std::vector<pollfd> entries;
+	entries.reserve(pipes.size() + sockets.size());
 
 	for (const Pipe &pipe : pipes) {
 		entries.push_back({pipe.reader, POLLIN, 0});
@@ -352,6 +406,7 @@ TEST_F(Poll, SeveralThreadsCanWaitForTheSameDescriptor)
 {
 	const Pipe pipe;
 	std::vector<std::thread> threads;
+	threads.reserve(4);
 
 	for (int i = 0; i < 4; i++) {
 		threads.emplace_back([&pipe] { EXPECT_EQ(events_of(pipe.reader, POLLIN, 10000), POLLIN); });
@@ -363,6 +418,51 @@ TEST_F(Poll, SeveralThreadsCanWaitForTheSameDescriptor)
 	for (std::thread &thread : threads) {
 		thread.join();
 	}
+}
+
+TEST_F(Poll, AThreadThatWaitsForTheSameDescriptorTakesNoEventAway)
+{
+	// GIVEN: a thread that waits for five pipes
+	constexpr int kRounds = 300;
+	const Pipe active;
+	const std::vector<Pipe> quiet(4);
+	std::vector<pollfd> entries{{active.reader, POLLIN, 0}};
+
+	for (const Pipe &pipe : quiet) {
+		entries.push_back({pipe.reader, POLLIN, 0});
+	}
+
+	// WHEN: one gets data at any moment of that wait, and another thread begins to wait for something else of a quiet one
+	std::atomic<int> round{0};
+	const conformance::Thread other([&] {
+		const int shared = quiet.back().reader;
+
+		for (int i = 1; i <= kRounds; i++)
+		{
+			while (round < i) {
+				std::this_thread::yield();
+			}
+
+			conformance::spin(short_time(i, 0.3));
+			EXPECT_EQ(write(active.writer, "x", 1), 1);
+			EXPECT_EQ(events_of(shared, POLLPRI, 1), 0);
+		}
+	});
+
+	// THEN: the data always ends the wait
+	double longest = 0;
+
+	for (int i = 1; i <= kRounds && longest < 2000; i++) {
+		const Stopwatch time;
+		round = i;
+		EXPECT_EQ(poll(entries.data(), static_cast<nfds_t>(entries.size()), 4000), 1);
+		longest = std::max(longest, time.ms());
+		char byte;
+		EXPECT_EQ(read(active.reader, &byte, 1), 1);
+	}
+
+	EXPECT_LT(longest, 2000);
+	round = kRounds;
 }
 
 #ifndef LACKS_PPOLL

@@ -1,35 +1,7 @@
-/****************************************************************************
- *
- *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
- *
- *   Redistribution and use in source and binary forms, with or without
- *   modification, are permitted provided that the following conditions
- *   are met:
- *
- *   1. Redistributions of source code must retain the above copyright
- *      notice, this list of conditions and the following disclaimer.
- *   2. Redistributions in binary form must reproduce the above copyright
- *      notice, this list of conditions and the following disclaimer in
- *      the documentation and/or other materials provided with the
- *      distribution.
- *   3. Neither the name PX4 nor the names of its contributors may be
- *      used to endorse or promote products derived from this software
- *      without specific prior written permission.
- *
- *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
- *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
- *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
- *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
- *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
- *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
- *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
- *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
- *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
- *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- *   POSSIBILITY OF SUCH DAMAGE.
- *
- ****************************************************************************/
+/*
+ * Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
 
 /**
  * @file test_semaphore.cpp
@@ -61,14 +33,14 @@ namespace
 struct Semaphore {
 	explicit Semaphore(unsigned count) { EXPECT_EQ(sem_init(&value, 0, count), 0); }
 	~Semaphore() { EXPECT_EQ(sem_destroy(&value), 0); }
-	sem_t *operator&() { return &value; }
+	operator sem_t *() { return &value; }
 	sem_t value;
 };
 
 int count_of(Semaphore &semaphore)
 {
 	int count = -1;
-	EXPECT_EQ(sem_getvalue(&semaphore, &count), 0);
+	EXPECT_EQ(sem_getvalue(semaphore, &count), 0);
 	return count;
 }
 
@@ -81,18 +53,18 @@ TEST(Semaphore, CountsPostsAndWaits)
 	EXPECT_EQ(count_of(semaphore), 2);
 
 	// WHEN: both are taken
-	EXPECT_EQ(sem_wait(&semaphore), 0);
-	EXPECT_EQ(sem_trywait(&semaphore), 0);
+	EXPECT_EQ(sem_wait(semaphore), 0);
+	EXPECT_EQ(sem_trywait(semaphore), 0);
 	EXPECT_EQ(count_of(semaphore), 0);
 
 	// THEN: there is no third one
-	EXPECT_ERRNO(sem_trywait(&semaphore), EAGAIN);
+	EXPECT_ERRNO(sem_trywait(semaphore), EAGAIN);
 	EXPECT_EQ(count_of(semaphore), 0);
 
 	// WHEN: units come back
-	EXPECT_EQ(sem_post(&semaphore), 0);
-	EXPECT_EQ(sem_post(&semaphore), 0);
-	EXPECT_EQ(sem_post(&semaphore), 0);
+	EXPECT_EQ(sem_post(semaphore), 0);
+	EXPECT_EQ(sem_post(semaphore), 0);
+	EXPECT_EQ(sem_post(semaphore), 0);
 	EXPECT_EQ(count_of(semaphore), 3);
 }
 
@@ -104,10 +76,10 @@ TEST(Semaphore, HasAnUpperLimit)
 
 	Semaphore semaphore(SEM_VALUE_MAX);
 	EXPECT_EQ(count_of(semaphore), SEM_VALUE_MAX);
-	EXPECT_ERRNO(sem_post(&semaphore), EOVERFLOW);
+	EXPECT_ERRNO(sem_post(semaphore), EOVERFLOW);
 	EXPECT_EQ(count_of(semaphore), SEM_VALUE_MAX);
-	EXPECT_EQ(sem_trywait(&semaphore), 0);
-	EXPECT_EQ(sem_post(&semaphore), 0);
+	EXPECT_EQ(sem_trywait(semaphore), 0);
+	EXPECT_EQ(sem_post(semaphore), 0);
 }
 
 TEST(Semaphore, WaitBlocksUntilAPost)
@@ -117,9 +89,9 @@ TEST(Semaphore, WaitBlocksUntilAPost)
 	Thread other([&] {
 		std::this_thread::sleep_for(std::chrono::milliseconds(50));
 		posted = true;
-		EXPECT_EQ(sem_post(&semaphore), 0);
+		EXPECT_EQ(sem_post(semaphore), 0);
 	});
-	EXPECT_EQ(sem_wait(&semaphore), 0);
+	EXPECT_EQ(sem_wait(semaphore), 0);
 	EXPECT_TRUE(posted);
 }
 
@@ -130,17 +102,18 @@ TEST(Semaphore, EachPostLetsOneThreadPass)
 	Semaphore semaphore(0);
 	std::atomic<int> passed{0};
 	std::vector<Thread> threads;
+	threads.reserve(kThreads);
 
 	for (int i = 0; i < kThreads; i++) {
 		threads.emplace_back([&] {
-			EXPECT_EQ(sem_wait(&semaphore), 0);
+			EXPECT_EQ(sem_wait(semaphore), 0);
 			passed++;
 		});
 	}
 
 	// WHEN: units arrive one by one
 	for (int i = 1; i <= kThreads; i++) {
-		EXPECT_EQ(sem_post(&semaphore), 0);
+		EXPECT_EQ(sem_post(semaphore), 0);
 		const Stopwatch time;
 
 		while (passed < i && time.seconds() < 20) {
@@ -164,7 +137,7 @@ TEST(Semaphore, NoUnitIsLostOrInvented)
 		threads.emplace_back([&] {
 			for (int i = 0; i < kUnits; i++)
 			{
-				EXPECT_EQ(sem_post(&semaphore), 0);
+				EXPECT_EQ(sem_post(semaphore), 0);
 			}
 		});
 		threads.emplace_back([ &, t] {
@@ -172,7 +145,7 @@ TEST(Semaphore, NoUnitIsLostOrInvented)
 			{
 				const timespec soon = in_ms(CLOCK_REALTIME, 0.1);
 
-				if ((t % 2 ? sem_timedwait(&semaphore, &soon) : sem_wait(&semaphore)) == 0) {
+				if ((t % 2 ? sem_timedwait(semaphore, &soon) : sem_wait(semaphore)) == 0) {
 					taken++;
 					i++;
 
@@ -252,34 +225,34 @@ TEST_P(SemaphoreTimeout, GivesUpAtTheDeadlineButNeverBefore)
 		for (int i = 0; i < 5; i++) {
 			const timespec deadline = in_ms(clock, ms);
 			const Stopwatch time;
-			EXPECT_ERRNO(wait(&semaphore, &deadline), ETIMEDOUT);
+			EXPECT_ERRNO(wait(semaphore, &deadline), ETIMEDOUT);
 			EXPECT_TRUE(reached(clock, deadline)) << ms;
 			EXPECT_LT(time.ms(), 2000);
 		}
 	}
 
 	const timespec past = in_ms(clock, -1000);
-	EXPECT_ERRNO(wait(&semaphore, &past), ETIMEDOUT);
+	EXPECT_ERRNO(wait(semaphore, &past), ETIMEDOUT);
 	EXPECT_EQ(count_of(semaphore), 0);
 
 	for (long wrong : {-1L, 1000000000L}) {
 		timespec invalid = in_ms(clock, 1000);
 		invalid.tv_nsec = wrong;
-		EXPECT_ERRNO(wait(&semaphore, &invalid), EINVAL);
+		EXPECT_ERRNO(wait(semaphore, &invalid), EINVAL);
 	}
 
 	// WHEN: a unit is there
 	// THEN: the time does not matter
-	EXPECT_EQ(sem_post(&semaphore), 0);
-	EXPECT_EQ(wait(&semaphore, &past), 0);
+	EXPECT_EQ(sem_post(semaphore), 0);
+	EXPECT_EQ(wait(semaphore, &past), 0);
 
 	// WHEN: a unit arrives during the wait
 	Thread other([&] {
 		std::this_thread::sleep_for(std::chrono::milliseconds(20));
-		EXPECT_EQ(sem_post(&semaphore), 0);
+		EXPECT_EQ(sem_post(semaphore), 0);
 	});
 	const timespec deadline = in_ms(clock, 10000);
-	EXPECT_EQ(wait(&semaphore, &deadline), 0);
+	EXPECT_EQ(wait(semaphore, &deadline), 0);
 	EXPECT_FALSE(reached(clock, deadline));
 }
 
@@ -290,8 +263,8 @@ TEST(Semaphore, ClockwaitRefusesOtherClocks)
 {
 	Semaphore semaphore(0);
 	const timespec deadline = in_ms(CLOCK_MONOTONIC, 1000);
-	EXPECT_ERRNO(sem_clockwait(&semaphore, CLOCK_PROCESS_CPUTIME_ID, &deadline), EINVAL);
-	EXPECT_ERRNO(sem_clockwait(&semaphore, conformance::kNoClock, &deadline), EINVAL);
+	EXPECT_ERRNO(sem_clockwait(semaphore, CLOCK_PROCESS_CPUTIME_ID, &deadline), EINVAL);
+	EXPECT_ERRNO(sem_clockwait(semaphore, conformance::kNoClock, &deadline), EINVAL);
 }
 #endif
 
