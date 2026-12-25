@@ -85,7 +85,9 @@ if(APPLE)
 elseif(WIN32)
 	set_target_properties(px4_embed PROPERTIES PREFIX "") # px4_embed.dll with every compiler
 
-	if(NOT MSVC)
+	if(MSVC)
+		target_link_options(px4_embed PRIVATE LINKER:/Brepro LINKER:/INCREMENTAL:NO LINKER:/OPT:REF LINKER:/OPT:ICF) # as px4.exe
+	else()
 		# Visual C++ makes its import library from this: lib /def:px4_embed.def /machine:x64
 		target_link_options(px4_embed PRIVATE LINKER:--output-def,${CMAKE_BINARY_DIR}/bin/px4_embed.def)
 
