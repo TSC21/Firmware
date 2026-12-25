@@ -46,34 +46,43 @@
 
 #if !defined(_MSC_VER) || defined(__clang__)
 #error "gnu_extensions.h is for cl.exe, the other compilers have these extensions"
+#elif _MSVC_TRADITIONAL
+#error "gnu_extensions.h needs /Zc:preprocessor"
 #endif
 
 /****************************************************************************
  * __attribute__((name)), one name at a time
  ****************************************************************************/
 
+// Takes what the entry PX4_ATTRIBUTE_<name> says, or the message if there is no such entry
 #define __attribute__(name) PX4_ATTRIBUTE name
-#define PX4_ATTRIBUTE(name) PX4_ATTRIBUTE_ ## name
+#define PX4_ATTRIBUTE(name) PX4_SELECT(PX4_ATTRIBUTE_ ## name, \
+				       ; static_assert(0, "gnu_extensions.h has no entry for the attribute " #name))
+#define PX4_SELECT(...) PX4_SECOND(__VA_ARGS__, )
+#define PX4_SECOND(first, second, ...) second
+#define PX4_ENTRY(...) , __VA_ARGS__
 
 // These help the compiler to find mistakes, which the builds with GCC and Clang do
-#define PX4_ATTRIBUTE_deprecated(text)
-#define PX4_ATTRIBUTE_format(kind, text, first)
-#define PX4_ATTRIBUTE_unused
+#define PX4_ATTRIBUTE_deprecated(text) PX4_ENTRY()
+#define PX4_ATTRIBUTE_format(kind, text, first) PX4_ENTRY()
+#define PX4_ATTRIBUTE_unused PX4_ENTRY(__pragma(warning(suppress : 4100 4189 4505)))
 
 // windows.cmake exports what a module that is loaded at run time can use
-#define PX4_ATTRIBUTE_visibility(name)
+#define PX4_ATTRIBUTE_visibility(name) PX4_ENTRY()
 
 // A weak function that no board defines may be declared, but not used: the linker reports it
-#define PX4_ATTRIBUTE_weak
+#define PX4_ATTRIBUTE_weak PX4_ENTRY()
 
-#define PX4_ATTRIBUTE_always_inline __forceinline
-#define PX4_ATTRIBUTE_noinline __declspec(noinline)
+#define PX4_ATTRIBUTE_always_inline PX4_ENTRY(__pragma(warning(suppress : 4141)) __forceinline)
+#define PX4_ATTRIBUTE_noinline PX4_ENTRY(__declspec(noinline))
 
 // cl.exe can't pack a struct with an attribute, only with a #pragma. Behind a struct, the attribute checks
 // that the #pragma is there: `struct Name { ... } __attribute__((packed));`. In all other places it is a
-// syntax error. The build defines it as nothing for files of a library where the layout doesn't matter
-#ifndef PX4_ATTRIBUTE_packed
-#define PX4_ATTRIBUTE_packed PX4_CHECK_PACKED(__COUNTER__)
+// syntax error. The build turns the check off for a library where the layout doesn't matter
+#ifdef PX4_IGNORE_PACKED
+#define PX4_ATTRIBUTE_packed PX4_ENTRY()
+#else
+#define PX4_ATTRIBUTE_packed PX4_ENTRY(PX4_CHECK_PACKED(__COUNTER__))
 #endif
 #define PX4_ATTRIBUTE___packed__ PX4_ATTRIBUTE_packed
 #define PX4_CHECK_PACKED(number) PX4_CHECK_PACKED_(number)
