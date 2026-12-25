@@ -69,11 +69,24 @@
 #define PX4_ATTRIBUTE_always_inline __forceinline
 #define PX4_ATTRIBUTE_noinline __declspec(noinline)
 
-// Without it a struct has another layout, so this is an error (C2485) with a hint above it
-#define PX4_ATTRIBUTE_packed \
-	__pragma(message("cl.exe can't pack a struct with an attribute, use #pragma pack(push, 1) and #pragma pack(pop)")) \
-	__declspec(packed)
+// cl.exe can't pack a struct with an attribute, only with a #pragma. Behind a struct, the attribute checks
+// that the #pragma is there: `struct Name { ... } __attribute__((packed));`. In all other places it is a
+// syntax error. The build defines it as nothing for files of a library where the layout doesn't matter
+#ifndef PX4_ATTRIBUTE_packed
+#define PX4_ATTRIBUTE_packed PX4_CHECK_PACKED(__COUNTER__)
+#endif
 #define PX4_ATTRIBUTE___packed__ PX4_ATTRIBUTE_packed
+#define PX4_CHECK_PACKED(number) PX4_CHECK_PACKED_(number)
+#define PX4_CHECK_PACKED_(number) \
+	; struct px4_packed_ ## number { char a; int b; }; \
+	static_assert(sizeof(struct px4_packed_ ## number) == 5, \
+		      "cl.exe needs #pragma pack(push, 1) and #pragma pack(pop) around this struct")
+
+#ifdef _WIN64
+#define __SIZEOF_POINTER__ 8
+#else
+#define __SIZEOF_POINTER__ 4
+#endif
 
 /****************************************************************************
  * __atomic_*(), sequentially consistent whatever order the caller asks for
