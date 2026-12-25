@@ -1,0 +1,75 @@
+name: Old Windows guides, documentation
+
+# Fork only. PX4's own checks for a documentation change: prettier, the link checker before and after, and the site.
+
+on:
+  push:
+    branches: ['ci/old-guides-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  links:
+    name: prettier and links
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-node@v6
+        with: {node-version: 20}
+      - name: Prettier on the changed pages
+        run: |
+          git diff --name-only 8fe762a4514b410efb20b5c9d3b86a7601638aaf 4908b3b4824956bd29cbd6a227eb055725066528 -- docs/en | tee changed.txt
+          cd docs && npx --yes prettier@3.8.3 --check $(sed 's|^docs/||' ../changed.txt)
+      - name: Links before and after
+        run: |
+          npm -g install markdown_link_checker_sc@0.0.144
+          for c in 8fe762a4514b410efb20b5c9d3b86a7601638aaf 4908b3b4824956bd29cbd6a227eb055725066528; do
+            git checkout -q $c
+            markdown_link_checker_sc -r "$PWD" -d docs -e en -i assets -u docs.px4.io/main/ > /tmp/links-$c.txt 2>&1 || true
+            echo "$c: $(wc -l < /tmp/links-$c.txt) lines"
+          done
+          echo "--- difference, < before, > after"; diff /tmp/links-8fe762a4514b410efb20b5c9d3b86a7601638aaf.txt /tmp/links-4908b3b4824956bd29cbd6a227eb055725066528.txt || true
+          echo "--- mentions of the old pages after the change"; grep -n -i 'windows_cygwin\|windows_vm\|virtual_machine' /tmp/links-4908b3b4824956bd29cbd6a227eb055725066528.txt || echo none
+          git grep -n -i 'dev_env_windows_cygwin\|dev_env_windows_vm' 4908b3b4824956bd29cbd6a227eb055725066528 -- docs/en || echo "no link to them in docs/en"
+          git grep -n -i 'cygwin_toolchain_installer\|jmavsim_windows_cygwin' 4908b3b4824956bd29cbd6a227eb055725066528 -- docs | cut -c1-160 || true
+  site:
+    name: site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - run: rm -rf docs/ko docs/uk docs/zh   # the English guide is enough here
+      - uses: actions/setup-node@v6
+        with: {node-version: 20}
+      - run: yarn install --frozen-lockfile --cwd ./docs
+      - name: Build with VitePress
+        working-directory: docs
+        env: {BRANCH_NAME: main, NODE_OPTIONS: '--max-old-space-size=12288'}
+        run: npx vitepress build . 2>&1 | tail -30
+      - name: What the reader gets
+        working-directory: docs/.vitepress/dist/en
+        run: |
+          ls dev_setup | grep -i windows
+          for p in dev_env_windows_cygwin dev_env_windows_cygwin_packager_setup dev_env_windows_vm; do echo "$p: $(wc -c < dev_setup/$p.html) bytes"; grep -o 'title>[^<]*<' dev_setup/$p.html | head -1; done
+          grep -o 'id="virtual_machine"' dev_setup/dev_env_linux_ubuntu.html
+          python3 - <<'PY'
+          import re,html
+          s=open('dev_setup/dev_env_linux_ubuntu.html',encoding='utf-8').read()
+          i=s.index('id="virtual_machine"'); t=re.sub(r'<[^>]+>','',s[i:i+7000]); print(html.unescape(t)[:2600])
+          PY
+          grep -c 'dev_env_windows_cygwin' advanced/community_supported_dev_env.html || echo "no Cygwin link in the navigation"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pages
+          path: |
+            docs/.vitepress/dist/en/dev_setup/dev_env_linux_ubuntu.html
+            docs/.vitepress/dist/en/advanced/community_supported_dev_env.html
+            docs/.vitepress/dist/en/dev_setup/dev_env_windows_*.html
