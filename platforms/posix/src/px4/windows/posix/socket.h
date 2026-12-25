@@ -143,9 +143,12 @@ void start_winsock();
 void end_winsock();
 
 /**
- * The last thing that a program does. If it ended while one of its threads sends, the server of Wine would
- * keep the socket, and with it the port, until it ends itself (server/async.c of Wine 11: async_destroy()
- * does not give back the reference of the request). So a second px4 could not use the ports of the first.
+ * The last thing that a program does. Windows resets the connections that a process leaves open, and the peer
+ * loses what it has not read yet. If they are closed, Windows sends everything, also after the end of the process.
+ *
+ * And if a program ended while one of its threads sends, the server of Wine would keep the socket, and with it
+ * the port, until it ends itself (server/async.c of Wine 11: async_destroy() does not give back the reference
+ * of the request). So a second px4 could not use the ports of the first.
  */
 void stop_internet_sockets();
 
