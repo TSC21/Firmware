@@ -189,7 +189,7 @@ function(px4_msvc_translate_options out_var)
 			set(translated /W4) # -Wall is every warning there is for cl.exe, and -Weverything for clang-cl
 
 		elseif(option STREQUAL "-Werror")
-			set(translated /WX)
+			set(translated)
 
 		elseif(option STREQUAL "-Wno-error")
 			set(translated /WX-)

@@ -1,0 +1,46 @@
+# Fork only, never part of a pull request. start.sh puts it on a branch ci/toolchains.
+#
+# Does the guide work for a newcomer? Every job creates a standard user on a clean machine, who types
+# the commands of the guide: see newcomer.ps1. The table is in the summary of the run.
+name: Toolchains for newcomers
+on:
+  push:
+    branches: ['ci/toolchains*']
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  newcomer:
+    name: ${{ matrix.toolchain }}-${{ matrix.os }}${{ matrix.suffix }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {toolchain: gcc, os: windows-2022, install: script}
+          - {toolchain: gcc, os: windows-2022, install: script, suffix: -space, folder: 'C:\First Last\px4'}
+          - {toolchain: msvc, os: windows-2022, install: script}
+          - {toolchain: clang, os: windows-2022, install: script}
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      # The scripts of the experiment. The newcomer clones PX4 himself
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Follow the guide as a standard user
+        run: >
+          .\Tools\ci\probe\newcomer.ps1 -Toolchain ${{ matrix.toolchain }} -Install ${{ matrix.install }}
+          -Repository https://github.com/${{ github.repository }}.git -Branch ${{ github.ref_name }}
+          -Folder '${{ matrix.folder || 'C:\px4' }}' ${{ matrix.options }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: newcomer-${{ matrix.toolchain }}-${{ matrix.os }}${{ matrix.suffix }}
+          path: newcomer-logs
