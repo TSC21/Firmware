@@ -244,6 +244,17 @@ bool SerialPort::set_up()
 		return false; // LCOV_EXCL_LINE -- it is no serial port
 	}
 
+	// A new terminal has 8 bits, no parity, one stop bit and no flow control, and MAVLink and uXRCE-DDS rely on that.
+	// A port has what the last program has left, and at first the default of its driver, which can be 7 bits
+	settings.ByteSize = 8;
+	settings.Parity = NOPARITY;
+	settings.fParity = FALSE;
+	settings.StopBits = ONESTOPBIT;
+	settings.fOutxCtsFlow = FALSE;
+	settings.fRtsControl = RTS_CONTROL_ENABLE;
+	settings.fOutX = FALSE;
+	settings.fInX = FALSE;
+
 	settings.fBinary = TRUE;
 	settings.fAbortOnError = FALSE; // otherwise a byte with an error stops the port until ClearCommError()
 	settings.fNull = FALSE;
@@ -251,7 +262,6 @@ bool SerialPort::set_up()
 	settings.fOutxDsrFlow = FALSE;
 	settings.fDsrSensitivity = FALSE;
 	settings.fDtrControl = DTR_CONTROL_ENABLE;
-	settings.fRtsControl = settings.fRtsControl == RTS_CONTROL_HANDSHAKE ? RTS_CONTROL_HANDSHAKE : RTS_CONTROL_ENABLE;
 
 	// ReadFile() returns at once with the bytes that are there, WriteFile() has no limit
 	COMMTIMEOUTS timeouts{MAXDWORD, 0, 0, 0, 0};
