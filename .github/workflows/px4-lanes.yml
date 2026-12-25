@@ -1,0 +1,150 @@
+name: PX4 on Windows lanes
+
+# Fork only, pushed by tools/win-build. Builds PX4 itself on Windows, lists every compile error and,
+# when px4.exe exists, starts SIH, flies at 1x and 5x, uses the clients and shuts down.
+
+on:
+  push:
+    branches: ['ci/build-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PX4_SBOM_DISABLE: 1
+
+jobs:
+  native:
+    name: ${{ matrix.lane }}
+    if: ${{ true }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy: {fail-fast: false, matrix: {lane: [gcc, cl, clang-cl]}}
+    env:
+      PX4_TOOLCHAIN: ${{ fromJSON('{"gcc":"gcc","cl":"msvc","clang-cl":"clang","clang-gnu":"clang"}')[matrix.lane] }}
+      BUILD: build/px4_sitl_sih${{ fromJSON('{"gcc":"","cl":"_msvc","clang-cl":"_clang","clang-gnu":"_clang_gnu"}')[matrix.lane] }}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - uses: actions/cache@v5
+        with:
+          path: |
+            Tools/setup/windows/.pixi
+            ~/AppData/Local/ccache
+          key: px4-lanes-${{ matrix.lane }}-${{ hashFiles('Tools/setup/windows/pixi.lock') }}-${{ github.run_id }}
+          restore-keys: px4-lanes-${{ matrix.lane }}-${{ hashFiles('Tools/setup/windows/pixi.lock') }}-
+      - name: Setup of the guide
+        shell: cmd
+        run: |
+          if exist Tools\setup\windows.bat (call Tools\setup\windows.bat ${{ env.PX4_TOOLCHAIN }}) else (powershell -ExecutionPolicy Bypass -c "irm -useb https://pixi.sh/install.ps1 | iex" && "%USERPROFILE%\.pixi\bin\pixi" install --locked -e ${{ env.PX4_TOOLCHAIN == 'gcc' && 'default' || env.PX4_TOOLCHAIN }} -m Tools\setup\windows)
+      - name: Build, every error
+        shell: cmd
+        env: {CCACHE_MAXSIZE: 700M}
+        run: |
+          set args=
+          rem Clang with GCC's command line and the ABI of Visual C++, as the Gazebo work of #30204 uses it
+          if "${{ matrix.lane }}"=="clang-gnu" set args=BUILD_DIR_SUFFIX=_clang_gnu "CMAKE_ARGS=-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++"
+          echo @make px4_sitl_sih "j=5 -k 0" %args% > %RUNNER_TEMP%\build.cmd
+          if exist make.bat (call make.bat px4_sitl_sih "j=5 -k 0" %args% > build.log 2>&1) else ("%USERPROFILE%\.pixi\bin\pixi" run -e ${{ env.PX4_TOOLCHAIN == 'gcc' && 'default' || env.PX4_TOOLCHAIN }} -m Tools\setup\windows cmd /c %RUNNER_TEMP%\build.cmd > build.log 2>&1)
+          set code=%ERRORLEVEL%
+          python Tools\ci\probe\build_errors.py build.log
+          exit /b %code%
+      - name: Fly at 1x and 5x
+        shell: cmd
+        run: |
+          python -m pip install -q pymavlink psutil
+          set bad=0
+          for %%s in (1 5) do python Tools\ci\probe\flight_probe.py --lane ${{ matrix.lane }} --speed %%s --px4 %GITHUB_WORKSPACE%\%BUILD%\bin\px4.exe --etc %GITHUB_WORKSPACE%\%BUILD%\etc --rundir %RUNNER_TEMP%\probe-%%s --out %RUNNER_TEMP%\probe-%%s.json || set bad=1
+          exit /b %bad%
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-log-${{ matrix.lane }}
+          path: build.log
+          if-no-files-found: ignore
+
+  mingw:
+    name: mingw-cross
+    if: ${{ true }}
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - run: git config --system --add safe.directory '*' && apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update -qq && apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y -qq --no-install-recommends g++-mingw-w64-x86-64-posix
+      - uses: actions/cache@v5
+        with:
+          path: ~/.cache/ccache
+          key: px4-lanes-mingw-${{ github.run_id }}
+          restore-keys: px4-lanes-mingw-
+      - name: Build, every error
+        env: {CCACHE_MAXSIZE: 700M}
+        run: |
+          code=0; make px4_sitl_mingw j="5 -k 0" > build.log 2>&1 || code=$?
+          python3 Tools/ci/probe/build_errors.py build.log
+          exit $code
+      - run: sed -n "s/^alias [^=]*='\(px4-[^ ]*\) .*/\1/p" build/px4_sitl_mingw/bin/px4-alias.sh > build/px4_sitl_mingw/px4_commands.txt && wc -l build/px4_sitl_mingw/px4_commands.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: px4-mingw
+          path: |
+            build/px4_sitl_mingw/bin/px4.exe
+            build/px4_sitl_mingw/bin/px4-alias.sh
+            build/px4_sitl_mingw/px4_commands.txt
+            build/px4_sitl_mingw/etc
+            Tools/ci/probe
+
+  mingw-windows:
+    name: mingw-on-windows
+    needs: mingw
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: px4-mingw, path: up}
+      - name: Fly at 1x and 5x
+        shell: cmd
+        run: |
+          python -m pip install -q pymavlink psutil
+          cd up\build\px4_sitl_mingw\bin
+          for /f %%n in (..\px4_commands.txt) do mklink /H %%n.exe px4.exe > nul
+          cd %GITHUB_WORKSPACE%\up
+          set bad=0
+          for %%s in (1 5) do python Tools\ci\probe\flight_probe.py --lane mingw-on-windows --speed %%s --px4 %GITHUB_WORKSPACE%\up\build\px4_sitl_mingw\bin\px4.exe --etc %GITHUB_WORKSPACE%\up\build\px4_sitl_mingw\etc --rundir %RUNNER_TEMP%\probe-%%s --out %RUNNER_TEMP%\probe-%%s.json || set bad=1
+          exit /b %bad%
+
+  mingw-wine:
+    name: wine-${{ matrix.wine }}
+    needs: mingw
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy: {fail-fast: false, matrix: {wine: [ubuntu-9, stable]}}
+    env: {WINEDEBUG: -all}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: px4-mingw, path: up}
+      - if: matrix.wine == 'ubuntu-9'
+        run: sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update && sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends wine wine64
+      - if: matrix.wine == 'stable'
+        timeout-minutes: 8
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo mkdir -pm755 /etc/apt/keyrings
+          sudo wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
+          sudo wget -qNP /etc/apt/sources.list.d/ https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update && sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --install-recommends winehq-stable
+      - run: wine --version && wineboot -i && wine cmd /c 'echo %TEMP%'
+      - name: Fly at 1x and 5x
+        run: |
+          pip install --break-system-packages -q pymavlink psutil
+          cd up; (cd build/px4_sitl_mingw/bin; chmod +x px4.exe; while read -r n; do ln px4.exe "${n%$'\r'}.exe"; done < ../px4_commands.txt)
+          # Wine 9 has no symbolic links, so the one that px4 makes at its start comes from the host
+          if [ ${{ matrix.wine }} = ubuntu-9 ]; then for s in 1 5; do mkdir -p $RUNNER_TEMP/probe-$s; ln -s $PWD/build/px4_sitl_mingw/etc $RUNNER_TEMP/probe-$s/etc; done; fi
+          bad=0
+          for s in 1 5; do python3 Tools/ci/probe/flight_probe.py --lane wine-${{ matrix.wine }} --wrapper wine --speed $s --px4 "$PWD/build/px4_sitl_mingw/bin/px4.exe" --etc "$PWD/build/px4_sitl_mingw/etc" --rundir $RUNNER_TEMP/probe-$s --out $RUNNER_TEMP/probe-$s.json || bad=1; done
+          exit $bad
