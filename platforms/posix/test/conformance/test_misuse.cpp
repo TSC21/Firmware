@@ -472,7 +472,7 @@ TEST(TcpMisuse, AConnectionIsMadeInOneOrder)
 	// WHEN: the address is one that a connection cannot have
 	sockaddr_in everybody = conformance::loopback(9);
 	everybody.sin_addr.s_addr = htonl(INADDR_BROADCAST);
-	EXPECT_EQ(connect_to(Fd{socket(AF_INET, SOCK_STREAM, 0)}, everybody), -1);
+	EXPECT_ERRNO(connect_to(Fd{socket(AF_INET, SOCK_STREAM, 0)}, everybody), {ENETUNREACH, EADDRNOTAVAIL, EHOSTUNREACH, EACCES, EAFNOSUPPORT});
 
 	// WHEN: nobody answers. The address is one for documentation, which no computer has
 	const Fd patient{socket(AF_INET, SOCK_STREAM, 0)};
