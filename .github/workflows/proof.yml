@@ -1,0 +1,65 @@
+name: Proof of the socket fixes on real Windows
+# Fork only, never part of a pull request
+on:
+  push:
+    branches: ['ci/flight-*']
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1, submodules: false, persist-credentials: false}
+      - run: sudo apt-get -o Acquire::Retries=5 update -qq && sudo apt-get install -y -qq --no-install-recommends ninja-build g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix
+      - run: |
+          mkdir up; X=x86_64-w64-mingw32-g++-posix; P=$PWD/platforms/posix; I=$P/src/px4/windows/include
+          make_one() {
+            cmake -S platforms/posix/test/conformance -B c -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$P/cmake/Toolchain-x86_64-w64-mingw32.cmake" > cmake.log || { cat cmake.log; exit 1; }
+            cmake --build c --target unit-test_socket unit-test_windows_descriptors unit-test_pipe unit-test_poll unit-test_misuse > build.log || { tail -40 build.log; exit 1; }
+            $X -std=c++17 -O2 -D_CRT_DECLARE_NONSTDC_NAMES=0 -DNO_OLDNAMES -D__USE_MINGW_ANSI_STDIO=1 -isystem $I/mingw -isystem $I lab/sendcost.cpp $(find c -name utf8_manifest.o) $(find c -name libpx4_windows_posix.a) -static -no-pthread -lbcrypt -liphlpapi -lntdll -lsynchronization -luserenv -lws2_32 -o up/sendcost-$1.exe
+          }
+          make_one new; cp $(find c -name 'unit-test_*.exe') up/; cp lab/internet_socket-before.cpp $P/src/px4/windows/posix/internet_socket.cpp; make_one before; ls -la up
+      - uses: actions/upload-artifact@v7
+        with: {name: up, path: up}
+  facts:
+    needs: build
+    name: facts-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy: {fail-fast: false, matrix: {os: [windows-2022, windows-2025]}}
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: up, path: up}
+      - working-directory: up
+        run: |
+          for t in socket windows_descriptors pipe poll misuse; do echo "=== $t"; ./unit-test_$t.exe 2>&1 | tr -d '\r' | grep -aE "AfterItsEnd.*ms\)|ZeroAddress.*ms\)|PASSED|FAILED|STUCK|Failure|SKIPPED" | grep -v "^\[ RUN" || true; done
+          for i in 1 2; do for v in before new; do echo "=== sendcost, $v"; ./sendcost-$v.exe | tr -d '\r'; done; done
+  stress:
+    needs: build
+    name: stress-${{ matrix.part }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy: {fail-fast: false, matrix: {part: [1, 2, 3, default-ports]}}
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: up, path: up}
+      - if: matrix.part != 'default-ports'
+        run: netsh int ipv4 set dynamicport tcp start=10000 num=55535 && netsh int ipv4 show dynamicport tcp
+      - working-directory: up
+        run: |
+          end=$((SECONDS + ${{ matrix.part == 'default-ports' && 300 || 700 }})); round=0
+          while [ $SECONDS -lt $end ]; do
+            round=$((round+1))
+            for i in 1 2 3 4; do ./unit-test_socket.exe --gtest_filter='Stream.TransfersMegabytesUnchanged' --gtest_repeat=100 --gtest_brief=1 > out.$round.$i 2>&1 || echo "exit $?" >> out.$round.$i & done; wait
+          done
+          echo "ROUNDS $round with 4 programs of 100 repetitions each"
+          echo "STUCK in $(grep -l STUCK out.* | wc -l), FAILED in $(grep -l FAILED out.* | wc -l), any bad exit in $(grep -l '^exit' out.* | wc -l) of $((round * 4)) programs"
+          cat out.* | tr -d '\r' | grep -aE "Which is|requested|in use|errno|refused|Error" | sort | uniq -c | sort -rn | head -8 || true
+          netstat -an -p tcp | grep -c TIME_WAIT || true
