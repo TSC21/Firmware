@@ -50,6 +50,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <sys/uio.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -233,6 +234,27 @@ private:
 	std::string _output;
 	std::thread _reader;
 };
+
+/** Runs a child without a console and without streams, as a service can. Returns its exit code. */
+DWORD run_detached(const std::string &child)
+{
+	std::string line = "\"" + conformance::program() + "\" --child " + child;
+	STARTUPINFOA start{};
+	start.cb = sizeof(start);
+	PROCESS_INFORMATION process{};
+	DWORD code = STILL_ACTIVE;
+
+	if (!CreateProcessA(nullptr, &line[0], nullptr, nullptr, FALSE, DETACHED_PROCESS, nullptr, nullptr, &start, &process)) {
+		ADD_FAILURE() << "error " << GetLastError() << " of " << line;
+		return code;
+	}
+
+	EXPECT_EQ(WaitForSingleObject(process.hProcess, 30000), WAIT_OBJECT_0);
+	EXPECT_TRUE(GetExitCodeProcess(process.hProcess, &code));
+	CloseHandle(process.hThread);
+	CloseHandle(process.hProcess);
+	return code;
+}
 
 void say(const std::string &text) { EXPECT_EQ(write(STDOUT_FILENO, text.data(), text.size()), static_cast<ssize_t>(text.size())); }
 
@@ -490,23 +512,43 @@ CHILD(without_console)
 	return findings.result();
 }
 
+CHILD(without_streams)
+{
+	// WHEN: it opens files and prints something
+	Findings findings;
+	std::vector<Fd> files;
+	files.reserve(3);
+
+	for (const char *name : {"one", "two", "three"}) {
+		files.emplace_back(open((args.at(0) + "/" + name).c_str(), O_CREAT | O_RDWR, 0600));
+	}
+
+	printf("PX4 starting.\n");
+	fprintf(stderr, "ERROR\n");
+	fflush(stdout);
+
+	// THEN: the files have other numbers than the streams, and the text is in none of them
+	for (const Fd &file : files) {
+		struct stat status {};
+		CHECK_IN_CHILD(file > STDERR_FILENO);
+		CHECK_IN_CHILD(fstat(file, &status) == 0 && status.st_size == 0);
+	}
+
+	char data;
+	CHECK_IN_CHILD(read(STDIN_FILENO, &data, 1) == 0);
+	return findings.result();
+}
+
 TEST(WindowsConsole, NeedNotExist)
 {
-	// WHEN: a program has none, as one that a service starts
-	std::string line = "\"" + conformance::program() + "\" --child without_console";
-	STARTUPINFOA start{};
-	start.cb = sizeof(start);
-	PROCESS_INFORMATION process{};
-	ASSERT_TRUE(CreateProcessA(nullptr, &line[0], nullptr, nullptr, FALSE, DETACHED_PROCESS, nullptr, nullptr, &start,
-				   &process)) << GetLastError();
-	DWORD code = 0;
-	EXPECT_EQ(WaitForSingleObject(process.hProcess, 30000), WAIT_OBJECT_0);
-	EXPECT_TRUE(GetExitCodeProcess(process.hProcess, &code));
-	CloseHandle(process.hThread);
-	CloseHandle(process.hProcess);
+	EXPECT_EQ(run_detached("without_console"), 0u) << "is the line of the first check that failed";
+}
 
-	// THEN: /dev/tty says so
-	EXPECT_EQ(code, 0u) << "is the line of the first check that failed";
+using WindowsStreams = conformance::TempFolder;
+
+TEST_F(WindowsStreams, NeedNotExist)
+{
+	EXPECT_EQ(run_detached("without_streams \"" + folder() + "\""), 0u) << "is the line of the first check that failed";
 }
 
 TEST(WindowsSerial, APortThatDoesNotExistIsAFileThatDoesNotExist)
