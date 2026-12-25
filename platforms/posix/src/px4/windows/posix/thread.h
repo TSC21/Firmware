@@ -265,6 +265,9 @@ enum class Handled {
 	interrupting
 };
 
+/** Whether run_signal_handlers() has something to do. */
+bool has_signals(const Thread &self);
+
 /** Runs the handlers of the signals that wait for the calling thread and that it does not block. */
 Handled run_signal_handlers(Thread &self);
 

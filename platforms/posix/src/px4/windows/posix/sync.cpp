@@ -61,8 +61,9 @@
  *    pthread_mutex_lock(), sem_wait(), pthread_cond_wait() or pthread_barrier_wait() may destroy the
  *    object and free its memory, even if the thread that has woken it is still in its call.
  *
- * Handlers of signals run while a thread waits, and then it goes on waiting. It stays in the queue in
- * the meantime. Locks of queues are held for a few memory accesses, and never two at once.
+ * Handlers of signals run while a thread waits, and then it goes on waiting. For a mutex, a read-write lock
+ * or a semaphore it leaves the queue in the meantime: the handler may wait for a thread that needs the same
+ * object, and it may end its thread. Never two locks of queues are held at once.
  */
 
 #include "thread.h"
@@ -167,20 +168,23 @@ Queue &queue_of(const void *object)
 	return queues[reinterpret_cast<uintptr_t>(object) * 0x9E3779B97F4A7C15 >> 56];
 }
 
-/** What may end the wait of a sleeper besides being woken and its deadline. */
-enum class Ends {
-	nothing,        ///< mutexes, read-write locks, barriers, once
-	cancellation,   ///< condition variables
-	also_signals    ///< semaphores
+/** What a sleeper waits for. It decides what a signal handler and a cancellation do to the wait. */
+enum class For {
+	lock,      ///< a mutex, a read-write lock, once
+	semaphore, ///< both can end the wait
+	condition, ///< a cancellation ends the wait. The sleeper stays in the queue during a handler, or it would miss a signal
+	barrier    ///< the sleeper stays in the queue during a handler, because the barrier has counted it
 };
+
+constexpr int TRY_AGAIN = -1; ///< a signal handler has run, and the sleeper has left the queue for it
 
 /**
  * Blocks the calling thread until its sleeper, which is in the queue, is woken.
  *
- * @return 0 if it was woken. Otherwise the sleeper has left the queue, and the result is ETIMEDOUT,
+ * @return 0 if it was woken. Otherwise the sleeper has left the queue, and the result is ETIMEDOUT, TRY_AGAIN,
  *         EINTR after a signal handler, or ECANCELED if the caller has to end the thread
  */
-int sleep_in(Queue &queue, Sleeper &sleeper, const Deadline &deadline, Ends ends)
+int sleep_in(Queue &queue, Sleeper &sleeper, const Deadline &deadline, For what)
 {
 	Thread &self = sleeper.thread;
 	int result = 0;
@@ -192,13 +196,19 @@ int sleep_in(Queue &queue, Sleeper &sleeper, const Deadline &deadline, Ends ends
 			return 0;
 		}
 
-		if (ends != Ends::nothing && is_cancelled(self)) {
+		if ((what == For::semaphore || what == For::condition) && is_cancelled(self)) {
 			result = ECANCELED;
 
-		} else if (const Handled handled = run_signal_handlers(self);
-			   ends == Ends::also_signals && handled != Handled::nothing
-			   && (handled == Handled::interrupting || deadline.ns != NEVER.ns)) {
-			result = EINTR; // SA_RESTART restarts sem_wait() but not sem_timedwait(), as on Linux
+		} else if (has_signals(self)) {
+			if (what == For::lock || what == For::semaphore) {
+				result = TRY_AGAIN;
+
+			} else {
+				const bool cancel_enabled = self.cancel_enabled;
+				self.cancel_enabled = false; // the thread cannot end in the handler: others would wake its stack
+				run_signal_handlers(self);
+				self.cancel_enabled = cancel_enabled;
+			}
 
 		} else if (has_passed(deadline)) {
 			result = ETIMEDOUT;
@@ -208,13 +218,24 @@ int sleep_in(Queue &queue, Sleeper &sleeper, const Deadline &deadline, Ends ends
 		}
 	}
 
-	Locked guard(queue.lock);
+	{
+		Locked guard(queue.lock);
 
-	if (sleeper.woken.load(std::memory_order_relaxed)) {
-		return 0;
+		if (sleeper.woken.load(std::memory_order_relaxed)) {
+			return 0;
+		}
+
+		queue.remove(sleeper);
 	}
 
-	queue.remove(sleeper);
+	if (result == TRY_AGAIN) {
+		const Handled handled = run_signal_handlers(self);
+
+		if (what == For::semaphore && (handled == Handled::interrupting || (handled != Handled::nothing && deadline.ns != NEVER.ns))) {
+			return EINTR; // SA_RESTART restarts sem_wait() but not sem_timedwait(), as on Linux
+		}
+	}
+
 	return result;
 }
 
@@ -342,7 +363,7 @@ int lock_mutex(pthread_mutex_t *mutex, Lock how, const Deadline &deadline)
 			queue.append(sleeper);
 		}
 
-		if (const int result = sleep_in(queue, sleeper, deadline, Ends::nothing)) {
+		if (const int result = sleep_in(queue, sleeper, deadline, For::lock); result > 0) {
 			return result;
 		}
 
@@ -574,7 +595,7 @@ int wait_cond(pthread_cond_t *cond, pthread_mutex_t *mutex, const Deadline &dead
 		queue.append(sleeper);
 	}
 	pthread_mutex_unlock(mutex);
-	const int result = sleep_in(queue, sleeper, deadline, Ends::cancellation);
+	const int result = sleep_in(queue, sleeper, deadline, For::condition);
 	const int locked = pthread_mutex_lock(mutex); // also before the cleanup handlers of a cancelled thread
 
 	if (result == ECANCELED) {
@@ -737,7 +758,12 @@ int take(sem_t *semaphore, Lock how, const Deadline &deadline)
 
 			queue.append(sleeper);
 		}
-		return sleep_in(queue, sleeper, deadline, Ends::also_signals);
+
+		if (const int result = sleep_in(queue, sleeper, deadline, For::semaphore); result != TRY_AGAIN) {
+			return result;
+		}
+
+		state = word.load(std::memory_order_relaxed);
 	}
 }
 
@@ -941,7 +967,12 @@ int lock_rwlock(pthread_rwlock_t *lock, bool writer, Lock how, const Deadline &d
 
 			queue.append(sleeper);
 		}
-		return sleep_in(queue, sleeper, deadline, Ends::nothing);
+
+		if (const int result = sleep_in(queue, sleeper, deadline, For::lock); result != TRY_AGAIN) {
+			return result;
+		}
+
+		raw = word.load(std::memory_order_relaxed);
 	}
 }
 
@@ -1128,7 +1159,7 @@ int pthread_barrier_wait(pthread_barrier_t *barrier)
 		word.store(state + ARRIVED, std::memory_order_relaxed);
 		queue.append(sleeper);
 	}
-	return sleep_in(queue, sleeper, NEVER, Ends::nothing);
+	return sleep_in(queue, sleeper, NEVER, For::barrier);
 }
 
 // Spin locks: 0 is free, 1 is held
@@ -1266,6 +1297,6 @@ int pthread_once(pthread_once_t *once, void (*init)(void))
 
 			queue.append(sleeper);
 		}
-		sleep_in(queue, sleeper, NEVER, Ends::nothing);
+		sleep_in(queue, sleeper, NEVER, For::lock);
 	}
 }

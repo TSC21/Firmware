@@ -540,6 +540,8 @@ bool is_waiting(const QueuedSignal &signal)
 	return signal.used;
 }
 
+bool has_signals(const Thread &self) { return (self.pending.set | process_pending.set) & ~self.blocked; }
+
 Handled run_signal_handlers(Thread &self)
 {
 	Handled handled = Handled::nothing;
