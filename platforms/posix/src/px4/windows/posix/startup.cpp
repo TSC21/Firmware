@@ -124,6 +124,11 @@ extern "C" __declspec(allocate(".CRT$XIU")) int(__cdecl *const px4_posix_start_u
 
 #else
 
+// Some builds of mingw-w64, such as that of conda-forge, replace "*" in the arguments of a program with the
+// names of files. On other systems the shell does that, and only if the user wants it
+extern "C" int _dowildcard;
+int _dowildcard = 0;
+
 __attribute__((constructor(101))) static void px4_posix_start_up() // constructors have 65535
 {
 	px4_posix::start_up();

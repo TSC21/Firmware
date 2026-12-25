@@ -92,7 +92,7 @@ size_t px4_posix_strlcat(char *to, const char *from, size_t size)
 
 char *px4_posix_strdup(const char *text)
 {
-	return px4_posix_strndup(text, SIZE_MAX);
+	return px4_posix_strndup(text, strlen(text));
 }
 
 char *px4_posix_strndup(const char *text, size_t size)

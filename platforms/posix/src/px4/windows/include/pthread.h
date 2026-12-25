@@ -45,9 +45,10 @@
  *  - A thread always has an inaccessible page below its stack, also with a guard size of 0, and at
  *    least 1 MiB of reserved address space.
  *  - A thread that asks for SCHED_FIFO or SCHED_RR gets EPERM, see sched.h.
- *  - With Microsoft's C++ library std::thread does not call pthread_create(). Such a thread can use
- *    every function below, but it does not keep the program alive after pthread_exit() in main(), and
- *    pthread_exit() and cancellation end it without the destructors of the objects on its stack.
+ *  - With Microsoft's C++ library, and with a GCC that has the thread model win32 (gcc -v), std::thread
+ *    does not call pthread_create(). Such a thread can use every function below, but it does not keep
+ *    the program alive after pthread_exit() in main(), and pthread_exit() and cancellation end it without
+ *    the destructors of the objects on its stack.
  *  - With /EHsc cl.exe and clang-cl assume that no C function throws. A function that calls nothing else
  *    is left without the destructors of its objects then, if its thread ends there. /EHs lets them run.
  *

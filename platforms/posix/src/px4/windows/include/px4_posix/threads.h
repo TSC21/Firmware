@@ -36,10 +36,10 @@
  *
  * Types and functions of threads, signals and time that more than one POSIX header needs.
  *
- * The libstdc++ of MinGW GCC is compiled against winpthreads. std::mutex, std::condition_variable,
- * std::shared_mutex and std::thread contain the types below, and code inside libstdc++.a creates and
- * uses them. So they have the size and the initialisers of winpthreads, with every compiler. No
- * object owns memory or a handle: std::mutex never calls pthread_mutex_destroy().
+ * The libstdc++ of a MinGW GCC with the thread model posix is compiled against winpthreads. std::mutex,
+ * std::condition_variable, std::shared_mutex and std::thread contain the types below, and code inside
+ * libstdc++.a creates and uses them. So they have the size and the initialisers of winpthreads, with
+ * every compiler. No object owns memory or a handle: std::mutex never calls pthread_mutex_destroy().
  */
 
 #pragma once
