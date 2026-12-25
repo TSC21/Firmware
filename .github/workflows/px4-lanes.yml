@@ -1,0 +1,35 @@
+name: The debugging section with Visual Studio
+
+# Fork only. LANES=visual-studio.yml EXTRA="visual_studio.ps1" tools/win-build tech-writer-vs COMMIT gcc
+
+on:
+  push:
+    branches: ['ci/build-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PX4_SBOM_DISABLE: 1
+
+jobs:
+  attach:
+    name: attach
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - run: |
+          irm -useb https://pixi.sh/install.ps1 | iex
+          "$env:USERPROFILE\.pixi\bin" | Add-Content $env:GITHUB_PATH
+      - run: pixi run -e msvc -m Tools\setup\windows powershell -NoLogo -Command 'make px4_sitl_sih'
+      - run: Tools\ci\probe\visual_studio.ps1
+        timeout-minutes: 15
