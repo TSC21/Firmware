@@ -56,10 +56,6 @@ public:
 		float accel_noise_var;
 	};
 
-	ZeroOrderHoverThrustEkfTest()
-	{
-		_random_generator.seed(42);
-	}
 	float computeAccelFromThrustAndHoverThrust(float thrust, float hover_thrust);
 	Status runEkf(float hover_thrust_true, float thrust, float time, float accel_noise = 0.f,
 		      float thr_noise = 0.f);
@@ -67,8 +63,20 @@ public:
 private:
 	static constexpr float _dt = 0.02f;
 
-	std::normal_distribution<float> _standard_normal_distribution;
-	std::default_random_engine _random_generator; // Pseudo-random generator with constant seed
+	/**
+	 * White Gaussian noise with zero mean and unit standard deviation (Box-Muller).
+	 *
+	 * std::normal_distribution returns other numbers with every standard library, but the C++ standard
+	 * defines those of std::mt19937.
+	 */
+	float noise()
+	{
+		const double u1 = (_random_generator() + 0.5) / 4294967296.;
+		const double u2 = (_random_generator() + 0.5) / 4294967296.;
+		return (float)(sqrt(-2. * log(u1)) * cos(2. * M_PI * u2));
+	}
+
+	std::mt19937 _random_generator{42}; // Pseudo-random generator with constant seed
 
 protected:
 	ZeroOrderHoverThrustEkf _ekf{};
@@ -88,9 +96,9 @@ ZeroOrderHoverThrustEkfTest::Status ZeroOrderHoverThrustEkfTest::runEkf(float ho
 
 	for (float t = 0.f; t <= time; t += _dt) {
 		_ekf.predict(_dt);
-		float noisy_thrust =  thrust + thr_noise * _standard_normal_distribution(_random_generator);
+		float noisy_thrust =  thrust + thr_noise * noise();
 		float accel_theory = computeAccelFromThrustAndHoverThrust(thrust, hover_thrust_true);
-		float noisy_accel =  accel_theory + accel_noise * _standard_normal_distribution(_random_generator);
+		float noisy_accel =  accel_theory + accel_noise * noise();
 		_ekf.fuseAccZ(noisy_accel, noisy_thrust);
 	}
 
