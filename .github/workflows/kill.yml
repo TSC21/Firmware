@@ -1,0 +1,64 @@
+name: Ports after a kill
+# Fork only. px4.exe under Wine: start, SIGTERM, is the MAVLink port free again? If not, who holds it?
+on:
+  push:
+    branches:
+    - 'ci/flight-*'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  kill:
+    name: kill-${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy: {fail-fast: false, matrix: {part: [1, 2, 3]}}
+    env: {WINEDEBUG: -all}
+    steps:
+      - run: |
+          sudo dpkg --add-architecture i386; sudo mkdir -p /etc/apt/keyrings
+          sudo wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
+          sudo wget -qP /etc/apt/sources.list.d https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources
+          sudo apt-get update -qq && sudo apt-get install -y -qq --install-recommends winehq-stable
+          wine --version; wineboot --init
+      - uses: actions/download-artifact@v8
+        with: {name: px4-windows-mingw, path: px4, run-id: '51791978534', github-token: '${{ github.token }}'}
+      - run: |
+          cat > cycle.py <<'PY'
+          import os, pathlib, random, shutil, signal, socket, subprocess, sys, threading, time
+          root = pathlib.Path.cwd(); end = time.monotonic() + 900; lock = threading.Lock(); counts = {"cycles": 0, "leaks": 0}
+          def free(port):
+              s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+              try: s.bind(("0.0.0.0", port)); return True
+              except OSError: return False
+              finally: s.close()
+          def worker(i):
+              port = 14580 + i
+              while time.monotonic() < end:
+                  run = root / f"run{i}"; shutil.rmtree(run, ignore_errors=True); run.mkdir()
+                  log = open(run / "log", "wb")
+                  p = subprocess.Popen(["nice", "--20", "wine", str(root / "px4/bin/px4.exe"), "-i", str(i), "-d", str(root / "px4/etc")], cwd=run, stdin=subprocess.DEVNULL,
+                                       stdout=log, stderr=subprocess.STDOUT, env=dict(os.environ, PX4_SIM_MODEL="sihsim_quadx", PX4_SIM_SPEED_FACTOR="5"))
+                  t = time.monotonic()
+                  while time.monotonic() - t < 30 and b"returned successfully" not in (run / "log").read_bytes() and p.poll() is None: time.sleep(0.05)
+                  time.sleep(random.random() * 1.5)
+                  p.terminate()
+                  try: p.wait(1)
+                  except subprocess.TimeoutExpired: p.kill(); p.wait()
+                  t = time.monotonic()
+                  while not free(port) and time.monotonic() - t < 5: time.sleep(0.01)
+                  took = time.monotonic() - t
+                  with lock:
+                      counts["cycles"] += 1
+                      if took >= 5:
+                          counts["leaks"] += 1
+                          print(f"LEAK instance {i} port {port} after {counts['cycles']} cycles, exit {p.returncode}, pid {p.pid}", flush=True)
+                          for c in (f"sudo ss -uanp | grep ':{port} '", "ps -eLo pid,ppid,lwp,stat,wchan:20,comm,args --sort=pid | grep -i 'px4\\|wine' | grep -v grep | cut -c1-170 | head -60",
+                                    f"for p in $(pgrep -f 'px4.exe -i {i} '); do echo pid $p; sudo cat /proc/$p/status | grep -E 'State|Threads|PPid|SigCgt|SigQ'; done"):
+                              print("$", c); print(subprocess.run(c, shell=True, capture_output=True, text=True).stdout, flush=True)
+                          return
+          threads = [threading.Thread(target=worker, args=(i,)) for i in range(4)]
+          [t.start() for t in threads]; [t.join() for t in threads]
+          print(f"RESULT {counts['cycles']} cycles, {counts['leaks']} leaks", flush=True)
+          PY
+          python3 cycle.py
