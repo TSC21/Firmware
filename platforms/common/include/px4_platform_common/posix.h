@@ -51,8 +51,11 @@
 #define  PX4_F_RDONLY 1
 #define  PX4_F_WRONLY 2
 
-/** The argument of ioctl(), a number or a pointer. On 64-bit Windows a pointer does not fit into unsigned long. */
-#ifdef __PX4_WINDOWS
+/**
+ * The argument of ioctl(), a number or a pointer. It is unsigned long as in the drivers of NuttX, except on systems
+ * where that type cannot hold a pointer, such as 64-bit Windows.
+ */
+#if __SIZEOF_LONG__ < __SIZEOF_POINTER__
 typedef uintptr_t px4_ioctl_arg_t;
 #else
 typedef unsigned long px4_ioctl_arg_t;
