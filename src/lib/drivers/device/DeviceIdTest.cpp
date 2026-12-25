@@ -69,8 +69,9 @@ TEST(DeviceIdTest, HasEveryFieldAtItsPlace)
 					id.devid_s.address = address;
 					id.devid_s.devtype = devtype;
 
-					// THEN: the fields follow each other from the lowest bit on
+					// THEN: the fields follow each other from the lowest bit on, and no value changes its sign
 					EXPECT_EQ(id.devid, bus_type | bus << 3 | address << 8 | devtype << 16);
+					EXPECT_EQ(id.devid_s.bus_type, bus_type);
 				}
 			}
 		}

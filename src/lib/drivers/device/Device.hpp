@@ -172,8 +172,8 @@ public:
 	  parameter protocol without loss of information.
 	 */
 	struct DeviceStructure {
-		// DeviceBusType. For Visual C++ an enum is a signed integer of 32 bits: a field of that type would not share its
-		// byte with the next one, and would read 4 as -4
+		// A DeviceBusType, but not declared as one: Visual C++ makes that a signed field that shares no byte with the next
+		// one, and GCC before 9.3 rejects 3 bits for an enum of the type uint8_t
 		uint8_t bus_type : 3;
 		uint8_t bus: 5;    // which instance of the bus type
 		uint8_t address;   // address on the bus (eg. I2C address)
