@@ -145,7 +145,8 @@ void *serve(void *)
 					if (timer.due.ns <= now) {
 						const int64_t missed = timer.interval ? (now - timer.due.ns) / timer.interval : 0;
 						expire(timer, static_cast<int>(std::min<int64_t>(missed + 1, DELAYTIMER_MAX)));
-						timer.due.ns = timer.interval ? timer.due.ns + (missed + 1) * timer.interval : NEVER.ns;
+						const int64_t last = timer.due.ns + missed * timer.interval;
+						timer.due.ns = timer.interval && timer.interval < NEVER.ns - last ? last + timer.interval : NEVER.ns;
 					}
 
 					if (timer.due.ns != NEVER.ns) {
@@ -185,6 +186,7 @@ void px4_posix::threads::stop_timers()
 		pthread_cancel(service->id);
 		pthread_join(service->id, nullptr);
 		service = nullptr;
+		timers_lock = SRWLOCK_INIT; // a host ends the thread in expire() if nobody handles the signal of a timer
 	}
 }
 
