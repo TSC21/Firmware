@@ -733,7 +733,9 @@ void Vehicle::run_clock()
 			border::log((std::string{"PX4 waits for: "} + _stopping).c_str());
 		}
 
-		_changed.wait_for(lock, is_late ? 40ms : 250us, [this] { return _stop_clock; });
+		lock.unlock();
+		::usleep(is_late ? 40000 : 250); // such short waits are not exact with every std::condition_variable
+		lock.lock();
 	}
 }
 
