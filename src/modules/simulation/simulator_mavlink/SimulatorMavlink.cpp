@@ -1450,6 +1450,11 @@ void SimulatorMavlink::run()
 						handle_message(&msg);
 					}
 				}
+
+			} else if (_ip == InternetProtocol::TCP) {
+				// The sending thread still uses _fd, so don't close it
+				PX4_ERR("Lost connection to the simulator, restart PX4 to connect again");
+				return;
 			}
 		}
 	}
