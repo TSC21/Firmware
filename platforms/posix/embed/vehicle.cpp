@@ -729,11 +729,17 @@ void Vehicle::run_clock()
 
 		// ModuleBase gives a module 5 s of simulated time. Most need 20 ms of it, so time runs fast. A module that is
 		// late has to do something real, such as writing a file: then time nearly stops for it.
-		const bool is_late = _stopping != nullptr && !_powered_off && hrt_absolute_time() > _stopping_since + 3_s;
+		const hrt_abstime waited = (_stopping != nullptr) ? hrt_absolute_time() - _stopping_since : 0;
+		bool is_late = waited > 3_s && !_powered_off;
 
 		if (is_late && _late != _stopping) {
 			_late = _stopping;
 			border::log((std::string{"PX4 waits for: "} + _stopping).c_str());
+		}
+
+		// Then ModuleBase cancels the thread and deletes the module, which the thread may still use. So it has to go before.
+		if (waited > 4900_ms) {
+			is_late = border::cancel_threads(std::string{_stopping, strcspn(_stopping, " ")});
 		}
 
 		_changed.wait_for(lock, is_late ? 40ms : 250us, [this] { return _stop_clock; });

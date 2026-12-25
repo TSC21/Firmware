@@ -47,7 +47,9 @@ file(CONFIGURE OUTPUT alias_script.h CONTENT "static const char alias_script[] =
 target_sources(px4_layer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lockstep_host.cpp)
 
 if(WIN32)
-	set(border border_windows.cpp log.cpp memory_windows.cpp)
+	add_library(px4_embed_memory OBJECT memory_windows.cpp)
+	set_target_properties(px4_embed_memory PROPERTIES COMPILE_OPTIONS "" INCLUDE_DIRECTORIES "")
+	set(border border_windows.cpp log.cpp $<TARGET_OBJECTS:px4_embed_memory>)
 else()
 	set(border border.cpp log.cpp)
 endif()
@@ -99,6 +101,10 @@ else()
 	set_target_properties(px4_embed PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/exports.map)
 endif()
 add_dependencies(px4_embed mavlink_c_generate)
+
+if(config_romfs_root)
+	add_dependencies(px4_embed romfs_gen_files_target) # the etc folder
+endif()
 
 # Tests: ctest --test-dir build/px4_sitl_embed/platforms/posix/embed
 enable_testing()

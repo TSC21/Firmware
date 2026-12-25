@@ -37,11 +37,10 @@
  * malloc() and its family with a heap of their own in every copy of the
  * library. Much of PX4's memory is freed only by the end of the process.
  * host.cpp destroys the heap when the copy has been unloaded.
+ *
+ * This file is compiled without the headers of the POSIX layer, which have
+ * functions with the same names.
  */
-
-// This file defines functions of the C library, so <stdlib.h> must not hide them behind those of the POSIX layer
-#define PX4_POSIX_RUNTIME_STDLIB
-#define PX4_POSIX_RUNTIME_STDIO
 
 #include "vehicle.h"
 

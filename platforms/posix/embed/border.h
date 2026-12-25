@@ -74,6 +74,13 @@ int running_threads(const char *without = nullptr);
 std::string running_thread_names();
 
 /**
+ * Cancel the threads of a module
+ * @param name beginning of their names, of which the first 15 characters count
+ * @return true if one of them has not ended yet
+ */
+bool cancel_threads(const std::string &name);
+
+/**
  * Wait until the threads have left the library for good and release them. They have to be at their end.
  * @param except a thread that goes on, or null
  */

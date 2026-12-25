@@ -174,6 +174,23 @@ std::string running_thread_names()
 	return names;
 }
 
+bool cancel_threads(const std::string &name)
+{
+	bool is_running = false;
+
+	for (const pthread_t thread : get_threads()) {
+		char present_name[16] {};
+
+		if (pthread_getname_np(thread, present_name, sizeof(present_name)) == 0
+		    && strncmp(present_name, name.c_str(), std::min<size_t>(name.size(), sizeof(present_name) - 1)) == 0) {
+			pthread_cancel(thread);
+			is_running = true;
+		}
+	}
+
+	return is_running;
+}
+
 void join_threads(const pthread_t *except)
 {
 	// Until Windows has forgotten them. The layer keeps what is left of them until close()

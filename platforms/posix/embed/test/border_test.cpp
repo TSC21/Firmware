@@ -100,12 +100,12 @@ int main(int argc, char **argv)
 	check(line(1) == "uncaught exception: thrown by PX4", "its text is in the log");
 
 	// WHEN: a thread ends itself or is cancelled
-	// THEN: it cleans up, for pthread_cancel() before the call returns
-	const int cleanups = function<int()>("guest_cleanups")();
+	// THEN: it cleans up, and the guest knows when that is done
+	check(function<int()>("guest_cleanups")() == 0, "none of them unwinds the functions that have called it");
 	function("guest_exit_thread")();
-	check(function<int()>("guest_cleanups")() == cleanups + 1, "pthread_exit() cleans up");
+	check(function<int()>("guest_cleanups")() == 1, "pthread_exit() cleans up");
 	function("guest_cancel")();
-	check(line(0) == std::to_string(cleanups + 2) + " cleanups when pthread_cancel() returns", "pthread_cancel() waits for it");
+	check(line(0) == "2 cleanups when no thread is left", "a cancelled thread too");
 	check(function<int()>("guest_threads")() == 0, "no thread is left");
 
 	// WHEN: it prints

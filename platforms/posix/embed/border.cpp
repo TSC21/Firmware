@@ -720,36 +720,6 @@ extern "C" int pthread_join(pthread_t id, void **result)
 	return ret;
 }
 
-/** Returns when the thread has left PX4's code. ModuleBase deletes the module of a cancelled thread right afterwards. */
-extern "C" int pthread_cancel(pthread_t id)
-{
-	static const auto cancel = original(&pthread_cancel, "pthread_cancel");
-	static constexpr int limit_ms = 2000; // it may wait for a lock that the caller holds
-
-	for (int waited_ms = 0; waited_ms < limit_ms; waited_ms++) {
-		{
-			const std::lock_guard<std::mutex> lock{threads_mutex};
-			const Thread *thread = find_thread(id);
-
-			if (thread == nullptr) {
-				return ESRCH;
-			}
-
-			if (thread->ended.load()) {
-				return 0;
-			}
-
-			if (waited_ms == 0) {
-				cancel(id);
-			}
-		}
-
-		usleep(1000);
-	}
-
-	return 0;
-}
-
 extern "C" int pthread_detach(pthread_t id)
 {
 	const std::lock_guard<std::mutex> lock{threads_mutex};
@@ -877,6 +847,24 @@ std::string running_thread_names()
 	}
 
 	return names;
+}
+
+bool cancel_threads(const std::string &name)
+{
+	const std::lock_guard<std::mutex> lock{threads_mutex};
+	bool is_running = false;
+
+	for (const Thread *thread : threads) {
+		char present_name[16] {};
+
+		if (!thread->ended.load() && pthread_getname_np(thread->id, present_name, sizeof(present_name)) == 0
+		    && strncmp(present_name, name.c_str(), std::min<size_t>(name.size(), sizeof(present_name) - 1)) == 0) {
+			pthread_cancel(thread->id);
+			is_running = true;
+		}
+	}
+
+	return is_running;
 }
 
 void join_threads(const pthread_t *except)
