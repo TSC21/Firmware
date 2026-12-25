@@ -1,0 +1,50 @@
+name: IMU noise in test_hold_altitude_through_imu_failure
+
+# Fork only. Flies the complete test many times. Prints for each of its three measurements the standard deviation of
+# the samples (main) and of the change from one sample to the next (the fix), from the same samples.
+
+on:
+  push:
+    branches: ['ci/noisefix-*']
+
+permissions:
+  contents: read
+
+jobs:
+  fly:
+    name: ${{ matrix.unit }}-${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        unit: [gyro, accel]
+        part: [1, 2]
+        type: [RelWithDebInfo]
+        include:
+          - {unit: gyro, part: 3, type: AddressSanitizer}
+    env: {PX4_CMAKE_BUILD_TYPE: '${{ matrix.type }}', PX4_SBOM_DISABLE: 1, PIP_BREAK_SYSTEM_PACKAGES: 1, PX4_HOME_LAT: '59.617693', PX4_HOME_LON: '-151.145316', PX4_HOME_ALT: '48'}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 0}
+      - run: git config --system --add safe.directory '*' && git checkout -q dac350c7cdb6c6bf67fb5938756e240715a4cba9 && git log -1 --oneline
+      - run: make px4_sitl_default > build.log 2>&1 || { tail -40 build.log; exit 1; }
+      - run: pip3 install -q -r Tools/setup/test-requirements.txt
+      - name: Fly
+        shell: bash
+        run: |
+          python3 - <<'P'
+          p = 'test/mavsdk_tests/test_multicopter_failure_injection.py'
+          s = open(p).read()
+          o = '    return [statistics.pstdev([b - a for a, b in zip(axis, axis[1:])]) for axis in zip(*axes)]\n'
+          assert s.count(o) == 1
+          s = s.replace(o, '    print("NOISE", unit.name, len(axes), *["{:.5f}".format(statistics.pstdev(a)) for a in zip(*axes)],\n'
+                           '          *["{:.5f}".format(statistics.pstdev([y - x for x, y in zip(a, a[1:])])) for a in zip(*axes)], flush=True)\n' + o)
+          open(p, 'w').write(s)
+          P
+          test/mavsdk_tests/mavsdk_test_runner.py --speed-factor 10 --iterations ${{ matrix.type == 'AddressSanitizer' && 40 || 60 }} --model quadx \
+            --case 'test_multicopter_failure_injection.py::test_hold_altitude_through_imu_failure[${{ matrix.unit }}]' \
+            --build-dir build/px4_sitl_default/ test/mavsdk_tests/configs/sih-sitl.json --verbose > fly.log 2>&1 || true
+          grep -o 'NOISE SENSOR.*' fly.log || { tail -40 fly.log; exit 1; }
+          echo "FLIGHTS succeeded $(grep -c 'imu_failure.*succeeded\.' fly.log) failed $(grep -c 'imu_failure.*failed\.' fly.log)"; grep -E 'AssertionError' fly.log | sort | uniq -c || true
