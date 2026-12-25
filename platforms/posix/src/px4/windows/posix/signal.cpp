@@ -379,11 +379,14 @@ LONG WINAPI on_fault(EXCEPTION_POINTERS *exception)
 	return EXCEPTION_CONTINUE_EXECUTION; // the instruction runs again, as in POSIX
 }
 
-/** Called by abort() of the runtime. */
+/** Called by abort() of the runtime. The handler runs in any case, and the process ends whatever it does. */
 void on_abort(int)
 {
-	send(pthread_self(), make_info(SIGABRT, SI_USER));
-	run_signal_handlers(current());
+	Thread &self = current();
+	self.blocked &= ~bit_of(SIGABRT);
+	send(self.id, make_info(SIGABRT, SI_USER));
+	run_signal_handlers(self);
+	end_process(SIGABRT);
 }
 
 /** Makes Windows and the runtime report what a program that uses signals wants to know. */

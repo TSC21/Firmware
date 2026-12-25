@@ -312,6 +312,13 @@ void read_rules(const Rules &rules, Zone &zone)
 	}
 }
 
+void copy_name(const WCHAR *name, char (&copy)[128])
+{
+	if (!*name || !WideCharToMultiByte(CP_UTF8, 0, name, -1, copy, sizeof(copy), nullptr, nullptr)) {
+		strcpy(copy, name_of_utc); // Wine on a computer without a zone
+	}
+}
+
 void read_zone_of_windows(Zone &zone)
 {
 	DYNAMIC_TIME_ZONE_INFORMATION information;
@@ -320,8 +327,8 @@ void read_zone_of_windows(Zone &zone)
 
 	if (GetDynamicTimeZoneInformation(&information) != TIME_ZONE_ID_INVALID) {
 		read_rules(information, zone);
-		WideCharToMultiByte(CP_UTF8, 0, information.StandardName, -1, zone.names[0], sizeof(zone.names[0]), nullptr, nullptr);
-		WideCharToMultiByte(CP_UTF8, 0, information.DaylightName, -1, zone.names[1], sizeof(zone.names[1]), nullptr, nullptr);
+		copy_name(information.StandardName, zone.names[0]);
+		copy_name(information.DaylightName, zone.names[1]);
 	}
 }
 
@@ -347,8 +354,8 @@ Zone current_zone()
 
 			if (!read_zone(text + (*text == ':'), zone)) { // empty, or a name of the tz database, which Windows does not have
 				zone = {};
-				strcpy(zone.names[0], "UTC");
-				strcpy(zone.names[1], "UTC");
+				strcpy(zone.names[0], name_of_utc);
+				strcpy(zone.names[1], name_of_utc);
 			}
 		}
 
