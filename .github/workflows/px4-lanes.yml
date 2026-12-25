@@ -1,0 +1,75 @@
+name: The page about PX4 as a library
+
+# Fork only. LANES=library-page.yml EXTRA="page.py embedding.md" tools/win-build tech-writer-library win/embed gcc
+# Takes the program and the commands out of docs/en/simulation/embedding.md and runs them on macOS and Windows.
+
+on:
+  push:
+    branches: ['ci/build-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PX4_SBOM_DISABLE: 1
+
+jobs:
+  macos:
+    name: macos
+    runs-on: macos-15
+    timeout-minutes: 60
+    env: {HOMEBREW_NO_AUTO_UPDATE: 1}
+    steps:
+      - uses: actions/checkout@v6
+        with: {submodules: recursive, fetch-depth: 0}
+      - run: |
+          ./Tools/setup/macos.sh --sim-tools
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> $GITHUB_PATH
+      - run: make px4_sitl_embed
+      - name: The program of the page
+        run: |
+          python3 -I Tools/ci/probe/page.py Tools/ci/probe/embedding.md python 0 > fly.py
+          python3 fly.py > fly.log 2>&1; code=$?; tail -5 fly.log; ls px4_work
+          grep -q 'Takeoff detected' fly.log && echo "RESULT PASS the program of the page flies on macOS, exit $code" || { echo "RESULT FAIL"; exit 1; }
+
+  windows:
+    name: windows
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - run: |
+          New-Item -ItemType Junction C:\px4 -Target $env:GITHUB_WORKSPACE | Out-Null # the folder of the page
+          irm -useb https://pixi.sh/install.ps1 | iex
+          "$env:USERPROFILE\.pixi\bin" | Add-Content $env:GITHUB_PATH
+      - run: pixi run -m Tools\setup\windows powershell -NoLogo -Command 'make px4_sitl_embed'
+      - name: The program of the page
+        shell: cmd
+        run: |
+          python -I Tools\ci\probe\page.py Tools\ci\probe\embedding.md python 0 > fly.py
+          pixi run -m Tools\setup\windows powershell -NoLogo -Command "python fly.py" > fly.log 2>&1
+          set code=%ERRORLEVEL%
+          powershell -Command "Get-Content fly.log -Tail 5" & dir px4_work
+          findstr /C:"Takeoff detected" fly.log > nul && (echo RESULT PASS the program of the page flies on Windows, exit %code%) || (echo RESULT FAIL & exit /b 1)
+      - name: Linking on Windows
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" > nul
+          cd /d C:\px4
+          python -I Tools\ci\probe\page.py Tools\ci\probe\embedding.md sh 2 > link.cmd
+          type link.cmd
+          call link.cmd || (echo RESULT FAIL the commands for px4_embed.lib & exit /b 1)
+          cd /d C:\px4
+          dir build\px4_sitl_embed\bin\*embed*
+          cl /nologo /std:c11 /O2 /Iplatforms\posix\embed /Ibuild\px4_sitl_embed\mavlink\common platforms\posix\embed\example\host.c build\px4_sitl_embed\bin\px4_embed.lib /Fe:build\px4_sitl_embed\bin\host_cl.exe || exit /b 1
+          build\px4_sitl_embed\bin\host_cl.exe build/px4_sitl_embed/etc %RUNNER_TEMP%/cl 2 && (echo RESULT PASS a program of Visual C++ flies the library of GCC) || (echo RESULT FAIL & exit /b 1)
+          pixi run -m Tools\setup\windows gcc -std=gnu11 -O2 -Iplatforms/posix/embed -Ibuild/px4_sitl_embed/mavlink/common platforms/posix/embed/example/host.c build/px4_sitl_embed/bin/libpx4_embed.dll.a -o build/px4_sitl_embed/bin/host_gcc.exe || exit /b 1
+          build\px4_sitl_embed\bin\host_gcc.exe build/px4_sitl_embed/etc %RUNNER_TEMP%/gcc 2 && (echo RESULT PASS a program of GCC flies the library) || (echo RESULT FAIL & exit /b 1)
