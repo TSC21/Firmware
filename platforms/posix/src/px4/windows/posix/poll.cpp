@@ -35,9 +35,16 @@
  *
  * Waiting for any number of objects of any kind.
  *
- * Every thread has one event. While the thread waits, each object that it waits for has Windows set
- * this event when something changes, so one handle is enough for hundreds of descriptors. The event
- * does not say what has changed: the thread asks every object again.
+ * Every thread has two events. While the thread waits, each object that it waits for has Windows set one
+ * of them when something changes, so two handles are enough for hundreds of descriptors. The events do
+ * not say what has changed: the thread asks every object again.
+ *
+ * No change is lost, because of three rules:
+ *
+ *  1. Only the thread itself resets its events: the first one before it begins to watch, the second one
+ *     by starting an operation. No thread starts an operation for another one.
+ *  2. After the last start it asks every object, and looks for operations that have ended already.
+ *  3. What comes later sets an event that nobody resets before the thread has waited for it.
  */
 
 #include "descriptor.h"
@@ -76,8 +83,8 @@ public:
 		_always = always;
 	}
 
-	/** Has Windows report changes with an event. Returns what Object::watch() returns. */
-	DWORD start(HANDLE event);
+	/** Has Windows report changes with the events of this thread. Returns what Object::watch() returns. */
+	DWORD start(HANDLE event, HANDLE operation_event);
 	void stop();
 
 	/** Finds out which conditions hold now. */
@@ -89,43 +96,50 @@ public:
 
 	short result() const { return _result; }
 
-	/** What the thread has to wait for besides its event, or null. */
-	HANDLE handle() const { return _waiter.handle; }
+	/** What the thread has to wait for besides its events, or null. */
+	HANDLE handle() const { return _handle; }
+
+	/** Whether an operation has been started for this watch, and whether it has ended. */
+	bool has_operation() const { return _waiter.operation.hEvent != nullptr; }
+	bool has_ended() const { return has_operation() && HasOverlappedIoCompleted(&_waiter.operation); }
 
 private:
 	Reference<Object> _object;
 	Waiter _waiter{};
+	HANDLE _handle{nullptr};
 	short _always{0};
 	short _result{0};
 };
 
-DWORD Watch::start(HANDLE event)
+DWORD Watch::start(HANDLE event, HANDLE operation_event)
 {
+	_waiter.operation = OVERLAPPED{};
+	_waiter.handle = _handle = nullptr;
+
 	if (!_object) {
 		return INFINITE;
 	}
 
 	Object &object = *_object;
 	_waiter.event = event;
-	_waiter.handle = nullptr;
+	_waiter.operation_event = operation_event;
 	AcquireSRWLockExclusive(&object._waiters_lock);
 	_waiter.next = object._waiters;
 	object._waiters = &_waiter;
 	const short events = object._watched ? object._watched_events | _waiter.events : _waiter.events;
 
 	if (!object._watched || events != object._watched_events) {
-		if (object._watched) {
+		if (object._watched) { // from here on that thread hears of a change when this one stops
 			object.unwatch(*object._watched);
-
-		} else {
-			object._watched = &_waiter;
 		}
 
+		object._watched = &_waiter;
 		object._watched_events = events;
-		object._look_again = object.watch(*object._watched, events);
+		object._look_again = object.watch(_waiter, events);
 	}
 
 	const DWORD look_again = object._look_again;
+	_handle = _waiter.handle;
 	ReleaseSRWLockExclusive(&object._waiters_lock);
 	return look_again;
 }
@@ -182,17 +196,26 @@ void Object::wake()
 namespace
 {
 
+/** Where each thread keeps an event. Windows closes it when the thread ends. */
+DWORD new_slot()
+{
+	return FlsAlloc([](void *event) { CloseHandle(event); });
+}
+
 DWORD event_slot()
 {
-	static const DWORD slot = FlsAlloc([](void *event) { CloseHandle(event); }); // when the thread ends
+	static const DWORD slot = new_slot();
 	return slot;
 }
 
-} // namespace
-
-HANDLE this_threads_event()
+DWORD operation_event_slot()
 {
-	const DWORD slot = event_slot();
+	static const DWORD slot = new_slot();
+	return slot;
+}
+
+HANDLE event_in(DWORD slot)
+{
 	HANDLE event = FlsGetValue(slot);
 
 	if (!event) {
@@ -203,16 +226,20 @@ HANDLE this_threads_event()
 	return event;
 }
 
+} // namespace
+
+HANDLE this_threads_event() { return event_in(operation_event_slot()); }
+
 void free_events()
 {
 	FlsFree(event_slot());
+	FlsFree(operation_event_slot());
 }
 
 void operation_started(Waiter &waiter, BOOL result)
 {
 	if (result || GetLastError() != ERROR_IO_PENDING) {
 		waiter.operation.Internal = 0; // it runs no more
-		SetEvent(waiter.event);
 	}
 }
 
@@ -253,16 +280,20 @@ int wait_for_any(Watch *watches, size_t count, const Deadline &deadline, Restart
 	int ready = check(watches, count);
 
 	while (ready == 0 && clock_ns(deadline.clock) < deadline.ns) {
-		HANDLE handles[WAIT_OBJECTS_MAX] {this_threads_event()};
+		const HANDLE event = event_in(event_slot());
+		const HANDLE operation_event = event_in(operation_event_slot());
+		HANDLE handles[WAIT_OBJECTS_MAX] {event};
 		DWORD handle_count = 1;
 		DWORD look_again = INFINITE;
 		int result = 0;
-		ResetEvent(handles[0]);
+		bool has_operation = false;
+		bool has_ended = false;
+		ResetEvent(event); // nobody watches for this thread at the moment
 
 		for (size_t i = 0; i < count; ++i) {
-			look_again = std::min(look_again, watches[i].start(handles[0]));
+			look_again = std::min(look_again, watches[i].start(event, operation_event));
 
-			if (watches[i].handle() && handle_count < WAIT_OBJECTS_MAX) {
+			if (watches[i].handle() && handle_count < WAIT_OBJECTS_MAX - 1) {
 				handles[handle_count++] = watches[i].handle();
 			}
 		}
@@ -270,7 +301,17 @@ int wait_for_any(Watch *watches, size_t count, const Deadline &deadline, Restart
 		// What happened before Windows began to watch
 		ready = check(watches, count);
 
-		if (ready == 0) {
+		// An operation that ended before the last one began has set the event in vain
+		for (size_t i = 0; i < count; ++i) {
+			has_operation |= watches[i].has_operation();
+			has_ended |= watches[i].has_ended();
+		}
+
+		if (has_operation) { // otherwise the event can still be set by an operation of the last round
+			handles[handle_count++] = operation_event;
+		}
+
+		if (ready == 0 && !has_ended) {
 			const Deadline next = look_again == INFINITE ? NEVER : deadline_after(look_again * INT64_C(1000000));
 			result = wait_for(handles, handle_count, next.ns < deadline.ns ? next : deadline, restart, mask);
 		}

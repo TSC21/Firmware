@@ -201,7 +201,7 @@ void PipeReader::watch(Waiter &waiter)
 {
 	const Use use(*this);
 	waiter.operation = OVERLAPPED{};
-	waiter.operation.hEvent = waiter.event;
+	waiter.operation.hEvent = waiter.operation_event;
 
 	operation_started(waiter, ReadFile(use.handle, &waiter.operation, 0, nullptr, &waiter.operation));
 }
@@ -210,7 +210,7 @@ void PipeReader::watch_for_client(Waiter &waiter)
 {
 	const Use use(*this);
 	waiter.operation = OVERLAPPED{};
-	waiter.operation.hEvent = waiter.event;
+	waiter.operation.hEvent = waiter.operation_event;
 
 	operation_started(waiter, ConnectNamedPipe(use.handle, &waiter.operation));
 }

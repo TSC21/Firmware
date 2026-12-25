@@ -150,7 +150,7 @@ public:
 
 		(void)events; // the end of the writer is reported in the same way
 		waiter.operation = {};
-		waiter.operation.hEvent = waiter.event;
+		waiter.operation.hEvent = waiter.operation_event;
 
 		operation_started(waiter, ReadFile(_handle, nullptr, 0, nullptr, &waiter.operation));
 		return INFINITE;
