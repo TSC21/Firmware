@@ -585,7 +585,7 @@ ssize_t read_from(int fd, void *buffer, size_t count)
 		return fail(EBADF);
 	}
 
-	if (count == 0 && object->kind != Kind::socket) {
+	if (count == 0) { // unlike recv(), which takes a datagram with 0 bytes too
 		return 0;
 	}
 
