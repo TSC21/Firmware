@@ -37,7 +37,8 @@
 if(CMAKE_HOST_WIN32 AND NOT CMAKE_CXX_COMPILER AND "$ENV{CXX}" STREQUAL "")
 	find_program(PX4_ANY_COMPILER NAMES c++ g++ cl clang++ clang-cl)
 	if(NOT PX4_ANY_COMPILER)
-		message(FATAL_ERROR "No C++ compiler found. Run .\\Tools\\setup\\windows.bat once, then .\\make <target>")
+		message(FATAL_ERROR "No C++ compiler found. Run \"pixi run -m Tools\\setup\\windows powershell\" and build in that window, see "
+			"https://docs.px4.io/main/en/dev_setup/dev_env_windows_native")
 	endif()
 endif()
 
