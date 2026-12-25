@@ -51,7 +51,7 @@
 #define  PX4_F_RDONLY 1
 #define  PX4_F_WRONLY 2
 
-/** The argument of px4_ioctl(), a number or a pointer. On 64-bit Windows a pointer does not fit into unsigned long. */
+/** The argument of ioctl(), a number or a pointer. On 64-bit Windows a pointer does not fit into unsigned long. */
 #ifdef __PX4_WINDOWS
 typedef uintptr_t px4_ioctl_arg_t;
 #else
