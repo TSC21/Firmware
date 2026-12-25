@@ -80,7 +80,8 @@ if(NOT COMMAND px4_add_unit_gtest)
 	endif()
 endif()
 
-if(NOT BUILD_TESTING)
+# A sanitizer replaces parts of the C library and reports the wrong calls that the suite makes on purpose
+if(NOT BUILD_TESTING OR CMAKE_BUILD_TYPE MATCHES "Sanitizer")
 	return()
 endif()
 

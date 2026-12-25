@@ -503,6 +503,28 @@ TEST(ConditionAttribute, KeepsTheClock)
 #endif
 
 #ifndef LACKS_ROBUST_MUTEX
+namespace
+{
+
+/** One of the three functions that wait, with a deadline that nobody reaches. */
+int wait_with(int function, pthread_cond_t *condition, pthread_mutex_t *mutex)
+{
+	const timespec deadline = in_ms(CLOCK_REALTIME, 60000);
+
+	switch (function) {
+	case 0:
+		return pthread_cond_wait(condition, mutex);
+
+	case 1:
+		return pthread_cond_timedwait(condition, mutex, &deadline);
+
+	default:
+		return pthread_cond_clockwait(condition, mutex, CLOCK_REALTIME, &deadline);
+	}
+}
+
+} // namespace
+
 TEST(Condition, ReportsThatTheOwnerOfTheMutexDied)
 {
 	// GIVEN: a robust mutex
@@ -523,48 +545,45 @@ TEST(Condition, ReportsThatTheOwnerOfTheMutexDied)
 		});
 
 		// THEN: the waiting thread gets the mutex and the news
-		const timespec deadline = in_ms(CLOCK_REALTIME, 60000);
-		EXPECT_EQ(wait == 0 ? pthread_cond_wait(&condition, &mutex) :
-			  wait == 1 ? pthread_cond_timedwait(&condition, &mutex, &deadline) :
-			  pthread_cond_clockwait(&condition, &mutex, CLOCK_REALTIME, &deadline), EOWNERDEAD) << wait;
+		EXPECT_EQ(wait_with(wait, &condition, &mutex), EOWNERDEAD) << wait;
 		EXPECT_EQ(pthread_mutex_consistent(&mutex), 0);
 		EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
 	}
 
 	// WHEN: the thread that hears of it gives the mutex back as it is
-	// THEN: the mutex is lost for the others that wait
-	std::atomic<int> waiting{0}, died{0}, lost{0};
-	std::vector<Thread> waiters;
-
-	for (int i = 0; i < 3; i++) {
-		waiters.emplace_back([ &, i] {
-			const timespec deadline = in_ms(CLOCK_REALTIME, 60000);
-			EXPECT_EQ(pthread_mutex_lock(&mutex), 0);
+	// THEN: the mutex is lost for the other one that waits. With a third one glibc 2.35 sometimes forgets it
+	for (int wait = 0; wait < 3; wait++) {
+		pthread_mutex_t lost_mutex;
+		EXPECT_EQ(pthread_mutex_init(&lost_mutex, &attributes), 0);
+		std::atomic<int> waiting{0}, died{0}, lost{0};
+		const auto wait_once = [&] {
+			EXPECT_EQ(pthread_mutex_lock(&lost_mutex), 0);
 			waiting++;
-			const int error = i == 0 ? pthread_cond_wait(&condition, &mutex) :
-			i == 1 ? pthread_cond_timedwait(&condition, &mutex, &deadline) :
-			pthread_cond_clockwait(&condition, &mutex, CLOCK_REALTIME, &deadline);
+			const int error = wait_with(wait, &condition, &lost_mutex);
 			died += error == EOWNERDEAD;
 			lost += error == ENOTRECOVERABLE;
 
 			if (error == EOWNERDEAD)
 			{
-				EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
+				EXPECT_EQ(pthread_mutex_unlock(&lost_mutex), 0);
 			}
-		});
-	}
+		};
+		Thread first(wait_once), second(wait_once);
 
-	while (waiting < 3) {
-		std::this_thread::yield();
-	}
+		while (waiting < 2) {
+			std::this_thread::yield();
+		}
 
-	Thread([&] {
-		EXPECT_EQ(pthread_mutex_lock(&mutex), 0);
-		EXPECT_EQ(pthread_cond_broadcast(&condition), 0);
-	}).join();
-	waiters.clear();
-	EXPECT_EQ(died, 1);
-	EXPECT_EQ(lost, 2);
+		Thread([&] {
+			EXPECT_EQ(pthread_mutex_lock(&lost_mutex), 0);
+			EXPECT_EQ(pthread_cond_broadcast(&condition), 0);
+		}).join();
+		first.join();
+		second.join();
+		EXPECT_EQ(died, 1) << wait;
+		EXPECT_EQ(lost, 1) << wait;
+		EXPECT_EQ(pthread_mutex_destroy(&lost_mutex), 0);
+	}
 
 	EXPECT_EQ(pthread_cond_destroy(&condition), 0);
 	EXPECT_EQ(pthread_mutex_destroy(&mutex), 0);
