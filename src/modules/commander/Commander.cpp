@@ -834,6 +834,7 @@ Commander::Commander() :
 	ModuleParams(nullptr)
 {
 	_vehicle_land_detected.landed = true;
+	PX4_DEBUG("commander at %lx", (unsigned long)this);
 
 	_vehicle_status.arming_state = vehicle_status_s::ARMING_STATE_DISARMED;
 	_vehicle_status.system_id = 1;
