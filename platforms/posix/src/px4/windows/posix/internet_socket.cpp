@@ -248,15 +248,18 @@ InternetSocket::~InternetSocket()
 	ReleaseSRWLockExclusive(&_list_lock);
 }
 
-/** Takes the lock of every socket and keeps it, so that no thread is in a call of Winsock from now on. */
+// LCOV_EXCL_START -- runs after the coverage has been written
+/** Closes every socket and keeps the locks, so that no thread is in a call of Winsock from now on. */
 void InternetSocket::stop_all()
 {
 	AcquireSRWLockExclusive(&_list_lock);
 
 	for (InternetSocket *socket = _list; socket != nullptr; socket = socket->_next) {
 		AcquireSRWLockExclusive(&socket->_lock);
+		closesocket(socket->_socket);
 	}
 }
+// LCOV_EXCL_STOP
 
 /** Refuses an address that Winsock would misread. */
 int InternetSocket::check_address(const sockaddr *address, unsigned int length) const
@@ -862,7 +865,7 @@ void end_winsock()
 	}
 }
 
-void stop_internet_sockets() { InternetSocket::stop_all(); }
+void stop_internet_sockets() { InternetSocket::stop_all(); } // LCOV_EXCL_LINE -- see there
 
 Socket *create_internet_socket(int domain, int type, int protocol, int open_flags)
 {
