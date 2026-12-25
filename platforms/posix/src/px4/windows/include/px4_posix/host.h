@@ -41,7 +41,8 @@
  *
  *  - chdir() and setenv() have an effect on the functions of this layer only. The working directory
  *    may have any length.
- *  - What the library writes to stdout and stderr goes to a function of the host.
+ *  - What the library writes to stdout and stderr, or to the descriptors 1 and 2, goes to a function
+ *    of the host. dup2() on them does not change those of the process.
  *  - exit() calls a function of the host.
  */
 

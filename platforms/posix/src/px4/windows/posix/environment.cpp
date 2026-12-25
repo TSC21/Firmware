@@ -112,7 +112,7 @@ void load()
 
 		for (const wchar_t *next = block; *next != L'\0'; next += wcslen(next) + 1) {
 			if (*next != L'=') { // not a variable, but the folder of cmd.exe on a drive
-				variables.push_back(_strdup(to_utf8(next, wcslen(next)).c_str()));
+				variables.push_back(strdup(to_utf8(next, wcslen(next)).c_str()));
 				has_home |= _wcsnicmp(next, L"HOME=", 5) == 0;
 				home = _wcsnicmp(next, L"USERPROFILE=", 12) == 0 ? next + 12 : home;
 			}

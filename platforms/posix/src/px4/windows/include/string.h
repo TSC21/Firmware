@@ -88,6 +88,7 @@ char *px4_posix_strerror(int error);
 int px4_posix_strerror_r(int error, char *buffer, size_t size);
 size_t px4_posix_strlcat(char *to, const char *from, size_t size);
 size_t px4_posix_strlcpy(char *to, const char *from, size_t size);
+char *px4_posix_strdup(const char *text);
 char *px4_posix_strndup(const char *text, size_t size);
 char *px4_posix_strsep(char **text, const char *separators);
 char *px4_posix_strsignal(int signal);
@@ -116,7 +117,7 @@ PX4_POSIX_INLINE char *stpncpy(char *to, const char *from, size_t size)
 	return to + length;
 }
 
-PX4_POSIX_INLINE char *strdup(const char *text) { return _strdup(text); }
+PX4_POSIX_INLINE char *strdup(const char *text) { return px4_posix_strdup(text); }
 PX4_POSIX_INLINE char *strerror(int error) { return px4_posix_strerror(error); }
 PX4_POSIX_INLINE int strerror_r(int error, char *buffer, size_t size) { return px4_posix_strerror_r(error, buffer, size); }
 PX4_POSIX_INLINE size_t strlcat(char *to, const char *from, size_t size) { return px4_posix_strlcat(to, from, size); }

@@ -76,6 +76,10 @@ class Table
 public:
 	static constexpr int SIZE = 8192; // the runtime has no more numbers
 
+	/** The number of a descriptor in the runtime: another one for 0, 1 and 2 if those belong to a host. */
+	static int number(int fd) { return fd >= 0 && fd <= 2 && _standard[fd] != 0 ? _standard[fd] : fd; }
+
+	static void replace_standard(int fd, Object *object) { _standard[fd] = install(object, true, 3); }
 	static Reference<Object> find(int fd);
 	static int install(Object *object, bool close_on_exec, int lowest);
 	static int duplicate(int fd, bool close_on_exec, int lowest);
@@ -103,11 +107,13 @@ private:
 
 	// Constant from the start, so that constructors of global objects can use descriptors
 	static Entry _entries[SIZE];
+	static int _standard[3]; ///< see number(), 0 without a host
 	static SRWLOCK _lock;
 	static CONDITION_VARIABLE _claim_ended;
 };
 
 Table::Entry Table::_entries[Table::SIZE];
+int Table::_standard[3];
 SRWLOCK Table::_lock = SRWLOCK_INIT;
 CONDITION_VARIABLE Table::_claim_ended = CONDITION_VARIABLE_INIT;
 
@@ -510,7 +516,12 @@ void Object::leave_descriptor()
 
 Reference<Object> find(int fd)
 {
-	return Table::find(fd);
+	return Table::find(Table::number(fd));
+}
+
+void replace_standard_descriptor(int fd, Object *object)
+{
+	Table::replace_standard(fd, object);
 }
 
 int install(Object *object, int flags)
@@ -545,7 +556,7 @@ void discard(Object *object)
 
 bool is_inherited(int fd)
 {
-	return find(fd) && !Table::close_on_exec(fd);
+	return find(fd) && !Table::close_on_exec(Table::number(fd));
 }
 
 namespace
@@ -616,7 +627,7 @@ using namespace px4_posix;
 int px4_posix_close(int fd)
 {
 	pthread_testcancel();
-	return Table::close(fd);
+	return Table::close(Table::number(fd));
 }
 
 void px4_posix_release(void)
@@ -628,12 +639,12 @@ void px4_posix_release(void)
 
 int px4_posix_dup(int fd)
 {
-	return Table::duplicate(fd, false, 0);
+	return Table::duplicate(Table::number(fd), false, 0);
 }
 
 int px4_posix_dup2(int fd, int wanted)
 {
-	return Table::duplicate_to(fd, wanted, false);
+	return Table::duplicate_to(Table::number(fd), Table::number(wanted), false) < 0 ? -1 : wanted;
 }
 
 int px4_posix_dup3(int fd, int wanted, int flags)
@@ -642,11 +653,12 @@ int px4_posix_dup3(int fd, int wanted, int flags)
 		return fail(EINVAL);
 	}
 
-	return Table::duplicate_to(fd, wanted, flags & O_CLOEXEC);
+	return Table::duplicate_to(Table::number(fd), Table::number(wanted), flags & O_CLOEXEC) < 0 ? -1 : wanted;
 }
 
 int px4_posix_fcntl(int fd, int command, int argument)
 {
+	fd = Table::number(fd);
 	const Reference<Object> object = find(fd);
 
 	if (!object) {
