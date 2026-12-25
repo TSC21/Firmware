@@ -1,3 +1,7 @@
+#ifndef REVD_CHECK
+extern "C" int revd_bad_handle(const char *file, int line);
+#define REVD_CHECK(call) ((call) ? 1 : revd_bad_handle(__FILE__, __LINE__))
+#endif
 /*
  * Copyright (c) 2026 PX4 Development Team. All rights reserved.
  * SPDX-License-Identifier: BSD-3-Clause
@@ -66,7 +70,7 @@ const Information &token_information(TOKEN_INFORMATION_CLASS kind)
 			GetTokenInformation(token, kind, nullptr, 0, &size);
 			buffer.resize(size);
 			GetTokenInformation(token, kind, buffer.data(), size, &size);
-			CloseHandle(token);
+			REVD_CHECK(CloseHandle(token));
 		}
 
 		return buffer;

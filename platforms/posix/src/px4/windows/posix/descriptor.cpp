@@ -1,3 +1,7 @@
+#ifndef REVD_CHECK
+extern "C" int revd_bad_handle(const char *file, int line);
+#define REVD_CHECK(call) ((call) ? 1 : revd_bad_handle(__FILE__, __LINE__))
+#endif
 /*
  * Copyright (c) 2026 PX4 Development Team. All rights reserved.
  * SPDX-License-Identifier: BSD-3-Clause
@@ -177,7 +181,7 @@ int occupy_slot(const Object &object, int lowest)
 		fd = _open_osfhandle(reinterpret_cast<intptr_t>(handle), mode);
 
 		if (fd < 0) {
-			CloseHandle(handle);
+			REVD_CHECK(CloseHandle(handle));
 			errno = EMFILE;
 			break;
 		}
@@ -510,7 +514,7 @@ bool has_free_number()
 	const int fd = _open_osfhandle(reinterpret_cast<intptr_t>(handle), _O_BINARY | _O_NOINHERIT);
 
 	if (fd < 0) {
-		CloseHandle(handle);
+		REVD_CHECK(CloseHandle(handle));
 		errno = EMFILE;
 		return false;
 	}

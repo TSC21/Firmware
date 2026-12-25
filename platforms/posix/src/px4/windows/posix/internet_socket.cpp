@@ -1,3 +1,7 @@
+#ifndef REVD_CHECK
+extern "C" int revd_bad_handle(const char *file, int line);
+#define REVD_CHECK(call) ((call) ? 1 : revd_bad_handle(__FILE__, __LINE__))
+#endif
 /*
  * Copyright (c) 2026 PX4 Development Team. All rights reserved.
  * SPDX-License-Identifier: BSD-3-Clause
@@ -225,7 +229,7 @@ void InternetSocket::stop_all()
 
 	for (InternetSocket *socket = _list; socket != nullptr; socket = socket->_next) {
 		AcquireSRWLockExclusive(&socket->_lock);
-		closesocket(socket->_socket);
+		REVD_CHECK(closesocket(socket->_socket) == 0);
 	}
 }
 
@@ -803,7 +807,7 @@ void InternetSocket::unwatch(Waiter &)
 void InternetSocket::close()
 {
 	const LockGuard guard(_lock);
-	closesocket(_socket);
+	REVD_CHECK(closesocket(_socket) == 0);
 	_socket = INVALID_SOCKET;
 }
 

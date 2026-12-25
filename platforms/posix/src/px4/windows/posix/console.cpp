@@ -1,3 +1,7 @@
+#ifndef REVD_CHECK
+extern "C" int revd_bad_handle(const char *file, int line);
+#define REVD_CHECK(call) ((call) ? 1 : revd_bad_handle(__FILE__, __LINE__))
+#endif
 /*
  * Copyright (c) 2026 PX4 Development Team. All rights reserved.
  * SPDX-License-Identifier: BSD-3-Clause
@@ -452,7 +456,7 @@ void raise_from_elsewhere(int signal)
 	}, reinterpret_cast<void *>(static_cast<intptr_t>(signal)), 0, nullptr);
 
 	if (thread) {
-		CloseHandle(thread);
+		REVD_CHECK(CloseHandle(thread));
 	}
 }
 
@@ -623,7 +627,7 @@ class Console final : public Terminal
 public:
 	/** @param handle becomes that of the object */
 	Console(HANDLE handle, int open_flags) : Terminal(Kind::console, open_flags), _handle(handle) {}
-	~Console() override { CloseHandle(_handle); }
+	~Console() override { REVD_CHECK(CloseHandle(_handle)); }
 
 	std::string name() const override { return "/dev/tty"; }
 

@@ -1,3 +1,7 @@
+#ifndef REVD_CHECK
+extern "C" int revd_bad_handle(const char *file, int line);
+#define REVD_CHECK(call) ((call) ? 1 : revd_bad_handle(__FILE__, __LINE__))
+#endif
 /*
  * Copyright (c) 2026 PX4 Development Team. All rights reserved.
  * SPDX-License-Identifier: BSD-3-Clause
@@ -30,7 +34,7 @@ Wakeup::~Wakeup()
 {
 	for (const HANDLE handle : {_timer, _event}) {
 		if (handle) {
-			CloseHandle(handle);
+			REVD_CHECK(CloseHandle(handle));
 		}
 	}
 }
@@ -45,7 +49,7 @@ void Wakeup::notify()
 
 	if (_on_objects.load()) {
 		// A timer set to a time in the past takes half a millisecond on Windows 11 if another one has just expired
-		SetEvent(_event);
+		REVD_CHECK(SetEvent(_event));
 
 	} else {
 		WakeByAddressSingle(&_notifications);

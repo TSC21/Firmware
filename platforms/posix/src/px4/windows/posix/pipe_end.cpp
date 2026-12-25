@@ -1,3 +1,7 @@
+#ifndef REVD_CHECK
+extern "C" int revd_bad_handle(const char *file, int line);
+#define REVD_CHECK(call) ((call) ? 1 : revd_bad_handle(__FILE__, __LINE__))
+#endif
 /*
  * Copyright (c) 2026 PX4 Development Team. All rights reserved.
  * SPDX-License-Identifier: BSD-3-Clause
@@ -63,7 +67,7 @@ public:
 			 && SetSecurityDescriptorDacl(&_descriptor, TRUE, list, FALSE);
 
 		if (token) {
-			CloseHandle(token);
+			REVD_CHECK(CloseHandle(token));
 		}
 	}
 
@@ -260,7 +264,7 @@ HANDLE create_pipe_server(const wchar_t *name, bool reads, bool messages, bool i
 
 	// Wine ignores FILE_FLAG_FIRST_PIPE_INSTANCE, but tells that the name existed
 	if (is_first && pipe != INVALID_HANDLE_VALUE && GetLastError() == ERROR_ALREADY_EXISTS) {
-		CloseHandle(pipe); // a name from 128 random bits is taken
+		REVD_CHECK(CloseHandle(pipe)); // a name from 128 random bits is taken
 		SetLastError(ERROR_ACCESS_DENIED);
 		return INVALID_HANDLE_VALUE;
 	}
@@ -312,7 +316,7 @@ bool create_pipe(PipeReader &reader, PipeWriter &writer, bool messages)
 
 	if (client == INVALID_HANDLE_VALUE) {
 		fail_windows();
-		CloseHandle(server);
+		REVD_CHECK(CloseHandle(server));
 		return false;
 	}
 

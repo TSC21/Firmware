@@ -1,3 +1,7 @@
+#ifndef REVD_CHECK
+extern "C" int revd_bad_handle(const char *file, int line);
+#define REVD_CHECK(call) ((call) ? 1 : revd_bad_handle(__FILE__, __LINE__))
+#endif
 /*
  * Copyright (c) 2026 PX4 Development Team. All rights reserved.
  * SPDX-License-Identifier: BSD-3-Clause
@@ -137,7 +141,7 @@ void Watch::stop()
 
 		// The others start again, and Windows watches for the first that does
 		for (Waiter *waiter = object._waiters; waiter; waiter = waiter->next) {
-			SetEvent(waiter->event);
+			REVD_CHECK(SetEvent(waiter->event));
 		}
 	}
 }
@@ -156,7 +160,7 @@ void Object::wake()
 	const SharedLockGuard guard(_waiters_lock);
 
 	for (Waiter *waiter = _waiters; waiter; waiter = waiter->next) {
-		SetEvent(waiter->event);
+		REVD_CHECK(SetEvent(waiter->event));
 	}
 }
 
@@ -166,7 +170,7 @@ namespace
 /** Where each thread keeps an event. Windows closes it when the thread ends. */
 DWORD new_slot()
 {
-	return FlsAlloc([](void *event) { CloseHandle(event); });
+	return FlsAlloc([](void *event) { REVD_CHECK(CloseHandle(event)); });
 }
 
 DWORD event_slot()
@@ -255,7 +259,7 @@ int wait_for_any(Watch *watches, size_t count, const Deadline &deadline, Restart
 		int result = 0;
 		bool has_operation = false;
 		bool has_ended = false;
-		ResetEvent(event); // no object has this thread in its list at the moment
+		REVD_CHECK(ResetEvent(event)); // no object has this thread in its list at the moment
 
 		for (size_t i = 0; i < count; ++i) {
 			look_again = std::min(look_again, watches[i].start(event, operation_event));

@@ -1,3 +1,7 @@
+#ifndef REVD_CHECK
+extern "C" int revd_bad_handle(const char *file, int line);
+#define REVD_CHECK(call) ((call) ? 1 : revd_bad_handle(__FILE__, __LINE__))
+#endif
 /*
  * Copyright (c) 2026 PX4 Development Team. All rights reserved.
  * SPDX-License-Identifier: BSD-3-Clause
@@ -235,7 +239,7 @@ void recycle(Thread *thread)
 		}
 	}
 
-	CloseHandle(thread->handle);
+	REVD_CHECK(CloseHandle(thread->handle));
 	thread->next = unused;
 	unused = thread;
 }

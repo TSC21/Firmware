@@ -44,6 +44,10 @@
  */
 
 #pragma once
+#ifndef REVD_CHECK
+extern "C" int revd_bad_handle(const char *file, int line);
+#define REVD_CHECK(call) ((call) ? 1 : revd_bad_handle(__FILE__, __LINE__))
+#endif
 
 #include "error.h"
 
@@ -78,7 +82,7 @@ public:
 	{
 		if (*this) {
 			const DWORD error = GetLastError(); // the result of the function that ends here
-			CloseHandle(_handle);
+			REVD_CHECK(CloseHandle(_handle));
 			SetLastError(error);
 		}
 	}

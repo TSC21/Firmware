@@ -1,3 +1,7 @@
+#ifndef REVD_CHECK
+extern "C" int revd_bad_handle(const char *file, int line);
+#define REVD_CHECK(call) ((call) ? 1 : revd_bad_handle(__FILE__, __LINE__))
+#endif
 /*
  * Copyright (c) 2026 PX4 Development Team. All rights reserved.
  * SPDX-License-Identifier: BSD-3-Clause
@@ -307,7 +311,7 @@ int start(Program &program, char *const variables[], Descriptors &descriptors, c
 		return errno_from_windows(GetLastError());
 	}
 
-	CloseHandle(information.hThread);
+	REVD_CHECK(CloseHandle(information.hThread));
 	pid = static_cast<pid_t>(information.dwProcessId);
 	const LockGuard guard(children_lock);
 	children.push_back(std::shared_ptr<Child>(new Child{pid, Handle(information.hProcess)}));

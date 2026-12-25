@@ -254,8 +254,63 @@ size_t fill(int fd)
 
 } // namespace conformance
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <dbghelp.h>
+
+static LONG CALLBACK on_bad_handle(EXCEPTION_POINTERS *exception)
+{
+	if (exception->ExceptionRecord->ExceptionCode != 0xC0000008) { return EXCEPTION_CONTINUE_SEARCH; }
+
+	void *frames[40];
+	const USHORT count = CaptureStackBackTrace(0, 40, frames, nullptr);
+	const HANDLE process = GetCurrentProcess();
+	SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME);
+	SymInitialize(process, nullptr, TRUE);
+
+	for (USHORT i = 0; i < count; i++) {
+		alignas(SYMBOL_INFO) static char room[sizeof(SYMBOL_INFO) + 512];
+		memset(room, 0, sizeof(room));
+		SYMBOL_INFO *const symbol = reinterpret_cast<SYMBOL_INFO *>(room);
+		symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+		symbol->MaxNameLen = 500;
+		DWORD64 offset = 0;
+		DWORD column = 0;
+		IMAGEHLP_LINE64 line{};
+		line.SizeOfStruct = sizeof(line);
+		const DWORD64 address = reinterpret_cast<DWORD64>(frames[i]);
+		const bool has_name = SymFromAddr(process, address, &offset, symbol);
+		const bool has_line = SymGetLineFromAddr64(process, address, &column, &line);
+		static char text[1500];
+		wsprintfA(text, "BAD HANDLE frame %d: %.400s %.300s:%u%c", static_cast<int>(i), has_name ? symbol->Name : "?", has_line ? line.FileName : "", has_line ? line.LineNumber : 0, 10);
+		DWORD written;
+		WriteFile(GetStdHandle(STD_ERROR_HANDLE), text, static_cast<DWORD>(lstrlenA(text)), &written, nullptr);
+	}
+
+	TerminateProcess(process, 0xC0000008);
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+
+/** SetProcessMitigationPolicy(ProcessStrictHandleCheckPolicy) */
+static void check_handles()
+{
+	using Set = BOOL(WINAPI *)(int, void *, size_t);
+	const Set set = reinterpret_cast<Set>(reinterpret_cast<void *>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetProcessMitigationPolicy")));
+	DWORD flags = 3;
+	AddVectoredExceptionHandler(1, on_bad_handle);
+
+	if (!set || !set(3, &flags, sizeof(flags))) { printf("STRICT HANDLES NOT AVAILABLE %lu%c", GetLastError(), 10); }
+}
+#else
+static void check_handles() {}
+#endif
+
 int main(int argc, char **argv)
 {
+	check_handles();
 	conformance::program_path = std::filesystem::absolute(std::filesystem::u8path(argv[0])).generic_u8string();
 
 	if (argc > 2 && strcmp(argv[1], "--child") == 0) {

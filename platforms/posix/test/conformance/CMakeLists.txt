@@ -226,3 +226,10 @@ if(NOT MSVC)
 endif()
 
 add_dependencies(unit-test_libc conformance_module)
+
+if(WIN32)
+	set_source_files_properties(test_windows_revd4.cpp PROPERTIES COMPILE_OPTIONS $<IF:$<BOOL:${MSVC}>,/w,-w>)
+	target_link_libraries(px4_windows_posix PUBLIC user32) # wsprintfA()
+	target_link_libraries(posix_conformance PUBLIC dbghelp)
+	set_source_files_properties(conformance.cpp PROPERTIES COMPILE_OPTIONS $<IF:$<BOOL:${MSVC}>,/w,-w>)
+endif()

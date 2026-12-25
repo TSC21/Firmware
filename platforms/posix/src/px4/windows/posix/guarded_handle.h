@@ -8,6 +8,10 @@
  */
 
 #pragma once
+#ifndef REVD_CHECK
+extern "C" int revd_bad_handle(const char *file, int line);
+#define REVD_CHECK(call) ((call) ? 1 : revd_bad_handle(__FILE__, __LINE__))
+#endif
 
 #include "lock.h"
 
@@ -37,7 +41,7 @@ public:
 		const HANDLE previous = exchange(handle);
 
 		if (previous != INVALID_HANDLE_VALUE) {
-			CloseHandle(previous);
+			REVD_CHECK(CloseHandle(previous));
 		}
 	}
 
