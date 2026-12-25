@@ -106,6 +106,10 @@ function(px4_add_common_flags)
 			-Wno-unused-const-variable
 			-Wno-varargs
 			-Wno-vla-cxx-extension # FIXME: do not use variable length arrays
+
+			# GNU extensions with an equivalent in standard C++
+			-Wgnu-case-range
+			-Wvariadic-macros
 		)
 
 	elseif ("${CMAKE_CXX_COMPILER_ID}" STREQUAL "GNU")
