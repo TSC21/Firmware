@@ -168,17 +168,25 @@ private:
 
 } // namespace
 
-int wait_for(const HANDLE *objects, DWORD count, const Deadline &deadline, Restart restart, const sigset_t *mask)
+bool run_handlers(Restart restart, const sigset_t *mask)
+{
+	Thread &self = current();
+	const Mask during_the_wait(self, mask);
+	const Handled handled = is_cancelled(self) ? Handled::interrupting : run_signal_handlers(self);
+	return handled == Handled::interrupting || (handled == Handled::restartable && restart == Restart::never);
+}
+
+int wait_for(const HANDLE *objects, DWORD count, const Deadline &deadline, Restart restart, const sigset_t *mask,
+	     Handlers handlers)
 {
 	Thread &self = current();
 	const Mask during_the_wait(self, mask);
 
 	for (;;) {
 		const uint32_t seen = self.bell.news();
-		const Handled handled = is_cancelled(self) ? Handled::interrupting : run_signal_handlers(self);
 		int end = 0;
 
-		if (handled == Handled::interrupting || (handled == Handled::restartable && restart == Restart::never)) {
+		if (handlers == Handlers::run ? run_handlers(restart) : is_cancelled(self) || has_signals(self)) {
 			end = WAIT_INTERRUPTED;
 
 		} else if (has_passed(deadline)) {

@@ -313,18 +313,21 @@ int wait_for_any(Watch *watches, size_t count, const Deadline &deadline, Restart
 
 		if (ready == 0 && !has_ended) {
 			const Deadline next = look_again == INFINITE ? NEVER : deadline_after(look_again * INT64_C(1000000));
-			result = wait_for(handles, handle_count, next.ns < deadline.ns ? next : deadline, restart, mask);
+			result = wait_for(handles, handle_count, next.ns < deadline.ns ? next : deadline, restart, mask, Handlers::left);
 		}
 
 		for (size_t i = 0; i < count; ++i) {
 			watches[i].stop();
 		}
 
+		// A signal handler can do everything: wait for the same objects, take a second to end, or end the thread
+		const bool is_interrupted = run_handlers(restart, mask);
+
 		if (ready == 0) {
 			ready = check(watches, count);
 		}
 
-		if (ready == 0 && result == WAIT_INTERRUPTED) {
+		if (ready == 0 && is_interrupted) {
 			return INTERRUPTED;
 		}
 
