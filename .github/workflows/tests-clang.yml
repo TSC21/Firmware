@@ -1,0 +1,39 @@
+name: Unit tests with Clang
+
+# Fork only. `make tests` with Clang on Linux and macOS, before and after a change of the tests.
+
+on:
+  push:
+    branches: ['ci/build-msvc-tests-3']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PX4_SBOM_DISABLE: 1
+
+jobs:
+  linux:
+    name: linux-${{ matrix.state }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy: {fail-fast: false, matrix: {include: [{state: both, commit: HEAD}]}}
+    env:
+      RUN: docker run --rm -v ${{ github.workspace }}:${{ github.workspace }} -w ${{ github.workspace }} -e PX4_SBOM_DISABLE=1 -e CC=clang -e CXX=clang++ ghcr.io/px4/px4-dev:v1.18.0
+    steps:
+      - name: Make room
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/powershell && df -h / | tail -1
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 3}
+      - run: git checkout -q ${{ matrix.commit }} && git log -1 --oneline
+      - run: $RUN bash -c "git config --system --add safe.directory '*' && apt-get update -qq && apt-get install -y -qq --no-install-recommends libclang-rt-18-dev && make tests j='4 -k 0'" > build.log 2>&1
+      - if: always()
+        run: grep -E 'error:|FAILED|tests passed|Failed\)|\(Not Run\)|identification is' build.log | sort | uniq -c | sort -rn | cut -c1-250 | head -80
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: 'tests-linux-${{ matrix.state }}', path: build.log}
+
