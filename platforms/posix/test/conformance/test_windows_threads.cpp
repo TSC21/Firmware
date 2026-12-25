@@ -49,8 +49,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <atomic>
+#include <regex>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -453,6 +455,40 @@ TEST(WindowsSignal, TheExitCodeSaysWhichOneHasEndedTheProcess)
 	if (wine_version() == 0) { // Wine may give the exit code of its debugger instead
 		EXPECT_EQ(windows_exit_code("end_by_signal", "0"), 0xE0001234u);
 	}
+}
+
+CHILD(crash)
+{
+	// px4 has handlers for some signals from its start on
+	struct sigaction action {};
+	action.sa_handler = [](int) {};
+	EXPECT_EQ(sigaction(SIGINT, &action, nullptr), 0);
+	SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+	volatile uintptr_t nowhere = 16; // GCC refuses a constant
+	*reinterpret_cast<volatile int *>(nowhere) = 1;
+	return 0;
+}
+
+TEST(WindowsSignal, ACrashSaysWhereItHappened)
+{
+	// WHEN: a program crashes
+	conformance::Pipe errors;
+	posix_spawn_file_actions_t actions;
+	EXPECT_EQ(posix_spawn_file_actions_init(&actions), 0);
+	EXPECT_EQ(posix_spawn_file_actions_adddup2(&actions, errors.writer, STDERR_FILENO), 0);
+	const pid_t pid = conformance::spawn("crash", {}, &actions);
+	EXPECT_EQ(posix_spawn_file_actions_destroy(&actions), 0);
+	errors.writer.reset();
+	std::string text;
+
+	for (char c; read(errors.reader, &c, 1) == 1;) {
+		text += c;
+	}
+
+	// THEN: a line has the exception, the module and the place in it
+	conformance::status_of_child(pid);
+	const std::regex line("Segmentation fault: exception 0xc0000005 at [^ ]*unit-test[^ ]*\\.exe\\+0x[0-9a-f]+\n");
+	EXPECT_TRUE(std::regex_search(text, line)) << text;
 }
 
 TEST(WindowsSignal, TheQueueHasALimit)
