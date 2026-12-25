@@ -1,0 +1,11 @@
+name: Old Windows guides
+on:
+  push:
+    branches: ["ci/old-guides-*"]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  stop:
+    runs-on: ubuntu-24.04
+    steps: [{run: "true"}]
