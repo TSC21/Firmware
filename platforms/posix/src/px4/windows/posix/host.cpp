@@ -41,6 +41,7 @@
 
 #include <px4_posix/host.h>
 
+#include <fcntl.h>
 #include <stdlib.h>
 
 extern "C" [[noreturn]] void px4_posix_exit(int status);
