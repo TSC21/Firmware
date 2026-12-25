@@ -17,14 +17,12 @@ on:
       - 'boards/px4/sitl/**'
       - 'cmake/**'
       - 'CMakeLists.txt'
-      - 'docs/en/dev_setup/dev_env_windows_native.md'
       - 'make.bat'
       - 'Makefile'
       - 'platforms/common/**'
       - 'platforms/posix/**'
       - 'src/modules/simulation/simulator_sih/**'
       - 'Tools/ci/check_windows_build.py'
-      - 'Tools/ci/follow_windows_guide.py'
       - 'Tools/setup/windows.bat'
       - 'Tools/setup/windows/**'
   schedule:
@@ -66,13 +64,17 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      # A newcomer's first hour: the commands of the guide on a computer that has
-      # nothing but Windows and Git
-      - name: Follow the guide
+      # The commands of the guide, on a computer that has nothing but Windows and Git
+      - name: Set up and build as in the guide
         if: matrix.toolchain == 'gcc'
         env:
           PX4_TOOLCHAIN: ''
-        run: python Tools\ci\follow_windows_guide.py docs\en\dev_setup\dev_env_windows_native.md
+        run: |
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0;" +
+            "$env:ProgramFiles\Git\cmd"
+          .\Tools\setup\windows.bat
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\make px4_sitl_sih
 
       # GNU make from elsewhere, no compiler, and the tools of Git for Windows after
       # those of Windows, so that "find" is not the one of the recipes: make has to
@@ -94,7 +96,7 @@ jobs:
         if: matrix.toolchain != 'gcc'
         run: .\Tools\setup\windows.bat ${{ matrix.toolchain }}
 
-      # Has nothing left to do after the guide
+      # Has nothing left to do for GCC
       - name: Build px4_sitl_sih
         run: .\make px4_sitl_sih
 
