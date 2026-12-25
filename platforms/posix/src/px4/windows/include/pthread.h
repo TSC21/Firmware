@@ -145,9 +145,15 @@ typedef struct px4_posix_cleanup {
 void px4_posix_cleanup_push(px4_posix_cleanup_t *entry, void (*routine)(void *), void *argument);
 void px4_posix_cleanup_pop(px4_posix_cleanup_t *entry, int execute);
 
+#if defined(_MSC_VER) && !defined(__clang__)
+#define PX4_POSIX_MAY_HIDE __pragma(warning(suppress : 4456)) // the entry of a push inside of another one
+#else
+#define PX4_POSIX_MAY_HIDE
+#endif
+
 #define pthread_cleanup_push(routine, argument) \
 	do { \
-		px4_posix_cleanup_t px4_posix_cleanup_entry; \
+		PX4_POSIX_MAY_HIDE px4_posix_cleanup_t px4_posix_cleanup_entry; \
 		px4_posix_cleanup_push(&px4_posix_cleanup_entry, routine, argument)
 #define pthread_cleanup_pop(execute) \
 	px4_posix_cleanup_pop(&px4_posix_cleanup_entry, execute); \

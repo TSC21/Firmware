@@ -82,13 +82,18 @@ function(px4_msvc_add_options)
 			/wd4244 /wd4245 /wd4267 /wd4305 /wd4310 # conversions: -Wconversion
 			/wd4324 # padding for alignas(): -Wpadded
 			/wd4334 # a shift of 32 bits whose result becomes 64 bits wide
+			/wd4611 # setjmp() in C++
 			/wd4702 # code that is never reached: -Wunreachable-code
 			/wd4723 # a division by a float that may be zero
 			/wd4804 /wd4805 # a bool in calculations and comparisons
-			/wd5054 /wd5055 # an enum in calculations with others or with floats, deprecated in C++20 only
 
 			/wd4701 # GCC and Clang know better which variables have no value (-Wmaybe-uninitialized)
+
+			# PX4 is C++17. cl.exe needs C++20 for designated initializers, and gets the rest of C++17 back
+			/Zc:char8_t- # u8"" is an array of char
+			/wd5054 /wd5055 # an enum in calculations with others or with floats, deprecated since C++20
 		)
+		add_compile_definitions(_SILENCE_ALL_CXX20_DEPRECATION_WARNINGS)
 	endif()
 
 endfunction()
