@@ -61,6 +61,8 @@
 #include <algorithm>
 #include <iterator>
 
+#include <psapi.h>
+
 extern "C" void (*signal(int, void (*)(int)))(int); // of the runtime
 
 namespace px4_posix
@@ -369,6 +371,62 @@ BOOL WINAPI on_console_event(DWORD event)
 
 LPTOP_LEVEL_EXCEPTION_FILTER runtime_filter = nullptr; ///< of the C runtime: std::terminate() for an exception that nobody catches
 
+/** Adds a text to a line that ends in memory for at least as many characters. */
+char *append(char *end, const char *text)
+{
+	return std::copy(text, text + strlen(text), end);
+}
+
+char *append(char *end, uintptr_t number)
+{
+	char digits[] = "0x0000000000000000";
+	char *first = std::end(digits) - 1;
+
+	do {
+		*--first = "0123456789abcdef"[number & 0xf];
+		number >>= 4;
+	} while (number != 0);
+
+	*--first = 'x';
+	*--first = '0';
+	return append(end, first);
+}
+
+/**
+ * Writes a line about a fault that ends the process, as a shell does on other systems: "Segmentation fault: exception
+ * 0xc0000005 at px4.exe+0x12ab34". The heap, the stack or a lock can be the cause, so it needs none of them.
+ */
+void report_fault(const char *name, const EXCEPTION_RECORD &record)
+{
+	static std::atomic<bool> is_reported{false}; // another thread may crash too, and Wine's debugger repeats the fault
+	static wchar_t path[MAX_PATH];
+	static char line[4 * MAX_PATH];
+
+	if (is_reported.exchange(true)) {
+		return;
+	}
+
+	char *end = append(append(append(line, name), ": exception "), record.ExceptionCode);
+	MEMORY_BASIC_INFORMATION memory{};
+	uintptr_t address = reinterpret_cast<uintptr_t>(record.ExceptionAddress);
+	end = append(end, " at ");
+
+	if (VirtualQuery(record.ExceptionAddress, &memory, sizeof(memory)) != 0 && memory.Type == MEM_IMAGE) {
+		const DWORD length = K32GetMappedFileNameW(GetCurrentProcess(), memory.AllocationBase, path, MAX_PATH - 1);
+		const wchar_t *file = path + length;
+
+		while (file > path && file[-1] != L'\\') { file--; }
+
+		end += WideCharToMultiByte(CP_UTF8, 0, file, static_cast<int>(path + length - file), end, MAX_PATH, nullptr, nullptr);
+		end = append(end, "+");
+		address -= reinterpret_cast<uintptr_t>(memory.AllocationBase);
+	}
+
+	end = append(append(end, address), "\n");
+	DWORD written;
+	WriteFile(GetStdHandle(STD_ERROR_HANDLE), line, static_cast<DWORD>(end - line), &written, nullptr);
+}
+
 /** Faults that nobody else has handled, on the thread that caused them. */
 LONG WINAPI on_fault(EXCEPTION_POINTERS *exception)
 {
@@ -439,6 +497,10 @@ LONG WINAPI on_fault(EXCEPTION_POINTERS *exception)
 		info.si_code = FPE_FLTINV;
 		break;
 
+	case EXCEPTION_STACK_OVERFLOW: // no handler can run without a stack
+		report_fault("Stack overflow", record);
+		return EXCEPTION_CONTINUE_SEARCH;
+
 	default:
 		return runtime_filter ? runtime_filter(exception) : EXCEPTION_CONTINUE_SEARCH;
 	}
@@ -449,6 +511,7 @@ LONG WINAPI on_fault(EXCEPTION_POINTERS *exception)
 	const struct sigaction action = actions[info.si_signo];
 
 	if (action.sa_handler == SIG_DFL || action.sa_handler == SIG_IGN || (self.blocked & bit_of(info.si_signo))) {
+		report_fault(px4_posix_strsignal(info.si_signo), record);
 		return EXCEPTION_CONTINUE_SEARCH;
 	}
 
