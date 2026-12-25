@@ -137,6 +137,7 @@ TEST(WindowsLibrary, KnowsWhichThreadsAreLeft)
 	static std::atomic<int> waiting;
 	ASSERT_EQ(sem_init(&end, 0, 0), 0);
 	waiting = 0;
+	EXPECT_EQ(pthread_setname_np(pthread_self(), "creator"), 0);
 	const auto wait_for_end = [] {
 		waiting++;
 		EXPECT_EQ(sem_wait(&end), 0);
@@ -167,6 +168,7 @@ TEST(WindowsLibrary, KnowsWhichThreadsAreLeft)
 		char name[16];
 		EXPECT_EQ(std::count(ids.begin(), ids.end(), id), 1);
 		EXPECT_EQ(pthread_getname_np(id, name, sizeof(name)), 0);
+		EXPECT_STREQ(name, "creator"); // until they get one of their own
 	}
 
 	// THEN: a short array gets as many as it can hold, and the number is that of all

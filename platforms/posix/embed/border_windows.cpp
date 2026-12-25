@@ -78,7 +78,7 @@ std::vector<pthread_t> get_threads()
 
 std::string get_name(pthread_t thread)
 {
-	char name[64] {}; // on other systems a name ends after 15 characters
+	char name[16] {};
 	pthread_getname_np(thread, name, sizeof(name));
 	return name;
 }
