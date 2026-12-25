@@ -52,11 +52,11 @@
  *
  * The end of a thread
  *
- *  1. pthread_exit() and a cancellation run the cleanup handlers, then the destructors of the objects
- *     on the stack, as glibc does. Microsoft's longjmp() does that. With MinGW an exception of the
- *     layer runs through the functions of the thread. A forced unwinding, which glibc uses, does not
- *     work there: it is lost after the first destructor, because _Unwind_Resume() of libgcc does not
- *     know it on Windows.
+ *  1. pthread_exit() and a cancellation run the cleanup handlers, and after all of them the destructors
+ *     of the objects on the stack (with glibc a handler runs before the destructors of older objects).
+ *     Microsoft's longjmp() calls the destructors. With MinGW an exception of the layer runs through the
+ *     functions of the thread. A forced unwinding, which glibc uses, does not work there: it is lost
+ *     after the first destructor, because _Unwind_Resume() of libgcc does not know it on Windows.
  *  2. The destructors of thread_local objects run, with no lock held: ~TimedWait() of the lockstep
  *     scheduler sleeps until another thread has done something, and that thread may want to start or
  *     end a third one. Microsoft's compilers run these destructors later, from a callback of Windows
@@ -763,6 +763,17 @@ void px4_posix_cleanup_pop(px4_posix_cleanup_t *entry, int execute)
 
 	if (execute) {
 		entry->routine(entry->argument);
+	}
+}
+
+/** Runs a handler if an exception leaves the block between its push and pop, as with glibc. Otherwise it is not in the list any more. */
+void px4_posix_cleanup_leave(px4_posix_cleanup_t *entry)
+{
+	for (const px4_posix_cleanup_t *other = current().cleanup; other; other = other->next) {
+		if (other == entry) {
+			px4_posix_cleanup_pop(entry, 1);
+			return;
+		}
 	}
 }
 

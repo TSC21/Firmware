@@ -137,14 +137,19 @@ int pthread_setcancelstate(int state, int *old_state);
 int pthread_setcanceltype(int type, int *old_type);
 void pthread_testcancel(void);
 
-typedef struct px4_posix_cleanup {
-	void (*routine)(void *);
-	void *argument;
-	struct px4_posix_cleanup *next;
-} px4_posix_cleanup_t;
-
+typedef struct px4_posix_cleanup px4_posix_cleanup_t;
 void px4_posix_cleanup_push(px4_posix_cleanup_t *entry, void (*routine)(void *), void *argument);
 void px4_posix_cleanup_pop(px4_posix_cleanup_t *entry, int execute);
+void px4_posix_cleanup_leave(px4_posix_cleanup_t *entry);
+
+struct px4_posix_cleanup {
+	void (*routine)(void *);
+	void *argument;
+	px4_posix_cleanup_t *next;
+#ifdef __cplusplus
+	~px4_posix_cleanup() { px4_posix_cleanup_leave(this); }
+#endif
+};
 
 #if defined(_MSC_VER) && !defined(__clang__)
 #define PX4_POSIX_MAY_HIDE __pragma(warning(suppress : 4456)) // the entry of a push inside of another one
