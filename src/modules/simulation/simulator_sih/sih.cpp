@@ -50,6 +50,10 @@
 #include <drivers/drv_sensor.h>             // to get the simulated sensor device types
 #include <lib/drivers/device/Device.hpp>
 
+#if defined(CONFIG_BOARD_EMBED)
+#include <lockstep_host.h>
+#endif // CONFIG_BOARD_EMBED
+
 using namespace math;
 using namespace matrix;
 using namespace time_literals;
@@ -173,6 +177,15 @@ void Sih::lockstep_loop()
 	// 200 - 2000 Hz
 	int sim_interval_us = math::constrain(int(roundf(1e6f / rate)), 500, 5000);
 
+#if defined(CONFIG_BOARD_EMBED)
+
+	if (LockstepHost::instance) {
+		host_loop(sim_interval_us);
+		return;
+	}
+
+#endif // CONFIG_BOARD_EMBED
+
 	float speed_factor = 1.f;
 	const char *speedup = getenv("PX4_SIM_SPEED_FACTOR");
 
@@ -235,6 +248,21 @@ void Sih::lockstep_loop()
 		usleep(sleep_time);
 	}
 }
+
+#if defined(CONFIG_BOARD_EMBED)
+/** The program that PX4 is embedded in decides when time moves on, not the wall clock */
+void Sih::host_loop(int sim_interval_us)
+{
+	while (!should_exit() && LockstepHost::instance->next_step()) {
+		_current_simulation_time_us += sim_interval_us;
+		struct timespec ts;
+		abstime_to_ts(&ts, _current_simulation_time_us);
+		px4_clock_settime(CLOCK_MONOTONIC, &ts);
+		sensor_step();
+		px4_lockstep_wait_for_components();
+	}
+}
+#endif // CONFIG_BOARD_EMBED
 #endif
 
 static void timer_callback(void *sem)
