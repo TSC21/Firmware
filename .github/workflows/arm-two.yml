@@ -1,0 +1,27 @@
+name: Two tests on Arm
+# Fork only. Why do two tests of the suite fail on Windows 11 on Arm: the build type, or the shell?
+on:
+  push:
+    branches:
+    - 'ci/flight-*'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  two:
+    name: ${{ matrix.system }} ${{ matrix.config }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 30
+    strategy: {fail-fast: false, matrix: {system: [windows-11-arm, windows-2025], config: [Release, RelWithDebInfo]}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1, persist-credentials: false}
+      - shell: bash
+        run: |
+          cmake -S platforms/posix/test/conformance -B b
+          cmake --build b --config ${{ matrix.config }} --parallel 4 --target unit-test_windows_files unit-test_windows_unwinding
+      - {name: bash, if: '!cancelled()', shell: bash, run: "ctest --test-dir b -C ${{ matrix.config }} --repeat until-fail:5 --output-on-failure -R 'windows_files|windows_unwinding'"}
+      - {name: cmd, if: '!cancelled()', shell: cmd, run: "ctest --test-dir b -C ${{ matrix.config }} --repeat until-fail:5 --output-on-failure -R \"windows_files|windows_unwinding\""}
+      - {name: pwsh, if: '!cancelled()', shell: pwsh, run: "ctest --test-dir b -C ${{ matrix.config }} --repeat until-fail:5 --output-on-failure -R 'windows_files|windows_unwinding'"}
