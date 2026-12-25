@@ -471,7 +471,7 @@ TEST_F(Poll, AThreadThatWaitsForTheSameDescriptorTakesNoEventAway)
 				std::this_thread::yield();
 			}
 
-			conformance::spin(i % 100 * 0.003);
+			conformance::spin(short_time(i, 0.3));
 			EXPECT_EQ(write(active.writer, "x", 1), 1);
 			EXPECT_EQ(events_of(shared, POLLPRI, 1), 0);
 		}
