@@ -41,6 +41,7 @@
 #include "files.h"
 #include "processes.h"
 #include "sockets.h"
+#include "threads.h"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -467,6 +468,85 @@ TEST(WindowsSerial, APortThatDoesNotExistIsAFileThatDoesNotExist)
 	for (const char *name : {"COM4000", "\\\\.\\COM4000", "//./COM4000", "/dev/ttyS3999"}) {
 		EXPECT_ERRNO(open(name, O_RDWR | O_NOCTTY), {ENOENT, ENXIO});
 	}
+}
+
+/**
+ * A serial port of Windows with nothing connected to it, such as COM2 of the runners of GitHub. Its name is in the
+ * environment variable CONFORMANCE_PORT. The tests do not choose a port themselves, because it may lead to a vehicle.
+ */
+class WindowsPort : public testing::Test
+{
+protected:
+	void SetUp() override
+	{
+		if (name == nullptr || access(name, F_OK) != 0) {
+			GTEST_SKIP() << "CONFORMANCE_PORT names no serial port";
+		}
+
+		port.reset(open(name, O_RDWR | O_NOCTTY));
+		ASSERT_GE(port, 0) << strerror(errno);
+	}
+
+	const char *const name = getenv("CONFORMANCE_PORT");
+	Fd port;
+};
+
+TEST_F(WindowsPort, HasRoomAgainWhenTheOutputIsSent)
+{
+	// GIVEN: a port that takes no more for the moment
+	EXPECT_EQ(fcntl(port, F_SETFL, O_NONBLOCK), 0);
+	const std::string message(280, '.'); // one of MAVLink
+	ssize_t length;
+
+	for (int i = 0; i < 1000 && (length = write(port, message.data(), message.size())) > 0; i++) {}
+
+	// WHEN: it has time to send
+	pollfd entry{port, POLLOUT, 0};
+	EXPECT_EQ(poll(&entry, 1, 10000), 1);
+
+	// THEN: it takes more
+	EXPECT_EQ(write(port, "x", 1), 1);
+}
+
+TEST_F(WindowsPort, NobodyWaitsForOutputThatIsSent)
+{
+	// GIVEN: a thread that has written something and computes since then
+	std::atomic<bool> written{false}, stop{false};
+	const Stopwatch time;
+	conformance::Thread busy([&] {
+		EXPECT_EQ(write(port, "0123456789", 10), 10);
+		written = true;
+
+		while (!stop && time.seconds() < 20) {}
+	});
+
+	while (!written) {
+		usleep(1000);
+	}
+
+	usleep(100000);
+
+	// WHEN: others want to know whether it is sent
+	const Stopwatch waiting;
+	EXPECT_EQ(tcdrain(port), 0);
+	port.reset(); // close() waits for the output too
+
+	// THEN: they hear of it at once
+	EXPECT_LT(waiting.seconds(), 2);
+	stop = true;
+}
+
+TEST_F(WindowsPort, CloseEndsAReadInAnotherThread)
+{
+	std::atomic<int> error{0};
+	conformance::Thread reader([&] {
+		char data;
+		error = read(port, &data, 1) == -1 ? errno : -1;
+	});
+	usleep(100000);
+	port.reset();
+	reader.join();
+	EXPECT_EQ(error, EBADF);
 }
 
 TEST(WindowsDescriptor, TheRuntimeCanBeAskedAboutAClosedNumber)
