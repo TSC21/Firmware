@@ -689,7 +689,7 @@ TEST(UdpMisuse, ASocketWithoutAPortHasNothingToRead)
 {
 	const Fd fd{socket(AF_INET, SOCK_DGRAM, 0)};
 	set_nonblocking(fd);
-	char data = 0;
+	static char data = 0; // from the stack, 4 GiB can end outside of the addresses of a program: EFAULT
 	EXPECT_ERRNO(recv(fd, &data, 1, 0), {EAGAIN, EWOULDBLOCK});
 
 	// WHEN: a close is to wait for data. THEN: that is an option of connections, which Linux takes here as well

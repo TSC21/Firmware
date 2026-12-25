@@ -201,7 +201,7 @@ function(px4_windows_nested_project out_var)
 	list(TRANSFORM options PREPEND "-D")
 
 	if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
-		list(APPEND options /FI${PX4_SOURCE_DIR}/platforms/posix/src/px4/windows/gnu_extensions.h)
+		list(APPEND options /Zc:preprocessor /FI${PX4_SOURCE_DIR}/platforms/posix/src/px4/windows/gnu_extensions.h)
 	endif()
 
 	string(JOIN " " options ${options})
