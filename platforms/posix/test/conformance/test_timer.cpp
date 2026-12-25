@@ -41,6 +41,7 @@
 #include "reference_gaps.h"
 #include "signals.h"
 
+#include <algorithm>
 #include <atomic>
 #include <thread>
 
@@ -258,6 +259,56 @@ TEST(Timer, TakesAPointInTime)
 		next_signal(SIGUSR1);
 		EXPECT_LT(time.ms(), 2000);
 	}
+}
+
+TEST(Timer, SendsSigalrmUnlessToldOtherwise)
+{
+	// GIVEN: a timer without a description of what it does
+	const Blocked blocked{SIGALRM};
+	timer_t timer;
+	ASSERT_EQ(timer_create(CLOCK_MONOTONIC, nullptr, &timer), 0);
+	const itimerspec soon{{0, 0}, {0, 1000000}};
+	EXPECT_EQ(timer_settime(timer, 0, &soon, nullptr), 0);
+
+	// THEN: it sends SIGALRM
+	EXPECT_EQ(next_signal(SIGALRM).si_code, SI_TIMER);
+	EXPECT_EQ(timer_delete(timer), 0);
+}
+
+TEST(Timer, StartsItsThreadWithAttributes)
+{
+	// GIVEN: a timer that calls a function in a thread with a large stack
+	static std::atomic<size_t> size;
+	size = 0;
+	pthread_attr_t attributes;
+	ASSERT_EQ(pthread_attr_init(&attributes), 0);
+	ASSERT_EQ(pthread_attr_setstacksize(&attributes, 6000000), 0);
+	sigevent event{};
+	event.sigev_notify = SIGEV_THREAD;
+	event.sigev_notify_attributes = &attributes;
+	event.sigev_notify_function = [](sigval) {
+		// THEN: 5 MB of it can be used
+		volatile char large[5000000];
+
+		for (size_t i = 0; i < sizeof(large); i += 4096) {
+			large[i] = 1;
+		}
+
+		size = sizeof(large);
+	};
+	timer_t timer;
+	ASSERT_EQ(timer_create(CLOCK_MONOTONIC, &event, &timer), 0);
+	const itimerspec soon{{0, 0}, {0, 1000000}};
+	EXPECT_EQ(timer_settime(timer, 0, &soon, nullptr), 0);
+	const Stopwatch time;
+
+	while (size == 0 && time.seconds() < 20) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+
+	EXPECT_EQ(size, 5000000u);
+	EXPECT_EQ(timer_delete(timer), 0);
+	EXPECT_EQ(pthread_attr_destroy(&attributes), 0);
 }
 
 TEST(Timer, CanCallAFunctionInAThread)

@@ -502,6 +502,16 @@ TEST(ConditionAttribute, KeepsTheClock)
 }
 #endif
 
+TEST(Condition, ADeadlineBefore1970HasPassed)
+{
+	const timespec early{-1, 0};
+	pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+	pthread_cond_t condition = PTHREAD_COND_INITIALIZER;
+	ASSERT_EQ(pthread_mutex_lock(&mutex), 0);
+	EXPECT_EQ(pthread_cond_timedwait(&condition, &mutex, &early), ETIMEDOUT);
+	EXPECT_EQ(pthread_mutex_unlock(&mutex), 0);
+}
+
 #ifndef LACKS_ROBUST_MUTEX
 namespace
 {

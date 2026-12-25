@@ -41,6 +41,7 @@
 #include "known_limits.h"
 #include "reference_gaps.h"
 
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -263,6 +264,12 @@ TEST(Calendar, DatesHaveManyFormats)
 		{"%a %A %b %B %h", "Thu Thursday Mar March Mar"}, {"%C %y %Y %d %e %j %m", "20 26 2026 05  5 064 03"}, {"%H %I %M %S %p", "14 02 07 09 PM"},
 		{"%D %F %R %T %r", "03/05/26 2026-03-05 14:07 14:07:09 02:07:09 PM"}, {"%u %w %U %W %V %G %g", "4 4 09 09 10 2026 26"},
 		{"%n%t%%", "\n\t%"}, {"%s", std::to_string(seconds)}, {"%c", "Thu Mar  5 14:07:09 2026"}, {"%x %X", "03/05/26 14:07:09"},
+#ifndef LACKS_STRFTIME_WIDTHS
+		{"%06Y %03C %06G %012F %010F", "002026 020 002026 002026-03-05 2026-03-05"},
+#endif
+#ifndef LACKS_STRFTIME_SIGN
+		{"%+4Y %+6Y %+11F", "2026 +02026 +2026-03-05"},
+#endif
 	};
 
 	for (const auto &format : formats) {
@@ -334,5 +341,131 @@ TEST(Calendar, ThreadsDoNotDisturbEachOther)
 
 	for (std::thread &thread : threads) {
 		thread.join();
+	}
+}
+
+TEST(Calendar, TextHasManySpellings)
+{
+	const TimeZone zone("CET-1CEST,M3.5.0,M10.5.0/3");
+	const struct {
+		const char *text, *format;
+		int year, month, day, hour, minute, second;
+	} samples[] {
+		{"Thu Mar  5 14:07:09 2026", "%c", 2026, 3, 5, 14, 7, 9}, {"2026-03-05", "%F", 2026, 3, 5, 0, 0, 0}, {"2026-3-5", "%F", 2026, 3, 5, 0, 0, 0},
+		{"03/05/26 14:07:09", "%x %X", 2026, 3, 5, 14, 7, 9}, {"5.3.2026 14:07", "%d.%m.%Y %R", 2026, 3, 5, 14, 7, 0}, {"20 26 3 5", "%C %y %m %e", 2026, 3, 5, 0, 0, 0},
+		{"20260305T140709", "%Y%m%dT%H%M%S", 2026, 3, 5, 14, 7, 9}, {"mar 5 2026%14:07:09", "%h%n%d%t%Y%%%T", 2026, 3, 5, 14, 7, 9}, {"4 2026-03-05", "%u %F", 2026, 3, 5, 0, 0, 0},
+		{"4 2026-03-05", "%w %F", 2026, 3, 5, 0, 0, 0}, {"2026-03-05 14:07:09 CET", "%F %T %Z", 2026, 3, 5, 14, 7, 9}, {"2026", "%EY", 2026, 1, 1, 0, 0, 0}, {"05", "%Od", 1900, 1, 5, 0, 0, 0},
+#ifndef LACKS_STRPTIME_WIDTHS
+		{"+12026-3-5", "%+6Y-%m-%d", 12026, 3, 5, 0, 0, 0},
+#endif
+	};
+
+	for (const auto &sample : samples) {
+		SCOPED_TRACE(sample.text);
+		tm value{};
+		value.tm_mday = 1;
+		EXPECT_STREQ(strptime(sample.text, sample.format, &value), "");
+		EXPECT_EQ(value.tm_year + 1900, sample.year);
+		EXPECT_EQ(value.tm_mon + 1, sample.month);
+		EXPECT_EQ(value.tm_mday, sample.day);
+		EXPECT_EQ(value.tm_hour, sample.hour);
+		EXPECT_EQ(value.tm_min, sample.minute);
+		EXPECT_EQ(value.tm_sec, sample.second);
+	}
+
+	// THEN: days of the week and of the year have their members
+	tm value{};
+	EXPECT_STREQ(strptime("7 064", "%u %j", &value), "");
+	EXPECT_EQ(value.tm_wday, 0);
+	EXPECT_EQ(value.tm_yday, 63);
+
+#ifndef LACKS_STRPTIME_SUMMER
+	EXPECT_STREQ(strptime("CEST", "%Z", &value), "");
+	EXPECT_EQ(value.tm_isdst, 1);
+	EXPECT_STREQ(strptime("CET", "%Z", &value), "");
+	EXPECT_EQ(value.tm_isdst, 0);
+#endif
+
+	// THEN: these are read, and what becomes of their value is open
+	for (const auto &other : {
+		     std::make_pair("10", "%V"), std::make_pair("9", "%U"), std::make_pair("09", "%W"), std::make_pair("14:07 -0430", "%R %z"),
+		     std::make_pair("1767225600", "%s"),
+#ifndef LACKS_WEEK_BASED_YEARS
+		     std::make_pair("26", "%g"), std::make_pair("2026", "%G"),
+#endif
+	     }) {
+		value = tm{};
+		EXPECT_STREQ(strptime(other.first, other.second, &value), "") << other.second;
+	}
+
+	for (const auto &wrong : {std::make_pair("2026-02", "%F"), std::make_pair("+1x", "%z"), std::make_pair("x", "%%"), std::make_pair("8", "%u"), std::make_pair("noon", "%p")}) {
+		EXPECT_EQ(strptime(wrong.first, wrong.second, &value), nullptr) << wrong.first;
+	}
+}
+
+TEST(Calendar, FollowsTheZoneOfTheComputer)
+{
+	// GIVEN: no TZ
+	unsetenv("TZ");
+	tzset();
+	EXPECT_STRNE(tzname[0], "");
+
+	for (time_t time : {time_t{0}, time_t{1111276800}, time_t{1767225600}, time_t{1782864000}, time_t{4102444800}}) {
+		tm local{}, utc{};
+		ASSERT_EQ(localtime_r(&time, &local), &local);
+		ASSERT_EQ(gmtime_r(&time, &utc), &utc);
+
+		// THEN: no place is further than 14 hours from Greenwich, and the way back is right
+		tm copy = local;
+		EXPECT_LE(std::abs(difftime(timegm(&copy), time)), 14 * 3600);
+		copy = local;
+		EXPECT_EQ(mktime(&copy), time);
+	}
+}
+
+TEST(Calendar, RefusesYearsThatDoNotFit)
+{
+	// GIVEN: a time whose year does not fit into an int
+	const time_t far = static_cast<time_t>(1) << 60;
+	tm value{};
+	errno = 0;
+	EXPECT_EQ(gmtime_r(&far, &value), nullptr);
+	EXPECT_EQ(errno, EOVERFLOW);
+	errno = 0;
+	EXPECT_EQ(localtime_r(&far, &value), nullptr);
+	EXPECT_EQ(errno, EOVERFLOW);
+
+	// THEN: the month after the last one of the last year does not exist
+	value = tm{};
+	value.tm_year = INT_MAX;
+	value.tm_mon = 12;
+	value.tm_mday = 1;
+	errno = 0;
+	EXPECT_EQ(mktime(&value), -1);
+#ifndef LACKS_MKTIME_EOVERFLOW
+	EXPECT_EQ(errno, EOVERFLOW);
+#endif
+}
+
+TEST(Calendar, ABrokenRuleBreaksNothing)
+{
+	for (const char *rule : {
+		     "", "CET", "CET-", "C-1", "CET-1CEST,M3", "CET-1CEST,M3.5.0", "CET-1CEST,M3.5.0,M10.5.0/", "CET-1CEST,M13.5.0,M10.5.0",
+		     "CET-1CEST,M3.6.0,M10.5.0", "CET-1CEST,M3.5.7,M10.5.0", "CET-1CEST,J366", "CET-1CEST,366,10", "CET-1CEST,M3.5.0,M10.5.0x", "<CET-1", "<C>1",
+		     ":",
+		     "CET-1:", "CET-1:2:3:4", "CET--1"
+	     }) {
+		// GIVEN: a value of TZ that is no rule. What it means is up to the system
+		SCOPED_TRACE(rule);
+		const TimeZone zone(rule);
+
+		for (time_t time : {time_t{0}, time_t{1767225600}, time_t{1782864000}}) {
+			// THEN: it means some zone that exists, and the way back is right
+			tm local{};
+			ASSERT_EQ(localtime_r(&time, &local), &local);
+			tm copy = local;
+			EXPECT_LE(std::abs(difftime(timegm(&copy), time)), 25 * 3600);
+			EXPECT_EQ(mktime(&local), time);
+		}
 	}
 }

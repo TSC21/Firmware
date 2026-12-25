@@ -539,6 +539,40 @@ TEST(Cancel, CanComeBeforeTheThreadHasBegun)
 	EXPECT_EQ(cleanups, kThreads);
 }
 
+TEST(Cancel, AnInitialisationIsDoneAgainByTheNextThread)
+{
+	// GIVEN: a thread that initialises something, and another one that waits for that
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
+	static std::atomic<int> calls, done;
+	calls = done = 0;
+	void *(*const use)(void *) = [](void *argument) {
+		pthread_once(&once, [] {
+			if (calls++ == 0)
+			{
+				while (true) {
+					usleep(1000);
+				}
+			}
+		});
+		done++;
+		return argument;
+	};
+	const Cancellable first(use, nullptr);
+	wait_for(calls, 1);
+	const Cancellable second(use, nullptr);
+	std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	EXPECT_EQ(done, 0);
+
+	// WHEN: the first one is cancelled
+	first.cancel();
+
+	// THEN: the second one does it again
+	EXPECT_EQ(first.join(), PTHREAD_CANCELED);
+	EXPECT_EQ(second.join(), nullptr);
+	EXPECT_EQ(calls, 2);
+	EXPECT_EQ(done, 1);
+}
+
 TEST(Cancel, AThreadThatHasEndedIsNoError)
 {
 	const Cancellable thread([](void *argument) { return argument; }, &state);

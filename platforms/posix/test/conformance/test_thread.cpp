@@ -474,6 +474,19 @@ TEST(ThreadAttribute, TheStackHasTheSizeThatWasAskedFor)
 	}
 }
 
+TEST(ThreadAttribute, TooMuchStackGivesNoThread)
+{
+	pthread_attr_t attributes;
+	pthread_t thread;
+	ASSERT_EQ(pthread_attr_init(&attributes), 0);
+
+	if (pthread_attr_setstacksize(&attributes, static_cast<size_t>(1) << 47) == 0) {
+		EXPECT_EQ(pthread_create(&thread, &attributes, [](void *argument) { return argument; }, nullptr), EAGAIN);
+	}
+
+	EXPECT_EQ(pthread_attr_destroy(&attributes), 0);
+}
+
 TEST(Scheduling, PrioritiesHaveARange)
 {
 	for (int policy : {SCHED_FIFO, SCHED_RR}) {

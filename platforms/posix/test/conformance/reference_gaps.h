@@ -111,6 +111,7 @@
 #define LACKS_LETTER_CASE           // names that differ only in case are the same file
 #define LACKS_MAXRSS_IN_KB          // ru_maxrss counts bytes
 #define LACKS_MKSTEMP_EINVAL        // any template is accepted
+#define LACKS_MKTIME_EOVERFLOW      // mktime() leaves errno when the date does not fit
 #define LACKS_NULL_RESOLUTION       // clock_getres() crashes without a place for the result
 #define LACKS_OPEN_CREAT_EISDIR     // a folder can be opened with O_CREAT
 #define LACKS_PENDING_CANCEL        // a request from the time when it was disabled is seen by few functions
@@ -128,7 +129,10 @@
 #define LACKS_SIGNAL_SET_CHECKS     // any number is a signal for sigaddset(), sigdelset() and sigismember()
 #define LACKS_SO_ACCEPTCONN         // the option is defined, but asking for it fails
 #define LACKS_STRFTIME_ERANGE       // strftime() leaves errno when the text does not fit
+#define LACKS_STRFTIME_SIGN         // strftime() knows no flags
+#define LACKS_STRFTIME_WIDTHS       // strftime() knows no widths
 #define LACKS_UTIMENS_EINVAL        // a thousand million nanoseconds are accepted
+#define LACKS_WEEK_BASED_YEARS      // strptime() does not know %g and %G
 #define LACKS_ZOMBIE_THREADS        // pthread_kill() fails with ESRCH for a thread that has ended
 
 #elif defined(__linux__)
@@ -152,6 +156,9 @@
 #define LACKS_GETENTROPY_EINVAL       // too long a request fails with EIO
 #define LACKS_PWRITE_BESIDE_APPEND    // a file with O_APPEND is written at its end, "BUGS" in pwrite(2)
 #define LACKS_STRFTIME_ERANGE         // strftime() leaves errno when the text does not fit
+#define LACKS_STRFTIME_SIGN           // strftime() does not know the plus sign as a flag
+#define LACKS_STRPTIME_SUMMER         // strptime() reads %Z and leaves tm_isdst alone
+#define LACKS_STRPTIME_WIDTHS         // strptime() knows no flags and widths
 #define LACKS_SUMMER_TIME_AT_NEW_YEAR // the rule for the year in UTC decides, not that for the local year
 
 #endif
