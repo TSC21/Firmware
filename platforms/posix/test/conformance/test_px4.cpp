@@ -1151,7 +1151,7 @@ TEST(Lockstep, LocksOnTheStackCostNothing)
 		Px4Semaphore(1).wait();
 	}
 
-	const long before = memory_kb();
+	long before = memory_kb(); // with const, cl.exe computes it at compile time and gets 0
 
 	// WHEN: a flight of half an hour goes by
 	for (int i = 0; i < 200000; i++) {
