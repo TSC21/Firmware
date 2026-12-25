@@ -1,0 +1,29 @@
+name: A download of git that stands still
+# Fork only. actions/checkout and git submodule behind a proxy that stops one download in the middle.
+on:
+  push:
+    branches:
+    - 'ci/flight-*'
+permissions:
+  contents: read
+jobs:
+  stall:
+    name: ${{ matrix.system }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 15
+    strategy: {fail-fast: false, matrix: {system: [ubuntu-24.04, windows-2025]}}
+    defaults: {run: {shell: bash}}
+    env: {GIT_HTTP_LOW_SPEED_LIMIT: 1000, GIT_HTTP_LOW_SPEED_TIME: 60}
+    steps:
+      - name: Start the proxies
+        run: |
+          curl -sSfo "$RUNNER_TEMP/p.py" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/Tools/ci/probe/stall_proxy.py"
+          for port in 8931 8932; do nohup python "$RUNNER_TEMP/p.py" $port 3000000 > "$RUNNER_TEMP/$port.txt" 2>&1 & done; sleep 2
+      - uses: actions/checkout@v6
+        env: {https_proxy: 'http://127.0.0.1:8931'}
+        with: {fetch-depth: 1, persist-credentials: false}
+      - run: cat "$RUNNER_TEMP/8931.txt"; git log -1 --oneline
+      - name: Submodules, as the build of PX4 fetches them
+        env: {https_proxy: 'http://127.0.0.1:8932'}
+        run: |
+          time git submodule update --init --recursive --jobs 8 -- src/modules/mavlink/mavlink src/lib/events/libevents src/drivers/gps/devices; cat "$RUNNER_TEMP/8932.txt"; git submodule status | grep -E "mavlink|libevents|gps/devices"
