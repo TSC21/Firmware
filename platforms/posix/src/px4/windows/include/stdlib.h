@@ -73,6 +73,7 @@
 #define putenv         px4_runtime_putenv
 #define qsort_r        px4_runtime_qsort_r
 #define quick_exit     px4_runtime_quick_exit
+#define rand           px4_runtime_rand
 #define rand_r         px4_runtime_rand_r
 #define random         px4_runtime_random
 #define realloc        px4_runtime_realloc
@@ -80,6 +81,7 @@
 #define realpath       px4_runtime_realpath
 #define secure_getenv  px4_runtime_secure_getenv
 #define setenv         px4_runtime_setenv
+#define srand          px4_runtime_srand
 #define srandom        px4_runtime_srandom
 #define system         px4_runtime_system
 #define unsetenv       px4_runtime_unsetenv
@@ -112,6 +114,7 @@
 #undef putenv
 #undef qsort_r
 #undef quick_exit
+#undef rand
 #undef rand_r
 #undef random
 #undef realloc
@@ -119,6 +122,7 @@
 #undef realpath
 #undef secure_getenv
 #undef setenv
+#undef srand
 #undef srandom
 #undef system
 #undef unsetenv
@@ -200,6 +204,11 @@ PX4_POSIX_INLINE void qsort_r(void *base, size_t count, size_t size, int (*compa
 	px4_posix_qsort_r(base, count, size, compare, argument);
 }
 
+// The runtime has one sequence for each thread, and 15 bits. These are the numbers of Linux
+#undef RAND_MAX
+#define RAND_MAX 0x7fffffff
+PX4_POSIX_INLINE int rand(void) { return (int)px4_posix_random(); }
+PX4_POSIX_INLINE void srand(unsigned int seed) { px4_posix_srandom(seed); }
 PX4_POSIX_INLINE int rand_r(unsigned int *seed) { return px4_posix_rand_r(seed); }
 PX4_POSIX_INLINE long random(void) { return px4_posix_random(); }
 

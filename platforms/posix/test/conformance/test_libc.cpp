@@ -449,7 +449,9 @@ TEST(Number, RandomSequencesCanBeRepeated)
 	srand(3);
 	const int value = rand();
 	srand(3);
-	EXPECT_EQ(rand(), value);
+
+	// THEN: the sequence belongs to the process, and not to the thread that has chosen it
+	std::thread([value] { EXPECT_EQ(rand(), value); }).join();
 	EXPECT_GE(RAND_MAX, 32767);
 	int largest = 0;
 
