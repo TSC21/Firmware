@@ -1,0 +1,42 @@
+name: Old Windows guides, rights
+
+# Fork only. Can a standard user (member of Users only) install MSYS2 and use it?
+
+on:
+  push:
+    branches: ['ci/old-guides-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rights:
+    name: MSYS2 without administrator rights
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - name: A standard user unpacks MSYS2 and installs packages
+        shell: pwsh
+        run: |
+          $d = 'C:\Users\Public\dev'; New-Item -ItemType Directory $d | Out-Null; icacls $d /grant 'Users:(OI)(CI)M' | Out-Null
+          @'
+          whoami /groups | findstr /I "S-1-5-32-544" && echo ADMINISTRATOR || echo NOT AN ADMINISTRATOR
+          cd /d C:\Users\Public\dev
+          curl -sSL -o msys2.sfx.exe https://github.com/msys2/msys2-installer/releases/download/nightly-x86_64/msys2-base-x86_64-latest.sfx.exe
+          msys2.sfx.exe -y -oC:\Users\Public\dev\
+          set MSYSTEM=MSYS
+          msys64\usr\bin\bash.exe -lc "true"
+          msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed make gcc cmake ninja git python"
+          msys64\usr\bin\bash.exe -lc "id -un; uname -a; make --version | head -1; cmake --version | head -1; gcc --version | head -1; echo FINISHED"
+          '@ | Set-Content -Encoding ascii "$d\go.cmd"
+          $pw = ConvertTo-SecureString 'Pl4in-User-9!' -AsPlainText -Force
+          New-LocalUser dev -Password $pw | Out-Null; Add-LocalGroupMember Users dev
+          $t = Get-Date
+          Start-Process -Credential (New-Object PSCredential 'dev', $pw) -WorkingDirectory $d -FilePath cmd.exe -ArgumentList "/c $d\go.cmd > $d\log.txt 2>&1"
+          foreach ($i in 1..80) { Start-Sleep 8; if ((Test-Path $d\log.txt) -and (Select-String -Quiet 'FINISHED$' $d\log.txt)) { break } }
+          "$([int]((Get-Date) - $t).TotalSeconds) s"; Get-Content $d\log.txt | Select-String -Pattern 'ADMIN|FINISHED|^dev|MSYS_NT|version|Make|GCC|error|denied' | Select-Object -Last 20
+          if (-not (Select-String -Quiet 'FINISHED$' $d\log.txt)) { Get-Content $d\log.txt -Tail 30; exit 1 }
