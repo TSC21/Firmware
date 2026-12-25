@@ -469,7 +469,8 @@ int wait_until_ready(Object &object, short events, const Deadline &deadline, Res
 {
 	Watch watch;
 	watch.set(object.reference(), events, POLLERR | POLLHUP | POLLNVAL);
-	return wait_for_any(&watch, 1, deadline, restart);
+	const int ready = wait_for_any(&watch, 1, deadline, restart);
+	return ready > 0 && watch.result() == CLOSED ? fail(EBADF) : ready;
 }
 
 } // namespace px4_posix
