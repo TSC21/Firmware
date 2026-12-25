@@ -1,0 +1,21 @@
+name: Conformance suite with GCC 15
+# Fork only. Only the conformance step of the job "native (gcc)".
+on:
+  push:
+    branches:
+    - 'ci/flight-*'
+permissions:
+  contents: read
+jobs:
+  gcc15:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults: {run: {shell: powershell}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1, submodules: false, persist-credentials: false}
+      - env: {PIXI_VERSION: 0.87.0}
+        run: |
+          irm -useb https://pixi.sh/install.ps1 | iex
+          "$env:USERPROFILE\.pixi\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - run: pixi run --locked -m Tools\setup\windows ctest --build-and-test platforms\posix\test\conformance build\conformance --build-generator Ninja --build-options -DCMAKE_BUILD_TYPE=Release --test-command ctest -j 4 --output-on-failure
