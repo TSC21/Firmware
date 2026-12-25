@@ -208,13 +208,16 @@ TEST(WindowsThread, WhatIsInUseCannotBeDestroyed)
 	static pthread_barrier_t barrier;
 	static sem_t semaphore;
 	static bool go;
+	static std::atomic<int> arrived;
 	go = false;
+	arrived = 0;
 	ASSERT_EQ(sem_init(&semaphore, 0, 0), 0);
 	ASSERT_EQ(pthread_barrier_init(&barrier, nullptr, 2), 0);
 
 	// GIVEN: threads that use each of them
 	const Thread a([] {
 		pthread_mutex_lock(&mutex);
+		arrived++;
 
 		while (!go)
 		{
@@ -223,8 +226,11 @@ TEST(WindowsThread, WhatIsInUseCannotBeDestroyed)
 
 		pthread_mutex_unlock(&mutex);
 	});
-	const Thread b([] { sem_wait(&semaphore); });
-	const Thread c([] { pthread_barrier_wait(&barrier); });
+	const Thread b([] { arrived++; sem_wait(&semaphore); });
+	const Thread c([] { arrived++; pthread_barrier_wait(&barrier); });
+
+	while (arrived < 3) { pause_ms(1); } // on a busy computer a thread can take long to start
+
 	pause_ms(50);
 	ASSERT_EQ(pthread_mutex_lock(&mutex), 0);
 	ASSERT_EQ(pthread_rwlock_rdlock(&lock), 0);
