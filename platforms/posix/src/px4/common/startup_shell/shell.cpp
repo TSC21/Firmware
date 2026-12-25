@@ -111,6 +111,10 @@ int Shell::run_script(const std::string &script, const Words &arguments, const W
 	int status = 0;
 
 	if (shell.get("PX4_SH", program) && !program.empty()) {
+		// The scripts put the working directory into PATH, where a colon separates two folders. The shells of Git and
+		// MSYS2 have a name without one for it, /c/px4, unless they find C:/px4 here
+		if (on_windows) { state.variables.erase("PWD"); }
+
 		Words words{"sh", script};
 		words.insert(words.end(), arguments.begin(), arguments.end());
 		status = shell.start_program(shell.find_program(program), words);
