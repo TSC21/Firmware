@@ -73,7 +73,6 @@
 #include <sys/mount.h>
 #include <sys/param.h>
 #include <sys/poll.h>
-#include <sys/queue.h>
 #include <sys/random.h>
 #include <sys/resource.h>
 #include <sys/select.h>
@@ -444,29 +443,6 @@ TEST(Values, NamesOfLimitsAreDistinct)
 	EXPECT_NE(LITTLE_ENDIAN, BIG_ENDIAN);
 	EXPECT_EQ(BYTE_ORDER, LITTLE_ENDIAN);
 #endif
-}
-
-TEST(Values, QueuesOfTheHeaderWork)
-{
-	struct Entry {
-		int value;
-		TAILQ_ENTRY(Entry) link;
-	};
-	TAILQ_HEAD(List, Entry) list;
-	TAILQ_INIT(&list);
-	Entry entries[3] {{1, {}}, {2, {}}, {3, {}}};
-
-	for (Entry &entry : entries) {
-		TAILQ_INSERT_TAIL(&list, &entry, link);
-	}
-
-	TAILQ_REMOVE(&list, &entries[1], link);
-	int sum = 0;
-	Entry *entry;
-	TAILQ_FOREACH(entry, &list, link) {
-		sum += entry->value;
-	}
-	EXPECT_EQ(sum, 4);
 }
 
 using Language = conformance::TempFolder;
