@@ -1,0 +1,48 @@
+name: How stable are the flights
+# Fork only. The steps of the job "fly", again and again, with the px4.exe and the conformance programs of an earlier run.
+on:
+  push:
+    branches:
+    - 'ci/flight-*'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  RUN: 51799393322
+jobs:
+  repeat:
+    name: ${{ matrix.system }}-${{ matrix.part }}
+    runs-on: ${{ matrix.system == 'Windows' && 'windows-2025' || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    strategy: {fail-fast: false, matrix: {system: [Wine], part: [1, 2, 3, 4, 5]}}
+    defaults: {run: {shell: bash}}
+    env: {PIP_BREAK_SYSTEM_PACKAGES: 1, PYTHONUNBUFFERED: 1, WINEDEBUG: -all}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1, persist-credentials: false}
+      - if: matrix.system == 'Wine'
+        timeout-minutes: 8
+        run: |
+          sudo dpkg --add-architecture i386; sudo mkdir -p /etc/apt/keyrings
+          sudo wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
+          sudo wget -qP /etc/apt/sources.list.d https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends winehq-stable
+          wine --version; wineboot --init
+      - uses: actions/download-artifact@v8
+        with: {name: px4-windows-mingw, path: build/px4_sitl_windows, run-id: '${{ env.RUN }}', github-token: '${{ github.token }}'}
+      - run: python -m pip install -q -r Tools/setup/test-requirements.txt
+      - if: matrix.system == 'Wine'
+        run: ln build/px4_sitl_windows/bin/px4.exe build/px4_sitl_windows/bin/px4-shutdown.exe
+      - name: Flights
+        if: ${{ !cancelled() }}
+        run: |
+          python test/mavsdk_tests/mavsdk_test_runner.py --speed-factor 5 --iterations 12 --build-dir build/px4_sitl_windows test/mavsdk_tests/configs/sih-sitl.json --model quadx --case 'test_multicopter_mission.py::*' > suite.txt 2>&1 || true
+          sed 's/\x1b\[[0-9;]*m//g' suite.txt | sed -n '/^Results/,$p'
+          echo "PORTS taken: $(sed 's/\x1b\[[0-9;]*m//g' suite.txt | grep -ac 'bind failed' || true) lines"
+          echo "FLIGHTS $(grep -c '^--- Test case.*succeeded' suite.txt || true) good, $(grep -c '^--- Test case.*failed' suite.txt || true) bad"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: 'flake-${{ matrix.system }}-${{ matrix.part }}', path: suite.txt}
