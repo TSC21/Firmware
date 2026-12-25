@@ -585,7 +585,7 @@ void SerialPort::close()
 
 	if (is_sending() && get_attributes(attributes) == 0) {
 		const int64_t bytes = sizeof(Part::data) * PARTS;
-		const Deadline deadline = deadline_after(bytes * 11 * INT64_C(1000000000) / std::max(attributes.c_ospeed, 1u) + 500 * NS_PER_MS);
+		const Deadline deadline = deadline_after(bytes * 11 * NS_PER_S / std::max(attributes.c_ospeed, 1u) + 500 * NS_PER_MS);
 
 		while (is_sending() && clock_ns(CLOCK_MONOTONIC) < deadline.ns
 		       && wait_for(nullptr, 0, deadline_after(NS_PER_MS), Restart::allowed) != WAIT_INTERRUPTED) {}

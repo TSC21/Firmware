@@ -57,8 +57,6 @@
 namespace
 {
 
-constexpr int64_t NS_PER_S = 1000000000;
-
 int64_t filetime_100ns(const FILETIME &time)
 {
 	return static_cast<int64_t>(static_cast<uint64_t>(time.dwHighDateTime) << 32 | time.dwLowDateTime);
@@ -136,6 +134,14 @@ Deadline deadline_at(clockid_t clock, const struct timespec &time)
 	return Deadline{clock, time.tv_sec < INT64_MAX / NS_PER_S ? NS_PER_S *time.tv_sec + time.tv_nsec : INT64_MAX};
 }
 
+struct timespec threads::to_timespec(int64_t ns)
+{
+	struct timespec time;
+	time.tv_sec = ns / NS_PER_S;
+	time.tv_nsec = static_cast<long>(ns % NS_PER_S);
+	return time;
+}
+
 } // namespace px4_posix
 
 using namespace px4_posix;
@@ -143,14 +149,6 @@ using namespace px4_posix::threads;
 
 namespace
 {
-
-struct timespec to_timespec(int64_t ns)
-{
-	struct timespec time;
-	time.tv_sec = ns / NS_PER_S;
-	time.tv_nsec = static_cast<long>(ns % NS_PER_S);
-	return time;
-}
 
 struct timeval to_timeval(int64_t ns)
 {
