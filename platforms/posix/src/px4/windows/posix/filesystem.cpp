@@ -778,7 +778,10 @@ int px4_posix_symlink(const char *target, int folder, const char *path)
 
 	DWORD error = 0;
 
-	if (!CreateSymbolicLinkW(link.name.c_str(), text.c_str(), type | SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE)) {
+	if (is_folder && is_relative && is_wine()) {
+		error = ERROR_NOT_SUPPORTED; // Wine 11 does not find a target that starts with "..". A junction has the absolute path
+
+	} else if (!CreateSymbolicLinkW(link.name.c_str(), text.c_str(), type | SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE)) {
 		error = GetLastError();
 
 	} else if (GetFileAttributesW(link.name.c_str()) != INVALID_FILE_ATTRIBUTES) {

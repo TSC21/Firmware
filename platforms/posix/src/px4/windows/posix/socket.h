@@ -142,6 +142,13 @@ Socket *create_internet_socket(int domain, int type, int protocol, int open_flag
 void start_winsock();
 void end_winsock();
 
+/**
+ * The last thing that a program does. If it ended while one of its threads sends, the server of Wine would
+ * keep the socket, and with it the port, until it ends itself (server/async.c of Wine 11: async_destroy()
+ * does not give back the reference of the request). So a second px4 could not use the ports of the first.
+ */
+void stop_internet_sockets();
+
 /** In unix_socket.cpp. */
 Socket *create_unix_socket(int type, int open_flags);
 bool create_unix_socket_pair(int type, int open_flags, Socket *sockets[2]);

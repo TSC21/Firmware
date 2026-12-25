@@ -37,6 +37,7 @@
  */
 
 #include "descriptor.h"
+#include "socket.h"
 
 #include <fcntl.h>
 #include <io.h>
@@ -81,6 +82,7 @@ void start_up()
 		return;
 	}
 
+	atexit(stop_internet_sockets); // runs last, because it is the first
 	_set_invalid_parameter_handler(ignore_invalid_parameter);
 #if defined(_MSC_VER) && defined(_DEBUG)
 	_CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_DEBUG); // the debug runtime would show a window for each

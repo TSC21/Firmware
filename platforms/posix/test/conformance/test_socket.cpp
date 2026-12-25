@@ -39,6 +39,7 @@
 
 #include "known_limits.h"
 #include "reference_gaps.h"
+#include "processes.h"
 #include "sockets.h"
 
 #include <fcntl.h>
@@ -46,6 +47,7 @@
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <signal.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -62,11 +64,14 @@ using conformance::bind_to;
 using conformance::bound_socket;
 using conformance::closed_port;
 using conformance::connect_to;
+using conformance::exit_code;
 using conformance::Fd;
 using conformance::generic;
 using conformance::listening_socket;
 using conformance::loopback;
 using conformance::send_to;
+using conformance::spawn;
+using conformance::status_of_child;
 using conformance::Stopwatch;
 
 namespace
@@ -417,6 +422,33 @@ TEST(Datagram, NothingToReceiveIsAnErrorForNonBlockingCalls)
 	EXPECT_EQ(send(pair.second, "x", 1, 0), 1);
 	EXPECT_EQ(wait_for(pair.first, POLLIN), POLLIN);
 	EXPECT_EQ(receive(pair.first, 4), "x");
+}
+
+CHILD(ends_while_its_threads_send)
+{
+	const int fd = socket(AF_INET, SOCK_DGRAM, 0);
+	EXPECT_EQ(bind_to(fd, loopback(static_cast<uint16_t>(atoi(args[0].c_str())))), 0);
+	const sockaddr_in receiver = closed_port(SOCK_DGRAM);
+
+	for (int i = 0; i < 4; i++) {
+		std::thread([&] { while (true) { send_to(fd, "data", receiver); } }).detach();
+	}
+
+	usleep(20000);
+	exit(testing::Test::HasFailure());
+}
+
+TEST(Datagram, ThePortIsFreeForTheNextProgram)
+{
+	const std::string port = std::to_string(ntohs(closed_port(SOCK_DGRAM).sin_port));
+
+	for (int round = 0; round < 20; round++) {
+		// WHEN: a program ends in the middle of the sends of four threads
+		const int status = status_of_child(spawn("ends_while_its_threads_send", {port}));
+
+		// THEN: the next one gets its port
+		EXPECT_EQ(exit_code(status), 0) << "round " << round;
+	}
 }
 
 TEST(Datagram, NeedsAnAddressUnlessConnected)

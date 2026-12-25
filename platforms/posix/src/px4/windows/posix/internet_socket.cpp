@@ -98,6 +98,9 @@ class InternetSocket final : public Socket
 {
 public:
 	InternetSocket(SOCKET socket, int socket_domain, int socket_type, int socket_protocol, int open_flags);
+	~InternetSocket() override;
+
+	static void stop_all();
 
 	int bind(const sockaddr *address, unsigned int length) override;
 	int listen(int backlog) override;
@@ -148,6 +151,10 @@ private:
 	int leave_peer();
 	void settle_connection();
 
+	static SRWLOCK _list_lock;
+	static InternetSocket *_list;
+	InternetSocket *_next{nullptr};
+
 	SRWLOCK _lock = SRWLOCK_INIT; ///< held to close the socket, shared by those who use it
 	SOCKET _socket;               ///< INVALID_SOCKET after close(). Winsock then fails with WSAENOTSOCK
 
@@ -161,12 +168,40 @@ private:
 	std::atomic<bool> _send_failed{false};     ///< the last send found no room, so Winsock will report FD_WRITE
 };
 
+SRWLOCK InternetSocket::_list_lock = SRWLOCK_INIT;
+InternetSocket *InternetSocket::_list = nullptr;
+
 InternetSocket::InternetSocket(SOCKET socket, int socket_domain, int socket_type, int socket_protocol, int open_flags) :
 	Socket(socket_domain, socket_type, socket_protocol, open_flags),
 	_socket(socket)
 {
 	u_long on = 1;
 	ioctlsocket(_socket, FIONBIO, &on);
+	AcquireSRWLockExclusive(&_list_lock);
+	_next = _list;
+	_list = this;
+	ReleaseSRWLockExclusive(&_list_lock);
+}
+
+InternetSocket::~InternetSocket()
+{
+	AcquireSRWLockExclusive(&_list_lock);
+	InternetSocket **link = &_list;
+
+	while (*link != this) { link = &(*link)->_next; }
+
+	*link = _next;
+	ReleaseSRWLockExclusive(&_list_lock);
+}
+
+/** Takes the lock of every socket and keeps it, so that no thread is in a call of Winsock from now on. */
+void InternetSocket::stop_all()
+{
+	AcquireSRWLockExclusive(&_list_lock);
+
+	for (InternetSocket *socket = _list; socket != nullptr; socket = socket->_next) {
+		AcquireSRWLockExclusive(&socket->_lock);
+	}
 }
 
 /** Refuses an address that Winsock would misread. */
@@ -730,6 +765,8 @@ void end_winsock()
 		WSACleanup();
 	}
 }
+
+void stop_internet_sockets() { InternetSocket::stop_all(); }
 
 Socket *create_internet_socket(int domain, int type, int protocol, int open_flags)
 {
