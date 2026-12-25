@@ -44,11 +44,14 @@
 #include <px4_posix/host.h>
 #include <px4_posix/threads.h>
 
+#include <io.h>
 #include <semaphore.h>
 #include <signal.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -342,6 +345,50 @@ TEST(WindowsLibrary, TheHostDecidesHowAbortEnds)
 	for (const char *way : {"abort", "exception"}) {
 		EXPECT_EQ(exit_code(status_of_child(spawn("aborts_in_a_host", {way}))), 128 + SIGABRT) << way;
 	}
+}
+
+CHILD(replaces_its_output_in_a_host)
+{
+	// GIVEN: a library in a host
+	static std::string written;
+	static const px4_posix_host listener{
+		host.context,
+		[](void *, int fd, const char *data, size_t size) { written += std::to_string(fd) + std::string(data, size); },
+		host.exit
+	};
+	const HANDLE of_process = GetStdHandle(STD_OUTPUT_HANDLE);
+	const intptr_t of_runtime = _get_osfhandle(STDOUT_FILENO);
+	px4_posix_set_host(&listener);
+	int ends[2];
+	char text[10] {};
+	EXPECT_EQ(pipe(ends), 0);
+
+	// WHEN: it puts a pipe on descriptor 1, as PX4's shell for MAVLink does
+	const int own = dup(STDOUT_FILENO);
+	EXPECT_EQ(dup2(ends[1], STDOUT_FILENO), STDOUT_FILENO);
+	printf("a");
+	fflush(stdout);
+
+	// THEN: what it prints goes there, and the process keeps its output
+	EXPECT_EQ(read(ends[0], text, sizeof(text)), 1);
+	EXPECT_EQ(written, "");
+	EXPECT_EQ(_get_osfhandle(STDOUT_FILENO), of_runtime);
+	EXPECT_EQ(GetStdHandle(STD_OUTPUT_HANDLE), of_process);
+
+	// WHEN: it writes to its own output again
+	// THEN: the host gets that
+	EXPECT_EQ(write(own, "b", 1), 1);
+	EXPECT_EQ(dup2(own, STDOUT_FILENO), STDOUT_FILENO);
+	printf("c");
+	fflush(stdout);
+	EXPECT_EQ(write(STDERR_FILENO, "d", 1), 1);
+	EXPECT_EQ(written, "1b1c2d");
+	return testing::Test::HasFailure();
+}
+
+TEST(WindowsLibrary, TheHostKeepsItsOutput)
+{
+	EXPECT_EQ(exit_code(status_of_child(spawn("replaces_its_output_in_a_host"))), 0);
 }
 
 CHILD(has_a_fault_in_a_host)
