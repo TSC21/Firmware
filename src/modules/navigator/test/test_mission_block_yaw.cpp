@@ -288,6 +288,7 @@ TEST_F(MissionBlockYawTest, ZeroTimeoutDoesNotWait)
 {
 	setYawTimeout(0.f);
 	_block.reached(); // first check is when the heading got commanded
+	px4_usleep(1); // the clock counts microseconds, and both checks can be in the same one
 	EXPECT_TRUE(_block.reached());
 }
 
