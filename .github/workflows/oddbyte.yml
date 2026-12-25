@@ -1,0 +1,21 @@
+name: An odd byte in the output of px4
+# Fork only. The test runner on Windows, as it is and without the line that lets it print every character.
+on:
+  push:
+    branches:
+    - 'ci/flight-*'
+permissions:
+  contents: read
+jobs:
+  oddbyte:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1, submodules: false, persist-credentials: false}
+      - run: python -m pip install -q -r Tools/setup/test-requirements.txt
+      - run: |
+          echo "=== with the change"; python odd_byte.py
+          sed -i "s/sys.stdout.reconfigure(errors='replace')/pass/" test/mavsdk_tests/mavsdk_test_runner.py
+          echo "=== without it"; python odd_byte.py
