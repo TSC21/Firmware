@@ -833,7 +833,7 @@ transition_result_t Commander::disarm(arm_disarm_reason_t calling_reason, bool f
 Commander::Commander() :
 	ModuleParams(nullptr)
 {
-	_vehicle_land_detected.landed = true;
+	_vehicle_land_detected.landed = true; // on the ground
 
 	_vehicle_status.arming_state = vehicle_status_s::ARMING_STATE_DISARMED;
 	_vehicle_status.system_id = 1;
