@@ -417,6 +417,10 @@ int InternetSocket::connect(const sockaddr *address, unsigned int length)
 		return -1;
 	}
 
+	if (const int error = _error.exchange(0)) {
+		return fail(error); // of an earlier attempt, which nobody has asked for. As on Linux, the next call tries again
+	}
+
 	Address room;
 	address = destination(address, length, room);
 	const Use use(*this);
