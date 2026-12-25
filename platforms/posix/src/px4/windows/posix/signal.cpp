@@ -248,6 +248,10 @@ int send(pthread_t id, const siginfo_t &info, QueuedSignal *reserved = nullptr)
 				return EAGAIN;
 			}
 
+			if (target && (target->awaited & bit)) {
+				target->awaited = 0; // it returns with this signal. The next one is for another thread that waits
+			}
+
 			for (Thread *thread = target ? target : all_threads; thread; thread = target ? nullptr : thread->next) {
 				if (target || !(thread->blocked & bit)) {
 					thread->bell.ring();
