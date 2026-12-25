@@ -50,6 +50,10 @@ add_library(px4_windows_posix STATIC ${sources})
 
 target_compile_features(px4_windows_posix PRIVATE cxx_std_17)
 
+# PX4 builds with -fcheck-new for NuttX, where operator new returns null. Here it throws, and with that
+# option GCC 15 warns about std::vector writing to a null pointer
+target_compile_options(px4_windows_posix PRIVATE $<$<CXX_COMPILER_ID:GNU>:-fno-check-new>)
+
 # SYSTEM, because for a program these are the headers of its system. POSIX has names that a compiler
 # would warn about, such as a function sigaction() next to struct sigaction
 if(MINGW)

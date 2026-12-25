@@ -73,7 +73,7 @@ bool run_command(int instance, const px4_shell::Words &words, int output, int &s
 
 	// If the output does not go to stdout, for example in $(...), the thread has a stream of its own, see get_stdout()
 	FILE *const stream = output == STDOUT_FILENO ? nullptr : fdopen(dup(output), "w");
-	px4_daemon::Server::CmdThreadSpecificData data{stream, stream != nullptr && isatty(output)};
+	px4_daemon::Server::CmdThreadSpecificData data{stream, isatty(output) == 1};
 
 	if (stream != nullptr) {
 		pthread_setspecific(px4_daemon::Server::get_pthread_key(), &data);

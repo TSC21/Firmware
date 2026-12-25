@@ -540,6 +540,10 @@ void register_sig_handler()
 
 	sigaction(SIGTERM, &sig_int, nullptr);
 	sigaction(SIGPIPE, &sig_pipe, nullptr);
+
+#ifdef __PX4_WINDOWS
+	sigaction(SIGHUP, &sig_int, nullptr); // the console window is closed
+#endif
 }
 
 void sig_int_handler(int sig_num)

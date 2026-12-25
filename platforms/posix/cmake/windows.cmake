@@ -178,17 +178,19 @@ endfunction()
 #
 function(px4_windows_create_command_links target)
 
-	string(JOIN "\n" names ${ARGN})
-	file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/px4_commands.txt CONTENT "${names}\n" NEWLINE_STYLE UNIX)
-
-	add_custom_command(TARGET ${target}
-		POST_BUILD
-		COMMAND ${CMAKE_COMMAND}
-			-DEXECUTABLE=$<TARGET_FILE:${target}>
-			-DNAMES_FILE=${CMAKE_CURRENT_BINARY_DIR}/px4_commands.txt
-			-P ${PX4_SOURCE_DIR}/platforms/posix/cmake/windows_command_links.cmake
-		VERBATIM
+	# The linker replaces the executable, so the links of an earlier build still hold the old one
+	list(TRANSFORM ARGN APPEND ".exe" OUTPUT_VARIABLE links)
+	add_custom_command(TARGET ${target} POST_BUILD
+		COMMAND ${CMAKE_COMMAND} -E rm -f ${links}
+		WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}
 	)
+
+	foreach(link ${links})
+		add_custom_command(TARGET ${target} POST_BUILD
+			COMMAND ${CMAKE_COMMAND} -E create_hardlink ${target}.exe ${link}
+			WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}
+		)
+	endforeach()
 
 endfunction()
 
@@ -218,7 +220,10 @@ function(px4_windows_nested_project out_var)
 		set(${flags_var} "${flags} ${definitions} -UWIN32" PARENT_SCOPE) # the name by which it chooses the clock of Windows
 	endforeach()
 
-	set(args CMAKE_ARGS -DCMAKE_PROJECT_microxrcedds_client_INCLUDE=${PX4_SOURCE_DIR}/platforms/posix/cmake/windows_posix_project.cmake)
+	# It chooses its transports by the name of the system. PX4 works with the descriptors of those for POSIX
+	set(include_file ${CMAKE_CURRENT_BINARY_DIR}/posix_system.cmake)
+	file(WRITE ${include_file} "set(CMAKE_SYSTEM_NAME POSIX)\n")
+	set(args CMAKE_ARGS -DCMAKE_PROJECT_microxrcedds_client_INCLUDE=${include_file})
 
 	# A generator based on make. This project configures itself again in the directory it is building in. Ninja
 	# keeps its log there open, which that second configure replaces, and Windows refuses to replace an open file.

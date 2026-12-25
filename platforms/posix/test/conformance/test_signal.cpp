@@ -708,9 +708,7 @@ TEST(Signal, AnIgnoredOneInterruptsNothing)
 		EXPECT_GE(time.ms(), 200);
 		finished = true;
 
-		while (!stop) { // a thread that has ended may refuse a signal
-			usleep(1000);
-		}
+		for (; !stop; usleep(1000)) {} // a thread that has ended may refuse a signal
 	});
 
 	// WHEN: a sleeping thread gets them. PX4 wakes its threads with SIGCONT and has no handler for it
