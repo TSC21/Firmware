@@ -1,0 +1,240 @@
+/****************************************************************************
+ *
+ *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ *
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in
+ *    the documentation and/or other materials provided with the
+ *    distribution.
+ * 3. Neither the name PX4 nor the names of its contributors may be
+ *    used to endorse or promote products derived from this software
+ *    without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+ * FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+ * COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+ * INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+ * BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
+ * OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
+ * AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ * ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ *
+ ****************************************************************************/
+
+/**
+ * @file test_windows_unwinding.cpp
+ *
+ * What becomes of the objects on the stack of a thread that pthread_exit() or a cancellation ends. As with glibc their
+ * destructors run, so that a lock guard frees its lock. POSIX says nothing about C++.
+ */
+
+#include "conformance.h"
+
+#include <pthread.h>
+#include <semaphore.h>
+
+#include <atomic>
+#include <functional>
+#include <mutex>
+#include <stdexcept>
+#include <thread>
+
+namespace
+{
+
+#ifdef _MSC_VER
+constexpr bool enters_catch_all = false; // Microsoft's longjmp() passes a catch (...) without entering it
+constexpr bool std_thread_is_a_pthread = false; // pthread.h documents what that means
+#else
+constexpr bool enters_catch_all = true; // an exception of the layer goes through the functions of the thread
+constexpr bool std_thread_is_a_pthread = true;
+#endif
+
+std::atomic<int> alive{0};
+
+/** Counts how many of it exist, and uses the stack in its destructor as other objects do. */
+struct Object {
+	Object() { alive++; }
+
+	~Object()
+	{
+		volatile char used[2000];
+
+		for (volatile char &c : used) {
+			c = 1;
+		}
+
+		alive--;
+	}
+
+	Object(const Object &) = delete;
+};
+
+/** Calls a function from below several frames with an object in each. */
+void below(int frames, const std::function<void()> &function)
+{
+	const Object object;
+	frames > 1 ? below(frames - 1, function) : function();
+}
+
+/** Runs a function in a thread and returns the result of the thread. */
+void *result_of(std::function<void()> function)
+{
+	pthread_t thread;
+	void *result = nullptr;
+	EXPECT_EQ(pthread_create(&thread, nullptr, [](void *argument) {
+		(*static_cast<std::function<void()> *>(argument))();
+		return static_cast<void *>(nullptr);
+	}, &function), 0);
+	EXPECT_EQ(pthread_join(thread, &result), 0);
+	return result;
+}
+
+int value;
+void *const kResult = &value;
+
+void leave() { pthread_exit(kResult); }
+
+} // namespace
+
+TEST(WindowsUnwinding, ExitDestroysTheObjectsOnTheStack)
+{
+	alive = 0;
+	EXPECT_EQ(result_of([] { below(30, leave); }), kResult);
+	EXPECT_EQ(alive, 0);
+
+	// THEN: also in a function that handles an exception at that moment
+	EXPECT_EQ(result_of([] {
+		try
+		{
+			throw std::runtime_error("one of the program");
+
+		} catch (const std::exception &)
+		{
+			below(3, leave);
+		}
+	}), kResult);
+	EXPECT_EQ(alive, 0);
+}
+
+TEST(WindowsUnwinding, CancellationFreesALock)
+{
+	// GIVEN: a thread that waits, while it holds a lock with a guard
+	static std::mutex mutex;
+	static sem_t waits, never;
+	ASSERT_EQ(sem_init(&waits, 0, 0), 0);
+	ASSERT_EQ(sem_init(&never, 0, 0), 0);
+	alive = 0;
+	pthread_t thread;
+	ASSERT_EQ(pthread_create(&thread, nullptr, [](void *argument) {
+		const std::lock_guard<std::mutex> lock(mutex);
+		below(5, [] {
+			sem_post(&waits);
+			sem_wait(&never);
+		});
+		return argument;
+	}, nullptr), 0);
+	EXPECT_EQ(sem_wait(&waits), 0);
+
+	// WHEN: it is cancelled
+	void *result = nullptr;
+	EXPECT_EQ(pthread_cancel(thread), 0);
+	EXPECT_EQ(pthread_join(thread, &result), 0);
+
+	// THEN: its objects are gone, and somebody else gets the lock
+	EXPECT_EQ(result, PTHREAD_CANCELED);
+	EXPECT_EQ(alive, 0);
+	EXPECT_TRUE(mutex.try_lock());
+	mutex.unlock();
+}
+
+TEST(WindowsUnwinding, NoHandlerForExceptionsKeepsAThread)
+{
+	static int caught, wrong;
+	caught = wrong = alive = 0;
+
+	// WHEN: a thread ends inside of a catch (...) that does not throw the exception again
+	EXPECT_EQ(result_of([] {
+		const Object outer;
+
+		for (int i = 0; i < 3; i++)
+		{
+			try {
+				below(3, leave);
+
+			} catch (...) {
+				const Object inner;
+				caught++;
+			}
+		}
+
+		wrong++;
+	}), kResult);
+
+	// THEN: it ends there all the same, and all objects are gone
+	EXPECT_EQ(caught, enters_catch_all ? 1 : 0);
+	EXPECT_EQ(wrong, 0);
+	EXPECT_EQ(alive, 0);
+
+	// THEN: the same is true for one that throws it again, and a handler for exceptions of C++ does not see it
+	EXPECT_EQ(result_of([] {
+		try
+		{
+			try {
+				below(3, leave);
+
+			} catch (const std::exception &) {
+				wrong++;
+			}
+
+		} catch (...)
+		{
+			throw;
+		}
+	}), kResult);
+	EXPECT_EQ(wrong, 0);
+	EXPECT_EQ(alive, 0);
+}
+
+TEST(WindowsUnwinding, HasTwoLimitsWithTheCompilersOfMicrosoft)
+{
+	// WHEN: a std::thread ends itself with pthread_exit()
+	alive = 0;
+	std::thread([] { below(5, leave); }).join();
+
+	// THEN: where the layer has not started it, nobody unwinds its stack
+	EXPECT_EQ(alive, std_thread_is_a_pthread ? 0 : 5);
+
+	// WHEN: a thread is cancelled in a function that calls nothing but functions of C
+	static sem_t waits, never;
+	ASSERT_EQ(sem_init(&waits, 0, 0), 0);
+	ASSERT_EQ(sem_init(&never, 0, 0), 0);
+	alive = 0;
+	pthread_t thread;
+	ASSERT_EQ(pthread_create(&thread, nullptr, [](void *argument) {
+		const Object object;
+		sem_post(&waits);
+		sem_wait(&never);
+		return argument;
+	}, nullptr), 0);
+	EXPECT_EQ(sem_wait(&waits), 0);
+	EXPECT_EQ(pthread_cancel(thread), 0);
+	EXPECT_EQ(pthread_join(thread, nullptr), 0);
+
+	// THEN: with /EHsc its objects stay, because the compiler assumes that such functions do not throw
+#ifdef _MSC_VER
+	EXPECT_LE(alive, 1);
+#else
+	EXPECT_EQ(alive, 0);
+#endif
+}
