@@ -365,7 +365,8 @@ TEST_F(Stream, FormatsAreThoseOfTheStandard)
 	char text[200];
 	EXPECT_EQ(snprintf(text, sizeof(text), "%zu %zd %jd %td", SIZE_MAX, ssize_t(-1), INTMAX_MIN, ptrdiff_t(-5)), 47);
 	EXPECT_STREQ(text, "18446744073709551615 -1 -9223372036854775808 -5");
-	snprintf(text, sizeof(text), "%hhd %hu %ld %lld %llu %" PRIu64 " %" PRIx64, 300, 70000, -5L, -5LL, 5ULL, UINT64_MAX, uint64_t(255));
+	const std::string lengths = "%hhd %hu %ld %lld %llu %" PRIu64 " %" PRIx64; // clang refuses 300 for %hhd in a literal
+	snprintf(text, sizeof(text), lengths.c_str(), 300, 70000, -5L, -5LL, 5ULL, UINT64_MAX, uint64_t(255));
 	EXPECT_STREQ(text, "44 4464 -5 -5 5 18446744073709551615 ff");
 	snprintf(text, sizeof(text), "[%5d] [%-5d] [%05d] [%+d] [% d] [%#x] [%#o] [%*d] [%.3d]", 42, 42, 42, 42, 42, 42, 8, 4, 7, 5);
 	EXPECT_STREQ(text, "[   42] [42   ] [00042] [+42] [ 42] [0x2a] [010] [   7] [005]");

@@ -891,7 +891,7 @@ CHILD(sends_and_ends)
 	}
 
 	printf("%zu\n", total);
-	return errno == EAGAIN || errno == EWOULDBLOCK ? 0 : 2;
+	return errno == EAGAIN ? 0 : 2;
 }
 
 /** Runs the child above to its end, and only then reads what it has sent. */

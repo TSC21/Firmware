@@ -78,6 +78,15 @@ if(NOT COMMAND px4_add_unit_gtest)
 	if(WIN32)
 		add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../src/px4/windows windows)
 	endif()
+
+	if(NOT MSVC)
+		# What PX4 refuses fails here, too: the options of its function that concern warnings, and no others
+		include(px4_add_common_flags)
+		px4_add_common_flags()
+		get_directory_property(options COMPILE_OPTIONS)
+		list(FILTER options INCLUDE REGEX "-W")
+		set_directory_properties(PROPERTIES COMPILE_OPTIONS "${options}" INCLUDE_DIRECTORIES "" COMPILE_DEFINITIONS "")
+	endif()
 endif()
 
 # A sanitizer replaces parts of the C library and reports the wrong calls that the suite makes on purpose

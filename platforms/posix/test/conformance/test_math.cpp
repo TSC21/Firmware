@@ -131,7 +131,7 @@ TEST(Math, Rounding)
 		EXPECT_DOUBLE_EQ(ceil(c.value), c.up);
 		EXPECT_DOUBLE_EQ(round(c.value), c.nearest);
 		EXPECT_EQ(llround(c.value), static_cast<long long>(c.nearest));
-		EXPECT_DOUBLE_EQ(static_cast<double>(roundl(c.value)), c.nearest);
+		EXPECT_DOUBLE_EQ(static_cast<double>(roundl(static_cast<long double>(c.value))), c.nearest);
 	}
 
 	EXPECT_FLOAT_EQ(floorf(v(-1.5f)), -2);
