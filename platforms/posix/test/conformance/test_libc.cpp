@@ -60,6 +60,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <set>
@@ -491,14 +492,31 @@ TEST(Memory, CanHaveAnAlignment)
 	void *memory = nullptr;
 
 	for (size_t alignment : {sizeof(void *), size_t(16), size_t(64), size_t(4096)}) {
-		memory = aligned_alloc(alignment, 2 * alignment);
-		ASSERT_NE(memory, nullptr);
-		EXPECT_EQ(reinterpret_cast<uintptr_t>(memory) % alignment, 0u);
-		memset(memory, 1, 2 * alignment);
-		free(memory);
+		SCOPED_TRACE(alignment);
+
+		// THEN: posix_memalign() can do each of them
+		memory = nullptr;
 		EXPECT_EQ(posix_memalign(&memory, alignment, 100), 0);
-		EXPECT_EQ(reinterpret_cast<uintptr_t>(memory) % alignment, 0u);
-		free(memory);
+
+		if (memory) {
+			EXPECT_EQ(reinterpret_cast<uintptr_t>(memory) % alignment, 0u);
+			memset(memory, 1, 100);
+			free(memory);
+		}
+
+		// THEN: aligned_alloc() may refuse those that no type has
+		errno = 0;
+		memory = aligned_alloc(alignment, 2 * alignment);
+
+		if (memory) {
+			EXPECT_EQ(reinterpret_cast<uintptr_t>(memory) % alignment, 0u);
+			memset(memory, 1, 2 * alignment);
+			free(memory);
+
+		} else {
+			EXPECT_EQ(errno, EINVAL);
+			EXPECT_GT(alignment, alignof(std::max_align_t));
+		}
 	}
 
 	EXPECT_EQ(posix_memalign(&memory, 3, 100), EINVAL);
