@@ -1,0 +1,50 @@
+name: Flights on Windows 11
+# Fork only. The steps of the job "fly" on GitHub's runner with Windows 11 for Arm, which runs the x64 px4.exe and an x64 Python.
+on:
+  push:
+    branches:
+    - 'ci/flight-*'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fly:
+    name: ${{ matrix.part }}
+    runs-on: windows-11-arm
+    timeout-minutes: 120
+    strategy: {fail-fast: false, matrix: {part: [short, all]}}
+    defaults: {run: {shell: bash}}
+    env: {PYTHONUNBUFFERED: 1}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1, persist-credentials: false}
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.12', architecture: x64}
+      - uses: actions/download-artifact@v8
+        with: {name: px4-windows-mingw, path: build/px4_sitl_windows, run-id: '51809852236', github-token: '${{ github.token }}'}
+      - run: |
+          powershell -Command "(Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, OSArchitecture | Format-List | Out-String).Trim(); (Get-CimInstance Win32_Processor).Name"
+          python -c "import platform, sysconfig; print(platform.python_version(), sysconfig.get_platform())"
+          python -m pip install -r Tools/setup/test-requirements.txt
+      - name: Use PX4 from a second window
+        working-directory: build/px4_sitl_windows/bin
+        timeout-minutes: 3
+        env: {PX4_SIM_MODEL: sihsim_quadx}
+        run: |
+          ln px4.exe px4-commander.exe
+          ln px4.exe px4-shutdown.exe
+          ./px4.exe -d ../etc &
+          until ./px4-commander.exe status; do sleep 1; kill -0 $!; done
+          ./px4-shutdown.exe || true
+          wait $!
+      - name: Fly
+        run: >
+          python test/mavsdk_tests/mavsdk_test_runner.py --speed-factor 5 --verbose --force-color
+          --build-dir build/px4_sitl_windows test/mavsdk_tests/configs/sih-sitl.json
+          ${{ matrix.part == 'short' && '--abort-early --model quadx --case "test_multicopter_mission.py::*"' || '' }}
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with: {name: 'failed-${{ matrix.part }}', path: logs, if-no-files-found: ignore}
