@@ -60,6 +60,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/mount.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -230,6 +231,18 @@ ABSENT(setgrent, (), NO_CALLER);
 ABSENT(endgrent, (), NO_CALLER);
 ABSENT(pthread_getconcurrency, (), NO_CALLER);
 ABSENT(pthread_setconcurrency, (0), NO_CALLER);
+ABSENT(pthread_setschedprio, (pthread_self(), 0), NO_CALLER);
+ABSENT(pthread_attr_getinheritsched, (attributes, numbers), NO_CALLER);
+ABSENT(pthread_attr_getschedpolicy, (attributes, numbers), NO_CALLER);
+ABSENT(pthread_attr_getscope, (attributes, numbers), NO_CALLER);
+ABSENT(sched_getscheduler, (0), NO_CALLER);
+ABSENT(sched_rr_get_interval, (0, nullptr), NO_CALLER);
+ABSENT(getpriority, (0, 0u), NO_CALLER);
+ABSENT(setpriority, (0, 0u, 0), NO_CALLER);
+ABSENT(nice, (0), NO_CALLER);
+ABSENT(getrusage, (0, nullptr), NO_CALLER);
+ABSENT(clock_getcpuclockid, (0, static_cast<clockid_t *>(memory)), NO_CALLER);
+ABSENT(strptime, (constant, constant, nullptr), NO_CALLER);
 ABSENT(a64l, (constant), NO_CALLER);
 ABSENT(l64a, (0L), NO_CALLER);
 ABSENT(drand48, (), NO_CALLER);
@@ -270,6 +283,10 @@ ABSENT(posix_typed_mem_get_info, (0, static_cast<struct posix_typed_mem_info *>(
 
 #if __has_include(<sys/prctl.h>)
 #error "<sys/prctl.h> belongs to Linux: px4_prctl() uses pthread_setname_np() elsewhere"
+#endif
+
+#if __has_include(<sys/queue.h>)
+#error "<sys/queue.h> is not in POSIX, and no file of a build for Windows includes it"
 #endif
 
 #if __has_include(<sys/shm.h>) || __has_include(<sys/ipc.h>)
