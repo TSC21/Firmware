@@ -16,6 +16,9 @@
  *  - What the library writes to stdout and stderr, or to the descriptors 1 and 2, goes to a function
  *    of the host. dup2() on them does not change those of the process.
  *  - exit() calls a function of the host.
+ *
+ * The layer keeps data for each thread that calls it. Windows ends them with the fiber that made the
+ * first call, so a host that runs its jobs in fibers calls PX4 from one that lives as long as the thread.
  */
 
 #pragma once
