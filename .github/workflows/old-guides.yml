@@ -1,0 +1,42 @@
+name: Old Windows guides, containers
+
+# Fork only. Does the dev container of main (VS Code, Codespaces) still build main, and how big are the images?
+
+on:
+  push:
+    branches: ['ci/old-guides-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  container:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: devcontainer, image: 'px4io/px4-dev-nuttx-focal:2022-08-12'}
+          - {name: px4-dev, image: 'ghcr.io/px4/px4-dev:v1.18.0'}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 0, persist-credentials: false}
+      - run: git checkout -q 8fe762a4514b410efb20b5c9d3b86a7601638aaf && grep '"image"' .devcontainer/devcontainer.json && git submodule update --init --recursive --quiet --jobs 8
+      - name: Size of the image
+        run: |
+          docker manifest inspect -v ${{ matrix.image }} | python3 -c 'import json,sys; d=json.load(sys.stdin); d=d if isinstance(d,list) else [d]; [print("SIZE", x["Descriptor"]["platform"]["architecture"], round(sum(l["size"] for l in (x.get("OCIManifest") or x.get("SchemaV2Manifest"))["layers"])/1e6), "MB to download") for x in d if x["Descriptor"]["platform"]["architecture"]!="unknown"]'
+          docker pull -q ${{ matrix.image }} && docker image inspect ${{ matrix.image }} --format 'SIZE on disk {{.Size}}'
+      - name: Build
+        run: |
+          for t in px4_fmu-v6x_default px4_sitl_default; do
+            docker run --rm -v "$PWD:$PWD" -w "$PWD" --entrypoint bash ${{ matrix.image }} -c "git config --global --add safe.directory '*'; python3 --version; cmake --version | head -1; arm-none-eabi-gcc --version | head -1; make $t" > $t.log 2>&1 && echo "RESULT $t ok" || { echo "RESULT $t failed"; bad=1; }
+            head -3 $t.log; grep -n -m 12 -i -E "error|Traceback|No module" $t.log | cut -c1-300; tail -4 $t.log | cut -c1-300
+            sudo rm -rf build
+          done
+          exit ${bad:-0}
