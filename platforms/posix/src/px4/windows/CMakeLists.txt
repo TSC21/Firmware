@@ -91,7 +91,7 @@ target_link_libraries(px4_windows_posix
 if(MINGW)
 	# A shared libstdc++ brings winpthreads, and GCC adds it by itself. Two sets of threads in one
 	# program would not know each other, and a function that the layer lacks would not be noticed
-	target_link_options(px4_windows_posix INTERFACE -static -no-pthread)
+	target_link_options(px4_windows_posix INTERFACE -no-pthread)
 endif()
 
 # Programs that link the layer get their arguments in UTF-8, see utf8.manifest

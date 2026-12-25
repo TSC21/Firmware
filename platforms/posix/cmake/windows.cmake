@@ -76,7 +76,6 @@ function(px4_windows_add_flags)
 		add_compile_options(-mno-ms-bitfields) # bit-fields of packed structs as on Linux
 
 		# programs and modules run without the DLLs of the compiler
-		add_link_options(-static)
 	endif()
 
 	# To GCC for Windows, "printf" means the formats of msvcrt.dll, which has no %zu. PX4's log functions
