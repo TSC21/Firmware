@@ -554,6 +554,19 @@ extern "C" unsigned sleep(unsigned duration)
 
 extern "C" void (*signal(int, void (*)(int)))(int) { return SIG_DFL; }
 
+/** For programs that the startup script has started */
+extern "C" int kill(pid_t process, int number)
+{
+	static const auto original_kill = original(&kill, "kill");
+
+	if (process <= 0 || process == getpid()) {
+		errno = EPERM;
+		return -1;
+	}
+
+	return original_kill(process, number);
+}
+
 extern "C" int pthread_kill(pthread_t, int)
 {
 	border::wake_sleepers();

@@ -119,11 +119,16 @@ int main(int argc, char **argv)
 	check(environment("PROGRAM") == nullptr && std::string{environment("GUEST")} == "yes", "it has its own environment");
 
 	// WHEN: it uses random numbers
-	// THEN: it gets those of the C library, and the program's sequence goes on as if nothing has happened
-	function<void(unsigned)>("guest_srand")(7);
-	auto guest_rand = function<int()>("guest_rand");
-	check(guest_rand() == first && guest_rand() == second, "same random numbers for the same seed");
-	check(rand() == first && rand() == second, "the program's sequence is its own");
+	// THEN: they are the same for the same seed, and the program's sequence goes on as if nothing has happened
+	int numbers[4] {};
+	function<void(int *)>("guest_random")(&numbers[0]);
+	check(rand() == first, "the program's sequence is its own");
+	function<void(int *)>("guest_random")(&numbers[2]);
+	check(rand() == second, "and goes on");
+	check(numbers[0] != numbers[1] && numbers[0] == numbers[2] && numbers[1] == numbers[3], "same random numbers for the same seed");
+#if defined(__GLIBC__)
+	check(numbers[0] == first && numbers[1] == second, "those of px4, too");
+#endif
 
 	// WHEN: it writes a file with a relative path
 	// THEN: the file is in its folder, and the program's working folder has not changed

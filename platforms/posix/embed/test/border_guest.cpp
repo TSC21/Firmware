@@ -58,19 +58,22 @@ int cleanups{0};
 int ends{0};
 std::vector<std::string> lines;
 
-struct Cleanup {
-	~Cleanup() { cleanups++; }
+/** Unwinding through a function that calls exit() would end the program */
+struct Object {
+	~Object() { cleanups = -100; }
 };
+
+void clean_up(void *) { cleanups++; }
 
 void *call_exit(void *)
 {
-	const Cleanup cleanup{}; // a caller with something to clean up: unwinding through exit() would call abort()
+	const Object object{};
 	exit(1);
 }
 
 void *call_abort(void *)
 {
-	const Cleanup cleanup{};
+	const Object object{};
 	abort();
 }
 
@@ -81,26 +84,41 @@ void *throw_exception(void *)
 
 void *exit_thread(void *)
 {
-	const Cleanup cleanup{};
+	pthread_cleanup_push(clean_up, nullptr);
 	pthread_exit(nullptr);
+	pthread_cleanup_pop(0);
+	return nullptr;
 }
 
 void *sleep_long(void *)
 {
-	const Cleanup cleanup{};
+	pthread_cleanup_push(clean_up, nullptr);
 
 	while (true) {
 		pthread_testcancel();
 		usleep(1000);
 	}
 
+	pthread_cleanup_pop(0);
 	return nullptr;
 }
 
-void run_thread(void *(*entry)(void *))
+/** The random numbers of a thread of PX4, all for the same seed */
+void *get_random_numbers(void *numbers)
+{
+	srand(7);
+
+	for (int i = 0; i < 2; i++) {
+		static_cast<int *>(numbers)[i] = rand();
+	}
+
+	return nullptr;
+}
+
+void run_thread(void *(*entry)(void *), void *argument = nullptr)
 {
 	pthread_t thread;
-	pthread_create(&thread, nullptr, entry, nullptr);
+	pthread_create(&thread, nullptr, entry, argument);
 	pthread_join(thread, nullptr);
 }
 
@@ -152,8 +170,7 @@ GUEST void guest_print()
 }
 
 GUEST const char *guest_environment(const char *name) { return getenv(name); }
-GUEST void guest_srand(unsigned seed) { srand(seed); }
-GUEST int guest_rand() { return rand(); }
+GUEST void guest_random(int *numbers) { run_thread(get_random_numbers, numbers); }
 
 GUEST int guest_write_file(const char *path)
 {
