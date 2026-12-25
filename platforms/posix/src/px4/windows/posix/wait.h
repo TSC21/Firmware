@@ -116,8 +116,8 @@ constexpr int WAIT_TIMED_OUT = -1;   ///< the deadline has passed
 constexpr int WAIT_INTERRUPTED = -2; ///< a signal handler ran, or the thread is cancelled: see interrupted()
 constexpr int WAIT_BROKEN = -3;      ///< an object is not valid, GetLastError() has the reason
 
-/** So many objects fit into one wait_for(). The thread's own timer takes the last place of Windows' 64. */
-constexpr DWORD WAIT_OBJECTS_MAX = MAXIMUM_WAIT_OBJECTS - 1;
+/** So many objects fit into one wait_for(). The thread's own event and timer take the last places of Windows' 64. */
+constexpr DWORD WAIT_OBJECTS_MAX = MAXIMUM_WAIT_OBJECTS - 2;
 
 /**
  * Blocks the calling thread until one of the objects is signalled, the deadline has passed, a signal

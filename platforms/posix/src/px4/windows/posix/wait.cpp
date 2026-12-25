@@ -56,8 +56,10 @@ namespace threads
 
 Bell::~Bell()
 {
-	if (_timer) {
-		CloseHandle(_timer);
+	for (const HANDLE handle : {_timer, _event}) {
+		if (handle) {
+			CloseHandle(handle);
+		}
 	}
 }
 
@@ -69,11 +71,9 @@ void Bell::ring()
 		return;
 	}
 
-	if (_on_timer.load()) {
-		// A time in the past, so the timer expires at once. A relative time would wait for the next tick
-		LARGE_INTEGER past;
-		past.QuadPart = 0;
-		SetWaitableTimer(_timer, &past, 0, nullptr, nullptr, FALSE);
+	if (_on_objects.load()) {
+		// A timer set to a time in the past takes half a millisecond on Windows 11 if another one has just expired
+		SetEvent(_event);
 
 	} else {
 		WakeByAddressSingle(&_news);
@@ -96,13 +96,19 @@ DWORD Bell::wait(uint32_t seen, const Deadline &deadline, const HANDLE *objects,
 		_timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
 	}
 
-	if (!_timer) { // also if Windows is out of memory: look again every millisecond
+	if (!_event && _uses_timer) {
+		_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+	}
+
+	if (!_timer || !_event) { // also if Windows is out of memory: look again every millisecond
 		Sleep(1);
 		const DWORD result = count ? WaitForMultipleObjects(count, objects, FALSE, 0) : WAIT_TIMEOUT;
 		return result == WAIT_TIMEOUT ? count : result;
 	}
 
-	if (deadline.ns != NEVER.ns) {
+	const bool has_deadline = deadline.ns != NEVER.ns;
+
+	if (has_deadline) {
 		const int64_t left = deadline.ns - clock_ns(deadline.clock);
 
 		if (left <= 0) {
@@ -118,15 +124,16 @@ DWORD Bell::wait(uint32_t seen, const Deadline &deadline, const HANDLE *objects,
 
 	HANDLE all[MAXIMUM_WAIT_OBJECTS];
 	std::copy(objects, objects + count, all);
-	all[count] = _timer;
+	all[count] = _event;
+	all[count + 1] = _timer;
 	DWORD result = count;
-	_on_timer.store(true);
+	_on_objects.store(true);
 
 	if (_news.load() == seen) {
-		result = WaitForMultipleObjects(count + 1, all, FALSE, INFINITE);
+		result = WaitForMultipleObjects(count + 1 + has_deadline, all, FALSE, INFINITE);
 	}
 
-	_on_timer.store(false);
+	_on_objects.store(false);
 	return result;
 }
 

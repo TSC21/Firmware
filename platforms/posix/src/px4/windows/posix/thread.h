@@ -106,12 +106,12 @@ private:
  * wait() what it has read. If something happened in between, wait() returns at once.
  *
  * Without a deadline and without kernel objects the thread blocks in WaitOnAddress(). Otherwise it
- * waits for its timer, and ring() makes the timer expire. This order makes sure that one of the two
- * sees the other: ring() changes _news and then reads _on_timer, wait() sets _on_timer and then reads
- * _news. All four are sequentially consistent.
+ * waits for its timer and its event, which ring() sets. This order makes sure that one of the two
+ * sees the other: ring() changes _news and then reads _on_objects, wait() sets _on_objects and then
+ * reads _news. All four are sequentially consistent.
  *
  * ring() may come late, from a thread that has found this one before it ended. So the memory of a Bell
- * is never freed, its timer is never closed, and every wait() is in a loop that looks again.
+ * is never freed, its handles are never closed, and every wait() is in a loop that looks again.
  */
 class Bell
 {
@@ -123,7 +123,7 @@ public:
 
 	uint32_t news() const { return _news.load(); }
 
-	/** For a thread that nobody waits for, so that nobody can close the timer. */
+	/** For a thread that nobody waits for, so that nobody can close the handles. */
 	void use_no_timer() { _uses_timer = false; }
 
 	/**
@@ -138,8 +138,9 @@ public:
 
 private:
 	std::atomic<uint32_t> _news{0};
-	std::atomic<bool> _on_timer{false};
-	HANDLE _timer{nullptr}; ///< high-resolution timer, created by the first wait that needs it
+	std::atomic<bool> _on_objects{false};
+	HANDLE _timer{nullptr}; ///< high-resolution timer, created by the first wait that needs it, like the event
+	HANDLE _event{nullptr};
 	bool _uses_timer{true};
 };
 
