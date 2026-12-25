@@ -48,6 +48,8 @@
  *  - With Microsoft's C++ library std::thread does not call pthread_create(). Such a thread can use
  *    every function below, but it does not keep the program alive after pthread_exit() in main(), and
  *    pthread_exit() and cancellation end it without the destructors of the objects on its stack.
+ *  - With /EHsc cl.exe and clang-cl assume that no C function throws. A function that calls nothing else
+ *    is left without the destructors of its objects then, if its thread ends there. /EHs lets them run.
  *
  * Not declared, because Windows has no counterpart: pthread_atfork() (there is no fork()), the stack
  * of the caller in pthread_attr_setstack(), objects that processes share (WaitOnAddress() works within
