@@ -162,8 +162,5 @@ if(BUILD_TESTING)
 			${EKF_LIBS}
 	)
 
-	px4_target_compile_options_for_compiler(ecl_EKF PRIVATE
-		GNU_LIKE -fno-associative-math
-		MSVC /fp:precise
-	)
+	target_compile_options(ecl_EKF PRIVATE -fno-associative-math)
 endif()

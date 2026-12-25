@@ -77,7 +77,7 @@ ARGS := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
 # Get -j or --jobs argument as suggested in:
 # https://stackoverflow.com/a/33616144/8548472
 MAKE_PID := $(shell echo $$PPID)
-j := $(shell ps T | sed -n 's|.*$(MAKE_PID).*$(MAKE).* \(-j\|--jobs\) *\([0-9][0-9]*\).*|\2|p')
+j := $(shell ps T 2>/dev/null | sed -n 's|.*$(MAKE_PID).*$(MAKE).* \(-j\|--jobs\) *\([0-9][0-9]*\).*|\2|p')
 
 # Default j for clang-tidy
 j_clang_tidy := $(or $(j),4)
@@ -233,8 +233,15 @@ define colorecho
 +@echo -e '${COLOR_BLUE}${1} ${NO_COLOR}'
 endef
 
+# Windows: the recipes need a POSIX shell and its tools, which .\make provides
+ifeq ($(OS),Windows_NT)
+    ifneq ($(shell sh -c "command -v mkdir sed > /dev/null && echo yes"),yes)
+        $(error No POSIX shell found. Run .\Tools\setup\windows.bat once, then .\make $(MAKECMDGOALS))
+    endif
+endif
+
 # Get a list of all config targets boards/*/*.px4board (Zephyr boards are built with west)
-ALL_CONFIG_TARGETS := $(shell find boards -maxdepth 3 -mindepth 3 -name '*.px4board' -not -path 'boards/zephyr/*' -print | sed -e 's|boards\/||' | sed -e 's|\.px4board||' | sed -e 's|\/|_|g' | sort)
+ALL_CONFIG_TARGETS := $(sort $(subst /,_,$(patsubst boards/%.px4board,%,$(filter-out boards/zephyr/%,$(wildcard boards/*/*/*.px4board)))))
 
 # ADD CONFIGS HERE
 # --------------------------------------------------------------------

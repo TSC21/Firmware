@@ -112,14 +112,6 @@ function(px4_add_unit_gtest)
 endfunction()
 
 function(px4_add_functional_gtest)
-	# Functional tests link fuzztest::fuzztest directly (without
-	# link_fuzztest() so they pull only the runtime, not the gtest main).
-	# When fuzztest is unavailable for the active toolchain (e.g. native
-	# MSVC) we skip these definitions entirely so configure does not
-	# reference targets that were never built.
-	if(NOT PX4_HAS_FUZZTEST)
-		return()
-	endif()
 	# skip if unit testing is not configured
 	if(BUILD_TESTING)
 		# parse source file and library dependencies from arguments
@@ -152,7 +144,7 @@ function(px4_add_functional_gtest)
 		                               perf
 		                               tinybson
 		                               uorb_msgs)
-		if(APPLE)
+		if(APPLE OR MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
 			set(_FUNCTIONAL_GTEST_LIBS ${LINKLIBS} gtest_functional_main ${_FUNCTIONAL_GTEST_PX4_LIBS})
 		else()
 			# These libraries reference each other (px4_platform and parameters publish through uORB),
@@ -172,6 +164,9 @@ function(px4_add_functional_gtest)
 			# ld64 has no --whole-archive, -force_load takes the archive path. test_stubs stays
 			# in the link libraries so the executable relinks when the archive changes.
 			list(APPEND _FUNCTIONAL_GTEST_LIBS test_stubs "-Wl,-force_load,$<TARGET_FILE:test_stubs>")
+		elseif(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+			list(APPEND _FUNCTIONAL_GTEST_LIBS test_stubs)
+			target_link_options(${TESTNAME} PRIVATE "LINKER:/WHOLEARCHIVE:$<TARGET_FILE:test_stubs>")
 		else()
 			list(APPEND _FUNCTIONAL_GTEST_LIBS -Wl,--whole-archive test_stubs -Wl,--no-whole-archive)
 		endif()

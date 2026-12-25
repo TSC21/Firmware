@@ -40,8 +40,9 @@ add_library(rc
 	dsm.cpp
 	common_rc.cpp
 )
-px4_target_compile_options_for_compiler(rc PRIVATE
-	GNU_LIKE
+target_compile_options(rc
+	PRIVATE
+		#-DDEBUG_BUILD
 		-Wno-unused-result
 )
 target_link_libraries(rc PRIVATE prebuild_targets)

@@ -142,11 +142,12 @@ def is_everything_ready(config: Dict[str, str], build_dir: str) -> bool:
     result = True
 
     if config['mode'] == 'sitl':
-        if is_running('px4'):
+        px4 = ph.px4_binary(build_dir)
+        if is_running(os.path.basename(px4)):
             print("px4 process already running\n"
                   "run `killall px4` and try again")
             result = False
-        if not os.path.isfile(os.path.join(build_dir, 'bin/px4')):
+        if not os.path.isfile(px4):
             print("PX4 SITL is not built\n"
                   "run `DONT_RUN=1 make px4_sitl_default`")
             result = False

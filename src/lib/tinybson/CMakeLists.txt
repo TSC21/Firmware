@@ -36,9 +36,9 @@ add_library(tinybson
 	tinybson.h
 )
 target_compile_definitions(tinybson PRIVATE -DMODULE_NAME="tinybson")
-px4_target_compile_options_for_compiler(tinybson PRIVATE
-	GNU_LIKE -Wno-sign-compare # TODO: fix this
-	MSVC /wd4018 /wd4389
+target_compile_options(tinybson
+	PRIVATE
+		-Wno-sign-compare # TODO: fix this
 )
 
 add_dependencies(tinybson prebuild_targets)

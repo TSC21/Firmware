@@ -1,0 +1,89 @@
+name: Flight suite
+# Fork only. PX4's MAVSDK suite with one px4.exe on Windows and under Wine, and with px4 on Linux.
+on:
+  push:
+    branches: ['ci/flight-*']
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  PX4_SBOM_DISABLE: 1
+  SPEED: 5
+
+jobs:
+  build:
+    name: build-${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
+    timeout-minutes: 30
+    strategy: {matrix: {target: [px4_sitl_mingw, px4_sitl_sih]}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1, persist-credentials: false}
+      - run: git config --system --add safe.directory '*'
+      - if: matrix.target == 'px4_sitl_mingw'
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends g++-mingw-w64-x86-64-posix
+      - run: make ${{ matrix.target }}
+      - run: tar -C build -czf px4.tgz --exclude='*.a' --exclude='*.o' --exclude=CMakeFiles ${{ matrix.target }}/bin ${{ matrix.target }}/etc $(cd build && ls -d ${{ matrix.target }}/platforms/posix/px4_commands.txt 2>/dev/null)
+      - uses: actions/upload-artifact@v7
+        with: {name: '${{ matrix.target }}', path: px4.tgz}
+
+  suite:
+    name: ${{ matrix.system }}-${{ matrix.part }}
+    needs: build
+    runs-on: ${{ matrix.system == 'windows' && 'windows-2022' || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows, wine, linux]
+        part: [quadx, standard_vtol, others]
+    defaults: {run: {shell: bash}}
+    env:
+      WINEDEBUG: -all
+      TARGET: ${{ matrix.system == 'linux' && 'px4_sitl_sih' || 'px4_sitl_mingw' }}
+      PX4_HOME_LAT: ${{ matrix.part == 'quadx' && '59.617693' || '47.397742' }}
+      PX4_HOME_LON: ${{ matrix.part == 'quadx' && '-151.145316' || '8.545594' }}
+      PX4_HOME_ALT: ${{ matrix.part == 'quadx' && '48' || '488' }}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1, persist-credentials: false}
+      - uses: actions/download-artifact@v8
+        with: {name: '${{ env.TARGET }}', path: up}
+      - run: mkdir -p build && tar -C build -xzf up/px4.tgz && ls -la build/$TARGET/bin | head -5
+      - if: matrix.system == 'wine'
+        timeout-minutes: 8
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo mkdir -pm755 /etc/apt/keyrings
+          sudo wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
+          sudo wget -qNP /etc/apt/sources.list.d/ https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources
+          sudo apt-get update -qq && sudo apt-get install -y -qq --install-recommends winehq-stable
+          wine --version && wineboot -i && wine cmd /c 'echo %TEMP%'
+      - if: matrix.system != 'linux'
+        run: |
+          cd build/$TARGET/bin
+          if [ ! -e px4-commander.exe ]; then while read -r n; do ln px4.exe "${n%$'\r'}.exe"; done < ../platforms/posix/px4_commands.txt; fi
+          if [ ${{ matrix.system }} = wine ]; then printf '#!/bin/sh\nexec wine "${0%%/*}/px4.exe" "$@"\n' > px4; chmod +x px4 px4.exe; fi
+          ls | wc -l
+      - run: |
+          python3 --version || python --version
+          ${{ matrix.system != 'windows' && 'export PIP_BREAK_SYSTEM_PACKAGES=1' || '' }}
+          python -m pip install -q -r Tools/setup/test-requirements.txt psutil requests
+      - name: Fly
+        run: |
+          models=${{ matrix.part }}; [ $models != others ] || models="hex quadx_flow standard_vtol_flow xvert"
+          bad=0
+          for m in $models; do
+            python Tools/ci/probe/suite_table.py $m.tsv -- python test/mavsdk_tests/mavsdk_test_runner.py --speed-factor $SPEED --model $m --build-dir build/$TARGET test/mavsdk_tests/configs/sih-sitl.json || bad=1
+          done
+          exit $bad
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-${{ matrix.system }}-${{ matrix.part }}
+          path: |
+            logs
+            *.tsv

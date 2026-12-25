@@ -16,6 +16,19 @@ PX4_GAZEBO_MODELS = PX4_SITL_GAZEBO_PATH + "/models"
 PX4_GAZEBO_WORLDS = PX4_SITL_GAZEBO_PATH + "/worlds"
 
 
+def px4_binary(build_dir: str) -> str:
+    """Return the path of the px4 executable, which is px4.exe on Windows."""
+    return os.path.join(build_dir, "bin",
+                        "px4.exe" if sys.platform == "win32" else "px4")
+
+
+def with_nice(adjustment: str, command: List[str]) -> List[str]:
+    """Prefix a command with nice, which Windows does not have."""
+    if sys.platform == "win32":
+        return command
+    return ["nice", adjustment] + command
+
+
 class Runner:
     def __init__(self,
                  log_dir: str,
@@ -52,15 +65,18 @@ class Runner:
 
         if self.verbose:
             print("Logging to {}".format(self.log_filename))
-        self.log_fd = open(self.log_filename, 'w')
+        self.log_fd = open(self.log_filename, 'w', encoding='utf-8')
 
+        # PX4 and pytest print UTF-8, which is not the default encoding on
+        # every platform. An undecodable byte must not end the reader thread.
         self.process = subprocess.Popen(
             [self.cmd] + self.args,
             cwd=self.cwd,
             env=self.env,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            universal_newlines=True
+            encoding='utf-8',
+            errors='replace'
         )
 
         self.stop_thread = threading.Event()
@@ -68,9 +84,6 @@ class Runner:
         self.thread.start()
 
     def has_started_ok(self) -> bool:
-        return True
-
-    def ready_to_start(self) -> bool:
         return True
 
     def process_output(self) -> None:
@@ -161,19 +174,15 @@ class Px4Runner(Runner):
         self.name = "px4"
         self.cwd = os.path.join(workspace_dir, build_dir,
                                 rootfs_base_dirname, "rootfs")
-        self.cmd = "nice"
-        self.args = [
-                "--20",
-                os.path.join(workspace_dir, build_dir, "bin/px4"),
+        self.cmd, *self.args = with_nice("--20", [
+                px4_binary(os.path.join(workspace_dir, build_dir)),
                 os.path.join(workspace_dir, build_dir, "etc"),
                 "-s",
                 "etc/init.d-posix/rcS",
                 "-t",
                 os.path.join(workspace_dir, "test_data"),
-                "-w",
-                self.cwd,
                 "-d"
-            ]
+            ])
         self.env["PX4_SIM_MODEL"] = model
         self.env["PX4_SIM_SPEED_FACTOR"] = str(speed_factor)
         self.debugger = debugger
@@ -375,22 +384,19 @@ class TestRunnerMavsdk(Runner):
         # pytest picks up pytest.ini and conftest.py from here, and the
         # case is a node ID relative to it.
         self.cwd = test_dir
-        self.cmd = "nice"
-        self.args = ["--18",
+        self.cmd, *self.args = with_nice("--18", [
                      sys.executable, "-m", "pytest",
                      "-v",
                      # Print output live instead of only on failure.
                      "-s",
                      "--url", mavlink_connection,
                      "--speed-factor", str(speed_factor),
-                     case]
+                     case])
         self.env["PYTHONUNBUFFERED"] = "1"
+        self.env["PYTHONIOENCODING"] = "utf-8"
 
 
 class TestRunnerRos(Runner):
-    _PX4_ROS2_READY_TIMEOUT_S = 30
-    _PX4_ROS2_READY_MARKER = "successfully created rt/fmu/out/vehicle_status"
-
     def __init__(self,
                  workspace_dir: str,
                  log_dir: str,
@@ -407,48 +413,6 @@ class TestRunnerRos(Runner):
                          ros_package_build_dir,
                          "integration_tests"),
                      "--gtest_filter="+case, "--gtest_color=yes"]
-
-    def ready_to_start(self) -> bool:
-        # Only the uXRCE-DDS client logs the marker (see ros_test_runner.py).
-        if self.env.get("PX4_ROS2_MIDDLEWARE", "uxrce_dds") != "uxrce_dds":
-            return True
-
-        px4_log_filename = os.path.join(self.log_dir, "log-px4.log")
-        deadline = time.time() + self._PX4_ROS2_READY_TIMEOUT_S
-        offset = 0
-
-        if self.verbose:
-            print("Waiting for PX4 ROS 2 vehicle_status publisher")
-
-        while time.time() < deadline:
-            try:
-                with open(px4_log_filename, 'r') as px4_log:
-                    px4_log.seek(offset)
-
-                    for line in px4_log:
-                        if self._PX4_ROS2_READY_MARKER in line:
-                            if self.verbose:
-                                print("PX4 ROS 2 vehicle_status publisher "
-                                      "is ready")
-                            return True
-
-                        if "PX4 Exiting" in line:
-                            print("PX4 exited before ROS 2 vehicle_status "
-                                  "publisher was ready")
-                            return False
-
-                    offset = px4_log.tell()
-
-            except FileNotFoundError:
-                pass
-
-            time.sleep(0.1)
-
-        message = ("Timed out waiting {}s for PX4 ROS 2 vehicle_status "
-                   "publisher in {}").format(
-                       self._PX4_ROS2_READY_TIMEOUT_S, px4_log_filename)
-        print(message)
-        return False
 
     def get_output_line(self) -> Optional[str]:
         line = super().get_output_line()
