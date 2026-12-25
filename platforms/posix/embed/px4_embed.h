@@ -112,7 +112,8 @@ typedef struct px4_embed_config {
 	 * The environment of the process is not used.
 	 *
 	 * PX4_EMBED_KEEP_COPY=1 is for debuggers and profilers: every vehicle runs
-	 * in a copy of the library, which then stays in work_dir as a file.
+	 * in a copy of the library, which then stays in work_dir as a file, on
+	 * Windows until the next start there.
 	 */
 	const char *const *environment;
 
@@ -124,7 +125,8 @@ typedef struct px4_embed_config {
 	/**
 	 * 0: PX4 opens no ports. 1: MAVLink and uXRCE-DDS on the same UDP ports as
 	 * px4, counted up by instance, for QGroundControl, MAVSDK and ROS 2.
-	 * Whoever can reach them can command the vehicle.
+	 * Whoever can reach them can command the vehicle, but only the program can
+	 * end it: PX4 refuses a shutdown over MAVLink.
 	 */
 	uint32_t network;
 } px4_embed_config_t;
@@ -171,7 +173,8 @@ PX4_EMBED_API int PX4_EMBED_CALL px4_embed_command(px4_embed_t *vehicle, const c
 		int *result);
 
 /**
- * Shut the vehicle down: save parameters, close the log, end all threads.
+ * Shut the vehicle down: save parameters, close the log, end all threads. Do
+ * this before the program ends. macOS keeps the memory of a vehicle until then.
  * The handle is invalid afterwards, whatever the result is.
  * PX4_EMBED_ERROR_TIMEOUT means that a thread did not end; its code then stays
  * loaded and the vehicle's files and ports stay in use.
