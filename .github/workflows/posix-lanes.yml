@@ -1,0 +1,131 @@
+name: POSIX layer lanes
+
+# Fork only. Builds the POSIX layer and its conformance suite as a standalone
+# CMake project and runs the suite in every supported lane. The native Linux
+# and macOS lanes run the same assertions against the system's own POSIX.
+
+on:
+  push:
+    branches: ['ci/try-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SUITE: platforms/posix/test/conformance
+  CTEST_OUTPUT_ON_FAILURE: 1
+
+jobs:
+  native:
+    name: native-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, macos-15]}}
+    steps:
+      - uses: actions/checkout@v6
+      - run: cmake --version && (command -v ninja || brew install ninja || (sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update && sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y ninja-build))
+      - run: cmake -S $SUITE -B b -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build b -- -k 0
+      - if: success() || failure()
+        run: ctest --test-dir b --timeout 120
+
+  msvc-abi:
+    name: ${{ matrix.lane }}
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {lane: cl, cc: cl, cxx: cl, extra: ""}
+          - {lane: clang-cl, cc: clang-cl, cxx: clang-cl, extra: ""}
+          - {lane: clang-gnu, cc: clang, cxx: clang++, extra: "-DCMAKE_C_COMPILER_TARGET=x86_64-pc-windows-msvc -DCMAKE_CXX_COMPILER_TARGET=x86_64-pc-windows-msvc"}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - shell: cmd
+        run: |
+          cmake -S %SUITE% -B b -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} ${{ matrix.extra }} || exit /b 1
+          cmake --build b -- -k 0 || exit /b 1
+      - shell: cmd
+        if: success() || failure()
+        run: ctest --test-dir b --timeout 120
+
+  msys2:
+    name: msys2-ucrt64
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults: {run: {shell: 'msys2 {0}'}}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: msys2/setup-msys2@v2
+        with: {msystem: UCRT64, update: false, install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja git}
+      - run: cmake -S $SUITE -B b -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build b -- -k 0
+      - if: success() || failure()
+        run: ctest --test-dir b --timeout 120
+
+  mingw:
+    name: mingw-cross
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - run: sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update && sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends ninja-build g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix
+      - run: |
+          cmake -S $SUITE -B b -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
+            -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc-posix -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++-posix -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres
+          cmake --build b -- -k 0
+      - if: success() || failure()
+        run: mkdir up && find b \( -name 'unit-test_*.exe' -o -name 'conformance_module*' \) -not -path '*/CMakeFiles/*' -type f -exec cp {} up/ \; && ls -la up
+      - if: success() || failure()
+        uses: actions/upload-artifact@v7
+        with: {name: conformance-mingw, path: up, retention-days: 2}
+
+  mingw-windows:
+    name: mingw-on-windows
+    needs: mingw
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: conformance-mingw, path: up}
+      - shell: pwsh
+        run: |
+          $bad = 0
+          Get-ChildItem up/unit-test_*.exe | ForEach-Object {
+            Write-Host "=== $($_.Name)"
+            $p = Start-Process $_.FullName -NoNewWindow -PassThru; $null = $p.Handle
+            if (-not $p.WaitForExit(300000)) { taskkill /T /F /PID $p.Id; $bad++; Write-Host "EXIT timeout $($_.Name)" }
+            elseif ($p.ExitCode -ne 0) { $bad++; Write-Host "EXIT $($p.ExitCode) $($_.Name)" }
+          }
+          exit $bad
+
+  mingw-wine:
+    name: wine-${{ matrix.wine }}
+    needs: mingw
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy: {fail-fast: false, matrix: {wine: [ubuntu-9, stable]}}
+    env: {WINEDEBUG: -all}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: conformance-mingw, path: up}
+      - if: matrix.wine == 'ubuntu-9'
+        run: sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update && sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends wine wine64
+      - if: matrix.wine == 'stable'
+        timeout-minutes: 8
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo mkdir -pm755 /etc/apt/keyrings
+          sudo wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
+          sudo wget -qNP /etc/apt/sources.list.d/ https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update && sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --install-recommends winehq-stable
+      - run: wine --version && wineboot -i
+      - run: |
+          bad=0
+          for e in up/unit-test_*.exe; do echo "=== $e"; timeout 600 wine "$e" || { echo "EXIT $? $e"; bad=$((bad+1)); }; done
+          exit $bad
