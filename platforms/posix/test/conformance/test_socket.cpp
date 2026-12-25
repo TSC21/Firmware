@@ -1558,6 +1558,17 @@ TEST_F(ZeroAddress, OfIpv6IsThisComputerToo)
 	ASSERT_EQ(inet_pton(AF_INET6, "::ffff:0.0.0.0", &address.sin6_addr), 1);
 	ASSERT_EQ(connect(both, generic_address, sizeof(address)), 0) << strerror(errno);
 	EXPECT_EQ(peer_of(both), "::ffff:127.0.0.1");
+
+	// WHEN: such a socket has an address of IPv4 itself, and connects to zeros of IPv6
+	const Fd bound{socket(AF_INET6, SOCK_DGRAM, 0)};
+	sockaddr_in6 own{};
+	own.sin6_family = AF_INET6;
+	ASSERT_EQ(inet_pton(AF_INET6, "::ffff:127.0.0.1", &own.sin6_addr), 1);
+	EXPECT_EQ(setsockopt(bound, IPPROTO_IPV6, IPV6_V6ONLY, &off, sizeof(off)), 0);
+	ASSERT_EQ(bind(bound, reinterpret_cast<const sockaddr *>(&own), sizeof(own)), 0) << strerror(errno);
+	address.sin6_addr = in6addr_any;
+	ASSERT_EQ(connect(bound, generic_address, sizeof(address)), 0) << strerror(errno);
+	EXPECT_EQ(peer_of(bound), "::ffff:127.0.0.1");
 }
 #endif
 
