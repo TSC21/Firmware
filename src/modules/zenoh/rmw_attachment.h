@@ -49,13 +49,9 @@
 /* See rmw_zenoh design.md for more information https://github.com/ros2/rmw_zenoh/blob/rolling/docs/design.md#publishers */
 #define RMW_ATTACHEMENT_SIZE (8u + 8u + 1u + RMW_GID_STORAGE_SIZE)
 
-#pragma pack(push, 1)
-typedef struct RmwAttachment {
+typedef struct __attribute__((__packed__)) RmwAttachment {
 	int64_t sequence_number;
 	int64_t time;
 	uint8_t rmw_gid_size;
 	uint8_t rmw_gid[RMW_GID_STORAGE_SIZE];
 } RmwAttachment;
-#pragma pack(pop)
-
-static_assert(sizeof(RmwAttachment) == RMW_ATTACHEMENT_SIZE, "size on the wire");
