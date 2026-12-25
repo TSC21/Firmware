@@ -1,0 +1,20 @@
+name: Small question
+
+# Fork only. Does sendto() with 4 GiB from the stack fail with EFAULT now and then, and on which processor?
+
+on:
+  push:
+    branches: ['ci/build-msvc-mini']
+
+permissions:
+  contents: read
+
+jobs:
+  sendto:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, ubuntu-22.04], n: [1, 2, 3, 4, 5]}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1, sparse-checkout: mini}
+      - run: echo "HOST $(uname -r) $(grep -m1 'model name' /proc/cpuinfo) $(grep -m1 -ow lam /proc/cpuinfo)"; g++ -O1 -o sendto mini/sendto.cpp && for i in $(seq 4000); do ./sendto; done | sort | uniq -c
