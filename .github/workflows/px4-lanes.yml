@@ -1,0 +1,41 @@
+name: Pictures for the guide
+
+# Fork only. LANES=pictures.yml EXTRA="take_pictures.ps1 Keyboard.cs" tools/win-build tech-writer-pictures COMMIT gcc
+
+on:
+  push:
+    branches: ['ci/build-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PX4_SBOM_DISABLE: 1
+
+jobs:
+  desktop:
+    name: desktop
+    runs-on: windows-2022
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      # Only for the scripts: the reader clones PX4 himself
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false, fetch-depth: 1}
+      - run: |
+          curl.exe -fsSL https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-x86_64-pc-windows-msvc.zip -o pixi.zip
+          Expand-Archive pixi.zip C:\pixi
+          Add-Content $env:GITHUB_PATH C:\pixi
+      - run: .\Tools\ci\probe\take_pictures.ps1 -Repository $env:GITHUB_REPOSITORY -Branch $env:GITHUB_REF_NAME
+        timeout-minutes: 55
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures
+          path: pictures
