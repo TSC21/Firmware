@@ -758,7 +758,7 @@ TEST_P(InvalidGeofenceLoadTest, RejectsFenceWhenLoading)
 		break;
 
 	case InvalidFenceItem::NonFiniteVertex:
-		points[2].lon = NAN;
+		points[2].lon = (double)NAN;
 		break;
 
 	case InvalidFenceItem::LocalFrame:
