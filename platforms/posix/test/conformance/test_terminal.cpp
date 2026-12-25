@@ -95,6 +95,27 @@ protected:
 		return data;
 	}
 
+	/** Reads until nothing comes for half a second. */
+	static size_t count_what_arrives(int fd)
+	{
+		size_t count = 0;
+		pollfd entry{fd, POLLIN, 0};
+
+		while (poll(&entry, 1, 500) == 1) {
+			char data[4096];
+			const ssize_t length = read(fd, data, sizeof(data));
+
+			if (length <= 0) {
+				ADD_FAILURE() << strerror(errno);
+				break;
+			}
+
+			count += length;
+		}
+
+		return count;
+	}
+
 	static termios settings_of(int fd)
 	{
 		termios settings{};
@@ -486,4 +507,19 @@ TEST_F(Terminal, CloseEndsAlthoughNobodyReads)
 	const Stopwatch time;
 	_pair.port.reset();
 	EXPECT_LT(time.seconds(), 10);
+}
+
+TEST_F(Terminal, WhatAThreadHasWrittenArrivesAfterItsEnd)
+{
+	// GIVEN: nothing is on the way from an earlier test
+	count_what_arrives(_peer);
+
+	// WHEN: a thread writes until the port takes no more, and ends before somebody reads
+	size_t written = 0;
+	std::thread([&] { written = conformance::fill(port()); }).join();
+	std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+	// THEN: everything arrives
+	EXPECT_GT(written, 0u);
+	EXPECT_EQ(count_what_arrives(_peer), written);
 }
