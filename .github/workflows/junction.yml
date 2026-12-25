@@ -1,0 +1,22 @@
+name: A junction in the folder of px4
+# Fork only. The unit tests of the test runner on Windows, with the fix and without it.
+on:
+  push:
+    branches:
+    - 'ci/flight-*'
+permissions:
+  contents: read
+jobs:
+  junction:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1, submodules: false, persist-credentials: false}
+      - run: python -m pip install -q requests
+      - run: |
+          python --version
+          echo "=== with the fix"; python -m unittest discover -s test -p test_mavsdk_test_runner.py -v 2>&1 | tee with.txt
+          sed -i 's/ or is_junction(path):/:/' test/mavsdk_tests/integration_test_runner/process_helper.py; git diff --stat
+          echo "=== without it"; python -m unittest discover -s test -p test_mavsdk_test_runner.py -v 2>&1 | tee without.txt || echo "fails without the fix"
