@@ -196,9 +196,14 @@ void finish(Thread &self)
 	self.exiting = true;
 	destroy_specific(self);
 	abandon_robust_mutexes(self);
+	{
+		Locked guard(threads_lock);
+		self.ended = true;
+	}
 
-	Locked guard(threads_lock);
-	self.ended = true;
+	if (is_main(self)) {
+		look_for_signals_again();
+	}
 }
 
 /** The process ends with its last thread, when the main thread has called pthread_exit(). */

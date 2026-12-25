@@ -271,6 +271,9 @@ bool has_signals(const Thread &self);
 /** Runs the handlers of the signals that wait for the calling thread and that it does not block. */
 Handled run_signal_handlers(Thread &self);
 
+/** Wakes all threads for the signals of the process that the main thread does not take any more, because it ends or blocks them. */
+void look_for_signals_again();
+
 /** Sends the signal of a timer. If it has not been delivered since the last time, only its overruns go up. */
 void send_signal_of_timer(QueuedSignal &signal, int expirations);
 

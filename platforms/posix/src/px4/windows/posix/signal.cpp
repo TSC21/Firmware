@@ -189,12 +189,28 @@ void discard(PendingSignals &pending, int number)
 }
 
 /**
+ * The signals for the process that this thread leaves to the main thread, as Linux does: Ctrl+C has to end the
+ * read() of the shell in main(). The caller holds threads_lock.
+ */
+sigset_t signals_of_main(const Thread &self)
+{
+	// The main thread of a host may never call the layer again
+	for (const Thread *thread = px4_posix_get_host() ? nullptr : all_threads; thread; thread = thread->next) {
+		if (is_main(*thread)) {
+			return thread == &self || thread->ended ? 0 : ~thread->blocked;
+		}
+	}
+
+	return 0;
+}
+
+/**
  * Sends a signal to a thread, or to the process if `id` is PTHREAD_NULL.
  *
  * For a signal to the process POSIX leaves the choice among the threads that do not block it or that wait
- * for it in sigwait(). This function prefers those in sigwait(), and then the main thread, as Linux does:
- * Ctrl+C has to end the read() of the shell in main(). Then comes the calling thread, whose handler has
- * then run when kill() returns, and otherwise the first one that comes by.
+ * for it in sigwait(). This function wakes one of those in sigwait(), and otherwise the main thread, then the
+ * calling thread, whose handler has then run when kill() returns, or all of them. The signal stays pending for
+ * the process until one of them takes it, because the chosen thread may end or block it first.
  *
  * @return 0 or an error number
  */
@@ -207,6 +223,7 @@ int send(pthread_t id, const siginfo_t &info, QueuedSignal *reserved = nullptr)
 		Locked threads_guard(threads_lock);
 		Locked guard(signals_lock);
 		Thread *target = id ? find(id) : nullptr;
+		PendingSignals &pending = id && target ? target->pending : process_pending;
 
 		if (id && (!target || target->ended)) {
 			return target ? 0 : ESRCH; // the id of a thread that has ended is valid until somebody joins it
@@ -244,7 +261,7 @@ int send(pthread_t id, const siginfo_t &info, QueuedSignal *reserved = nullptr)
 		}
 
 		if (!acts || actions[number].sa_handler != SIG_DFL) {
-			if (!add(target ? target->pending : process_pending, info, reserved)) {
+			if (!add(pending, info, reserved)) {
 				return EAGAIN;
 			}
 
@@ -311,10 +328,9 @@ bool take_back(int number, siginfo_t &info)
 	Locked threads_guard(threads_lock);
 	Locked guard(signals_lock);
 
-	for (Thread *thread = all_threads; thread; thread = thread->next) {
-		if (!thread->ended && !(thread->blocked & bit_of(number))
-		    && (take(thread->pending, bit_of(number), info) || take(process_pending, bit_of(number), info))) {
-			return true;
+	for (const Thread *thread = all_threads; thread; thread = thread->next) {
+		if (!thread->ended && !(thread->blocked & bit_of(number))) {
+			return take(process_pending, bit_of(number), info);
 		}
 	}
 
@@ -540,20 +556,45 @@ bool is_waiting(const QueuedSignal &signal)
 	return signal.used;
 }
 
-bool has_signals(const Thread &self) { return (self.pending.set | process_pending.set) & ~self.blocked; }
+/** Those of the pending signals that the calling thread has to handle. It holds threads_lock. */
+static sigset_t signals_for(const Thread &self)
+{
+	return (self.pending.set | (process_pending.set & ~signals_of_main(self))) & ~self.blocked;
+}
+
+bool has_signals(const Thread &self)
+{
+	if (!((self.pending.set | process_pending.set) & ~self.blocked)) {
+		return false; // nearly always, and without a lock
+	}
+
+	Locked guard(threads_lock);
+	return signals_for(self);
+}
+
+void look_for_signals_again()
+{
+	Locked guard(threads_lock);
+
+	for (Thread *thread = process_pending.set ? all_threads : nullptr; thread; thread = thread->next) {
+		thread->bell.ring();
+	}
+}
 
 Handled run_signal_handlers(Thread &self)
 {
 	Handled handled = Handled::nothing;
 
-	while (const sigset_t wanted = (self.pending.set | process_pending.set) & ~self.blocked) {
+	while ((self.pending.set | process_pending.set) & ~self.blocked) {
 		siginfo_t info;
 		struct sigaction action;
 		{
+			Locked threads_guard(threads_lock);
 			Locked guard(signals_lock);
+			const sigset_t wanted = signals_for(self);
 
 			if (!take(self.pending, wanted, info) && !take(process_pending, wanted, info)) {
-				break; // another thread was faster
+				break; // another thread was faster, or has to take it
 			}
 
 			action = actions[info.si_signo];
@@ -736,6 +777,10 @@ int pthread_sigmask(int how, const sigset_t *set, sigset_t *old_set)
 
 		self.blocked = (how == SIG_BLOCK ? blocked | *set : how == SIG_UNBLOCK ? blocked & ~*set : *set) & ~NEVER_BLOCKED;
 		run_signal_handlers(self); // POSIX: before the function returns
+
+		if (is_main(self)) {
+			look_for_signals_again();
+		}
 	}
 
 	if (old_set) {
