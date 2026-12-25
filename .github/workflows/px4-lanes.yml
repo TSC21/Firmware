@@ -1,0 +1,51 @@
+name: make tests
+
+# Fork only, pushed by tools/win-build with LANES. PX4's own `make tests` and `make tests_coverage` in the image of its Checks
+# workflow, and the tests of the POSIX layer on macOS, with the time that the conformance suite takes to build and to run.
+
+on:
+  push:
+    branches: ['ci/build-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix: {target: [tests, tests_coverage]}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/powershell && df -h / | tail -1
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 0}
+      - run: |
+          docker run --rm -v ${{ github.workspace }}:${{ github.workspace }} -w ${{ github.workspace }} -e PX4_SBOM_DISABLE=1 ghcr.io/px4/px4-dev:v1.17.0-rc2 \
+            bash -c "git config --system --add safe.directory '*' && make ${{ matrix.target }}" 2>&1 | tee build.log | grep -vE '^\[[0-9]+/[0-9]+\]' | tail -150
+        shell: bash -o pipefail -e {0}
+      - if: always()
+        run: python3 Tools/ci/probe/suite_time.py build/px4_sitl_test build.log
+  macos:
+    name: suite on macOS
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.10"}
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 0}
+      - env: {HOMEBREW_NO_AUTO_UPDATE: "1"}
+        run: |
+          ./Tools/setup/macos.sh --sim-tools
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> $GITHUB_PATH
+      - run: make tests TESTFILTER="'^unit-test_'" 2>&1 | tee build.log | grep -vE '^\[[0-9]+/[0-9]+\]' | tail -150
+        shell: bash -o pipefail -e {0}
+      - if: always()
+        run: python3 Tools/ci/probe/suite_time.py build/px4_sitl_test build.log
