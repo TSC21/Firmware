@@ -1,0 +1,62 @@
+name: the first command, with a delay on Linux
+
+# Fork only, pushed by tools/win-build with LANES and EXTRA. Does PX4 answer a command that is the first message of a ground
+# station? As it is, with a heartbeat first, and with variant-registered.diff, on Windows and on Linux with the same number of CPUs.
+
+on:
+  push:
+    branches: ['ci/build-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PX4_SBOM_DISABLE: 1
+
+jobs:
+  build:
+    name: build-${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
+    timeout-minutes: 60
+    strategy: {fail-fast: false, matrix: {target: [px4_sitl_default]}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - run: git config --system --add safe.directory '*' && apt-get update -qq && apt-get install -y -qq --no-install-recommends g++-mingw-w64-x86-64-posix
+      - uses: actions/cache@v5
+        with:
+          path: ~/.cache/ccache
+          key: port-lanes-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: port-lanes-${{ matrix.target }}-
+      - name: The commit, then each variant
+        env: {CCACHE_MAXSIZE: 900M}
+        run: |
+          set -e; b=build/${{ matrix.target }}; [ ${{ matrix.target }} = px4_sitl_mingw ] && { exe=.exe; strip=x86_64-w64-mingw32-strip; } || { exe=; strip=strip; }
+          make ${{ matrix.target }}; mkdir -p up/bin; cp -r $b/etc up/; cp $b/bin/px4$exe $b/bin/px4-alias.sh up/bin/; $strip up/bin/px4$exe
+          for v in $(ls Tools/ci/probe/variant-*.diff 2>/dev/null); do
+            n=$(basename $v .diff); git apply $v; make ${{ matrix.target }}; mkdir -p up/$n; cp $b/bin/px4$exe up/$n/px4$exe; $strip up/$n/px4$exe; git checkout -q -- src platforms
+          done
+          cp -r Tools/ci/probe up/probe; ls -la up
+      - uses: actions/upload-artifact@v7
+        with: {name: "${{ matrix.target }}", path: up}
+
+  linux:
+    name: first-linux
+    needs: build
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
+    timeout-minutes: 60
+    defaults: {run: {shell: bash}}
+    env: {PYTHONUNBUFFERED: 1}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: px4_sitl_default, path: up}
+      - run: |
+          pip install -q pymavlink --break-system-packages || pip install -q pymavlink
+          for d in up/bin $(ls -d up/variant-*); do chmod +x $d/px4; (cd $d; cp -n ../bin/px4-alias.sh . || true; sed -n "s/^alias [^=]*='\(px4-[^ ]*\) .*/\1/p" ../bin/px4-alias.sh | while read -r n; do ln -s px4 $n; done); done
+          for d in up/bin up/variant-delay up/variant-delay+registered; do echo "== $d"; python3 up/probe/first_command.py --px4 $d/px4 --etc up/etc --runs 40 --speed 5 | tail -5; done

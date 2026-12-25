@@ -1,0 +1,12 @@
+diff --git a/src/modules/mavlink/mavlink_receiver.cpp b/src/modules/mavlink/mavlink_receiver.cpp
+index e6df8789332..e59a0af92fa 100644
+--- a/src/modules/mavlink/mavlink_receiver.cpp
++++ b/src/modules/mavlink/mavlink_receiver.cpp
+@@ -4279,6 +4279,7 @@ MavlinkReceiver::run()
+ 							break;
+ 						}
+ 
++						::usleep(3000); // experiment: another thread runs here
+ 						_mavlink.set_has_received_messages(true); // Received first message, unlock wait to transmit '-w' command-line flag
+ 						update_rx_stats(msg, true);
+ 
