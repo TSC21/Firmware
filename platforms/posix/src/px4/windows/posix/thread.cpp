@@ -399,6 +399,7 @@ static void run_cleanup_handlers(Thread &self)
 	finish(self);
 	leave_process(self);
 	_endthreadex(0); // and not ExitThread(): the runtime holds a reference to the DLL for each of its threads
+	abort(); // not reached
 }
 
 void exit_thread(Thread &self, void *result)
