@@ -37,6 +37,7 @@
 #include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <string.h>
@@ -229,8 +230,8 @@ size_t fill(int fd)
 {
 	EXPECT_EQ(fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK), 0);
 	size_t total = 0, before;
+	pollfd entry{fd, POLLOUT, 0};
 
-	// A connection takes more after a moment, when the other side has taken data over
 	do {
 		before = total;
 
@@ -245,8 +246,8 @@ size_t fill(int fd)
 			EXPECT_TRUE(errno == EAGAIN || errno == EWOULDBLOCK) << strerror(errno);
 		}
 
-		std::this_thread::sleep_for(std::chrono::milliseconds(10));
-	} while (total > before);
+		// A connection has room again after a moment, when the other side has taken data over
+	} while (total > before && poll(&entry, 1, 10) == 1);
 
 	return total;
 }
