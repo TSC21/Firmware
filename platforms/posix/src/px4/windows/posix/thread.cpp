@@ -351,6 +351,17 @@ void call_start(Thread &self)
 
 #endif
 
+/** For an exception that nobody catches Windows calls a function of the host, which ends the host. So none gets that far. */
+void call_start_in_host(Thread &self)
+{
+	try {
+		call_start(self);
+
+	} catch (...) {
+		std::terminate();
+	}
+}
+
 unsigned __stdcall run(void *record)
 {
 	Thread &self = *static_cast<Thread *>(record);
@@ -362,7 +373,7 @@ unsigned __stdcall run(void *record)
 	}
 
 #endif
-	call_start(self);
+	px4_posix_get_host() ? call_start_in_host(self) : call_start(self);
 	finish(self);
 	leave_process(self);
 	return 0;
