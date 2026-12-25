@@ -48,17 +48,19 @@
 #include <mutex>
 #include <stdexcept>
 #include <thread>
+#include <type_traits>
 
 namespace
 {
 
 #ifdef _MSC_VER
 constexpr bool enters_catch_all = false; // Microsoft's longjmp() passes a catch (...) without entering it
-constexpr bool std_thread_is_a_pthread = false; // pthread.h documents what that means
 #else
 constexpr bool enters_catch_all = true; // an exception of the layer goes through the functions of the thread
-constexpr bool std_thread_is_a_pthread = true;
 #endif
+
+// Not with Microsoft's C++ library and a GCC with the thread model win32. pthread.h documents what that means
+constexpr bool std_thread_is_a_pthread = std::is_same<std::thread::native_handle_type, pthread_t>::value;
 
 std::atomic<int> alive{0};
 
@@ -206,7 +208,7 @@ TEST(WindowsUnwinding, NoHandlerForExceptionsKeepsAThread)
 	EXPECT_EQ(alive, 0);
 }
 
-TEST(WindowsUnwinding, HasTwoLimitsWithTheCompilersOfMicrosoft)
+TEST(WindowsUnwinding, HasTwoLimits)
 {
 	// WHEN: a std::thread ends itself with pthread_exit()
 	alive = 0;

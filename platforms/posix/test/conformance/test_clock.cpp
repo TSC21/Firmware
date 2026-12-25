@@ -241,8 +241,8 @@ TEST(Clock, TimesReturnsTheTimeThatHasPassed)
 	tms value{};
 	const double ticks = static_cast<double>(sysconf(_SC_CLK_TCK));
 	EXPECT_GT(ticks, 0);
-	const clock_t start = times(&value);
 	const Stopwatch time;
+	const clock_t start = times(&value);
 	std::this_thread::sleep_for(std::chrono::milliseconds(200));
 	const double elapsed = static_cast<double>(times(&value) - start) / ticks;
 	EXPECT_GE(elapsed, 0.2 - 1.5 / ticks);

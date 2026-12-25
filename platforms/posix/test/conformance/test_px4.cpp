@@ -1062,7 +1062,16 @@ TEST(Lockstep, ThreadLocalObjectsLiveUntilTheirDestructorEnds)
 			EXPECT_EQ(node.alive, ListNode::kAlive);
 		};
 		Thread(use).join();
-		std::thread(use).join();
+
+		// A GCC with the thread model win32 reads freed memory if a std::thread ends before its constructor has returned
+		std::atomic<bool> constructed{false};
+		std::thread other([&] {
+			while (!constructed) { std::this_thread::yield(); }
+
+			use();
+		});
+		constructed = true;
+		other.join();
 	}
 
 	stop = true;

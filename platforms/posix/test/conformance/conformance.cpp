@@ -37,6 +37,7 @@
 #include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <signal.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -70,7 +71,7 @@ std::atomic<const testing::TestInfo *> running_test{nullptr};
 std::atomic<int> running_for{0};
 
 /** Ends the program when a test is stuck, so that the output names the test. */
-void watch()
+void *watch(void *)
 {
 	while (true) {
 		std::this_thread::sleep_for(std::chrono::seconds(1));
@@ -263,11 +264,14 @@ int main(int argc, char **argv)
 	testing::InitGoogleTest(&argc, argv);
 	testing::UnitTest::GetInstance()->listeners().Append(new conformance::Listener);
 
-	// Signals for the process belong to the tests. A new thread starts with the mask of its creator
+	// Signals for the process belong to the tests. A new thread starts with the mask of its creator, but a std::thread
+	// is not one of pthread_create() with every compiler
 	sigset_t all, saved;
 	sigfillset(&all);
 	pthread_sigmask(SIG_SETMASK, &all, &saved);
-	std::thread(conformance::watch).detach();
+	pthread_t watcher;
+	pthread_create(&watcher, nullptr, conformance::watch, nullptr);
+	pthread_detach(watcher);
 	pthread_sigmask(SIG_SETMASK, &saved, nullptr);
 
 	return RUN_ALL_TESTS();
