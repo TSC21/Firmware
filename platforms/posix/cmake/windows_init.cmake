@@ -31,8 +31,8 @@
 #
 ############################################################################
 
-# Settings a Windows build needs before project(). They only matter to the compilers with the MSVC
-# ABI (cl.exe, clang-cl, clang --target=*-windows-msvc), GCC ignores them.
+# What a build for Windows needs before project(). The policies, the C runtime and the format of the debug
+# information only matter to the compilers with the MSVC ABI (cl.exe, clang-cl, clang --target=*-windows-msvc).
 
 if(CMAKE_HOST_WIN32 AND NOT CMAKE_CXX_COMPILER AND "$ENV{CXX}" STREQUAL "")
 	find_program(PX4_ANY_COMPILER NAMES c++ g++ cl clang++ clang-cl)
@@ -72,6 +72,9 @@ if(NOT DEFINED CMAKE_MSVC_DEBUG_INFORMATION_FORMAT)
 endif()
 
 # Zenoh doesn't build for Windows yet, boards/px4/sitl/mingw.px4board turns it off for the cross build
-list(REMOVE_ITEM config_module_list modules/zenoh)
+if(modules/zenoh IN_LIST config_module_list)
+	message(STATUS "Zenoh is not available on Windows, px4 is built without it")
+	list(REMOVE_ITEM config_module_list modules/zenoh)
+endif()
 set(CONFIG_MODULES_ZENOH "")
 set(CONFIG_LIB_CDRSTREAM "")
