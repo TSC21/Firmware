@@ -74,6 +74,13 @@ endef
 FIRST_ARG := $(firstword $(MAKECMDGOALS))
 ARGS := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
 
+# Windows: the recipes need a POSIX shell and its tools, and "find" is another program there
+ifeq ($(OS),Windows_NT)
+    ifneq ($(shell sh -c "find Makefile"),Makefile)
+        $(error No toolchain in this window. Run "pixi run -m Tools\setup\windows powershell", see https://docs.px4.io/main/en/dev_setup/dev_env_windows_native)
+    endif
+endif
+
 # Get -j or --jobs argument as suggested in:
 # https://stackoverflow.com/a/33616144/8548472
 MAKE_PID := $(shell echo $$PPID)
@@ -126,7 +133,7 @@ SRC_DIR := $(shell dirname "$(realpath $(lastword $(MAKEFILE_LIST)))")
 ifdef replay
 	BUILD_DIR_SUFFIX := _replay
 else
-	BUILD_DIR_SUFFIX :=
+	BUILD_DIR_SUFFIX ?=
 endif
 
 CMAKE_ARGS ?=
@@ -233,15 +240,8 @@ define colorecho
 +@echo -e '${COLOR_BLUE}${1} ${NO_COLOR}'
 endef
 
-# Windows: the recipes need a POSIX shell and its tools, which .\make provides
-ifeq ($(OS),Windows_NT)
-    ifneq ($(shell sh -c "command -v mkdir sed > /dev/null && echo yes"),yes)
-        $(error No POSIX shell found. Run .\Tools\setup\windows.bat once, then .\make $(MAKECMDGOALS))
-    endif
-endif
-
 # Get a list of all config targets boards/*/*.px4board (Zephyr boards are built with west)
-ALL_CONFIG_TARGETS := $(sort $(subst /,_,$(patsubst boards/%.px4board,%,$(filter-out boards/zephyr/%,$(wildcard boards/*/*/*.px4board)))))
+ALL_CONFIG_TARGETS := $(shell find boards -maxdepth 3 -mindepth 3 -name '*.px4board' -not -path 'boards/zephyr/*' -print | sed -e 's|boards\/||' | sed -e 's|\.px4board||' | sed -e 's|\/|_|g' | sort)
 
 # ADD CONFIGS HERE
 # --------------------------------------------------------------------
