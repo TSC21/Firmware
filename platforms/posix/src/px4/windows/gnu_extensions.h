@@ -34,12 +34,12 @@
 /**
  * @file gnu_extensions.h
  *
- * The extensions of GCC that PX4 uses, for cl.exe. The build includes this file in front of every
- * source file for that compiler only (/FI in windows_msvc_options.cmake), so PX4's sources and
- * headers don't mention cl.exe. GCC and Clang, clang-cl too, have all of this built in.
+ * The extensions of GCC that PX4 uses, for cl.exe. The build includes this file in every source file for
+ * that compiler only (/FI in windows_msvc_options.cmake), so PX4's own files don't mention cl.exe. GCC and
+ * Clang, clang-cl too, have all of this built in.
  *
- * An extension that is missing here stops the build with its name. That is on purpose: an attribute
- * that is dropped without a message can change what the program does.
+ * An attribute that is missing here stops the build with its name, because one that is dropped without a
+ * message can change what the program does. If it only helps the compiler, give it an empty entry below.
  */
 
 #pragma once
@@ -60,7 +60,7 @@
 #define PX4_ATTRIBUTE_format(kind, text, first)
 #define PX4_ATTRIBUTE_unused
 
-// px4.exe contains all modules, so there is no other library to share a name with or to hide it from
+// windows.cmake exports what a module that is loaded at run time can use
 #define PX4_ATTRIBUTE_visibility(name)
 
 // A weak function that no board defines may be declared, but not used: the linker reports it
