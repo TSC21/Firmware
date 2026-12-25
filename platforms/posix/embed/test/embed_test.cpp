@@ -249,6 +249,14 @@ static void test_commands()
 	check(px4_embed_command(vehicle, "shutdown", 5000, nullptr) == PX4_EMBED_ERROR_ENDED, "shutdown");
 	check(step(vehicle) == PX4_EMBED_ERROR_ENDED, "no more steps");
 	check(px4_embed_stop(vehicle) == PX4_EMBED_OK, "stop");
+
+	// WHEN: a command stops the simulator
+	// THEN: nobody else can move time, but the program does not wait for that
+	vehicle = start(get_config(SIH));
+	check(run(vehicle, 100) == PX4_EMBED_OK, "100 steps");
+	check(px4_embed_command(vehicle, "simulator_sih stop", 50, nullptr) == PX4_EMBED_ERROR_TIMEOUT, "simulator_sih stop");
+	check(run(vehicle, 2) == PX4_EMBED_ERROR_ENDED, "no more steps");
+	check(px4_embed_stop(vehicle) == PX4_EMBED_OK, "stop");
 }
 
 static void test_network()
@@ -339,6 +347,11 @@ static void test_exchange()
 	}
 
 	check(result == PX4_EMBED_OK, "500 steps");
+
+	// WHEN: a command stops the simulator, which is the program here
+	// THEN: it has to wait until the program does so
+	check(px4_embed_command(vehicle, "simulator_mavlink stop", 50, nullptr) == PX4_EMBED_ERROR_TIMEOUT, "simulator_mavlink stop");
+	check(step(vehicle, input, write_sensor(input, 9000000)) == PX4_EMBED_OK, "one more step");
 	check(px4_embed_stop(vehicle) == PX4_EMBED_OK, "stop");
 }
 
@@ -495,6 +508,13 @@ int main(int argc, char **argv)
 	test_log_file();
 	test_several_vehicles();
 	test_nothing_is_left();
+
+	// GIVEN: a running vehicle
+	printf("the program ends without px4_embed_stop()\n");
+	check(run(start(get_config(SIH)), 100) == PX4_EMBED_OK, "100 steps");
 	printf("%d failures\n", failures);
+
+	// WHEN: the program ends without px4_embed_stop()
+	// THEN: it has its own exit code and does not wait for PX4, or the time limit of the test finds it
 	return failures != 0;
 }

@@ -46,6 +46,7 @@
 #include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <new>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -101,6 +102,7 @@ public:
 	void send(const uint8_t *message, size_t size) override;
 
 	void set_ended();
+	void set_simulator_ended();
 
 private:
 	enum class State { Off, Booting, Failed, Running, Ended };
@@ -139,8 +141,7 @@ private:
 	Simulator _simulator{Simulator::None};
 	bool _simulator_waits{false}; ///< it has finished its step
 	bool _step_requested{false};
-	const uint8_t *_input{nullptr};
-	size_t _input_size{0};
+	std::vector<uint8_t> _input{}; ///< a copy, because the simulator can still read it when the call of the host has ended
 	mavlink_hil_sensor_t _sensor{}; ///< the last values from the host
 	uint8_t _output[1024] {};
 	size_t _output_size{0};
@@ -154,7 +155,9 @@ private:
 	pthread_t _clock_thread{};
 };
 
-Vehicle vehicle;
+// Never destroyed: a program can end while the threads of a vehicle still run, and the destructor would wait for them
+alignas(Vehicle) unsigned char vehicle_storage[sizeof(Vehicle)];
+Vehicle &vehicle = *new (vehicle_storage) Vehicle{};
 
 template<void (Vehicle::*function)()>
 void *run(void *)
@@ -440,25 +443,34 @@ bool Vehicle::read_input(const uint8_t *input, size_t input_size)
 /** @return false if the step has not ended in time */
 bool Vehicle::request_step(Lock &lock, const uint8_t *input, size_t input_size)
 {
-	const auto is_complete = [this] {
-		return (_simulator_waits && !_step_requested) || _state == State::Ended || _end_simulator;
-	};
+	const auto is_free = [this] { return _simulator_waits && !_step_requested; };
+	const auto is_complete = [this, is_free] { return is_free() || _state == State::Ended || _end_simulator; };
 
 	// The step before this one may have run into the timeout
 	if (!_changed.wait_for(lock, _timeout, is_complete)) {
 		return false;
 	}
 
-	_input = input;
-	_input_size = input_size;
-	_output_size = 0;
-	_step_requested = true;
-	_changed.notify_all();
+	// At the end of PX4 the simulator can still be busy with the last step
+	if (is_free()) {
+		_input.assign(input, input + input_size);
+		_output_size = 0;
+		_step_requested = true;
+		_changed.notify_all();
+	}
+
 	return _changed.wait_for(lock, _timeout, is_complete);
 }
 
+/** Tells when the thread of the simulator ends, whatever the reason is */
+struct SimulatorThread {
+	SimulatorThread() { pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, nullptr); } // simulator_mavlink stop, but it waits for the host
+	~SimulatorThread() { vehicle.set_simulator_ended(); }
+};
+
 bool Vehicle::next_step(const uint8_t *&input, size_t &input_size)
 {
+	static thread_local const SimulatorThread this_thread{};
 	static bool time_runs = false;
 
 	if (!time_runs && hrt_absolute_time() > 0) {
@@ -482,8 +494,8 @@ bool Vehicle::next_step(const uint8_t *&input, size_t &input_size)
 	}
 
 	_step_requested = false;
-	input = _input;
-	input_size = _input_size;
+	input = _input.data();
+	input_size = _input.size();
 	return true;
 }
 
@@ -633,6 +645,15 @@ void Vehicle::set_ended()
 {
 	const Lock lock{_mutex};
 	_state = State::Ended;
+	_changed.notify_all();
+}
+
+/** Nobody else moves time, so there are no more steps. stop() can do without a simulator. */
+void Vehicle::set_simulator_ended()
+{
+	const Lock lock{_mutex};
+	_simulator = Simulator::None;
+	_state = (_state == State::Running) ? State::Ended : _state;
 	_changed.notify_all();
 }
 
