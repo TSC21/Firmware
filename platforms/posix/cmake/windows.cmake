@@ -85,28 +85,9 @@ function(px4_windows_add_flags)
 		add_compile_definitions(__printf__=__gnu_printf__)
 	endif()
 
-	# The warning level comes from px4_add_common_flags(), see windows_msvc_options.cmake
 	if(MSVC)
-		add_compile_options(
-			/utf-8
-			/bigobj
-			/permissive-
-			/Zc:__cplusplus
-			/Zc:inline
-			/Zc:preprocessor
-		)
-	endif()
-
-	if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-		add_compile_options(
-			/w14302 /w14311 /w14312 # a pointer cut to 32 bits: long has 32 bits here
-
-			/wd4127 # conditional expression is constant
-			/wd4200 # flexible array members
-			/wd4201 # anonymous structs
-			/wd4244 /wd4245 /wd4267 /wd4305 /wd4310 # conversions, -Wconversion is off for GCC too
-			/wd4324 # padding from alignas
-		)
+		include(windows_msvc_options)
+		px4_msvc_add_options()
 	endif()
 
 	# The POSIX layer. Every source file sees its headers in front of those of the compiler. The folders are
