@@ -192,11 +192,11 @@ std::vector<Point> points()
 	add("Connect", [](Ready & r) {
 		sockaddr_in address = conformance::address_of(r.listener);
 		const Fd fd{socket(AF_INET, SOCK_STREAM, 0)};
-		connect(fd, conformance::generic(address), sizeof(address));
+		(void)!connect(fd, conformance::generic(address), sizeof(address));
 	});
 	add("Recv", [](Ready & r) { recv(r.datagram.first, &byte, 1, 0); });
 	add("Recvfrom", [](Ready & r) { recvfrom(r.datagram.first, &byte, 1, 0, nullptr, nullptr); });
-	add("Recvmsg", [](Ready & r) { recvmsg(r.datagram.first, &message, 0); });
+	add("Recvmsg", [](Ready & r) { (void)!recvmsg(r.datagram.first, &message, 0); });
 	add("Send", [](Ready & r) { send(r.datagram.first, &byte, 1, 0); });
 	add("Sendmsg", [](Ready & r) { sendmsg(r.datagram.first, &message, 0); });
 	add("Sendto", [](Ready & r) {
@@ -360,21 +360,23 @@ TEST(Cancel, ACancelledWaiterTakesNoSignalFromOthers)
 {
 	static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 	static pthread_cond_t condition = PTHREAD_COND_INITIALIZER;
-	static int waiting, tokens;
+	static struct {
+		int waiting, tokens;
+	} count;
 
 	for (int round = 0; round < 200; round++) {
 		// GIVEN: two threads that wait for one token
-		waiting = tokens = 0;
+		count = {0, 0};
 		void *(*const take)(void *) = [](void *argument) {
 			pthread_mutex_lock(&mutex);
 			pthread_cleanup_push([](void *) { pthread_mutex_unlock(&mutex); }, nullptr);
-			waiting++;
+			count.waiting++;
 
-			while (tokens == 0) {
+			while (count.tokens == 0) {
 				pthread_cond_wait(&condition, &mutex);
 			}
 
-			tokens--;
+			count.tokens--;
 			pthread_cleanup_pop(1);
 			return argument;
 		};
@@ -384,27 +386,27 @@ TEST(Cancel, ACancelledWaiterTakesNoSignalFromOthers)
 		while (!both) {
 			std::this_thread::yield();
 			pthread_mutex_lock(&mutex);
-			both = waiting == 2;
+			both = count.waiting == 2;
 			pthread_mutex_unlock(&mutex);
 		}
 
 		// WHEN: one is cancelled at the moment of the signal
 		first.cancel();
 		pthread_mutex_lock(&mutex);
-		tokens = 1;
+		count.tokens = 1;
 		pthread_cond_signal(&condition);
 		pthread_mutex_unlock(&mutex);
 
 		// THEN: the token is taken by one of them, so that the other one ends in any case
 		if (first.join() == nullptr) {
 			pthread_mutex_lock(&mutex);
-			tokens = 1;
+			count.tokens = 1;
 			pthread_cond_signal(&condition);
 			pthread_mutex_unlock(&mutex);
 		}
 
 		EXPECT_EQ(second.join(), nullptr);
-		EXPECT_EQ(tokens, 0);
+		EXPECT_EQ(count.tokens, 0);
 	}
 }
 #endif

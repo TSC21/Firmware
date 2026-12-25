@@ -88,6 +88,7 @@ TEST(Clock, MonotonicTimeNeverGoesBack)
 	std::atomic<long long> last{0};
 	std::atomic<int> backwards{0};
 	std::vector<Thread> threads;
+	threads.reserve(4);
 
 	for (int t = 0; t < 4; t++) {
 		threads.emplace_back([&] {

@@ -72,7 +72,7 @@ short events_of(int fd, short events, int timeout_ms = 0)
 class Later
 {
 public:
-	Later(int ms, std::function<void()> action) :
+	Later(int ms, const std::function<void()> &action) :
 		_thread([ms, action] { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); action(); })
 	{}
 
@@ -210,7 +210,7 @@ TEST_F(Poll, ReportsTheStatesOfAPipe)
 
 	// WHEN: the reader has made room
 	std::string data(1 << 20, '\0');
-	EXPECT_GT(read(pipe.reader, &data[0], data.size()), 0);
+	EXPECT_GT(read(pipe.reader, data.data(), data.size()), 0);
 	EXPECT_EQ(events_of(pipe.writer, POLLOUT), POLLOUT);
 	EXPECT_EQ(events_of(pipe.writer, POLLWRNORM), POLLWRNORM);
 
@@ -218,7 +218,7 @@ TEST_F(Poll, ReportsTheStatesOfAPipe)
 	pipe.writer.reset();
 	EXPECT_EQ(fcntl(pipe.reader, F_SETFL, O_NONBLOCK), 0);
 
-	while (read(pipe.reader, &data[0], data.size()) > 0) {}
+	while (read(pipe.reader, data.data(), data.size()) > 0) {}
 
 	// THEN: the end is reported even if nobody asked for it
 	EXPECT_TRUE(events_of(pipe.reader, POLLIN) & POLLHUP);
@@ -314,6 +314,7 @@ TEST_F(Poll, WatchesHundredsOfDescriptors)
 	std::vector<Pipe> pipes(kCount);
 	std::vector<conformance::UdpPair> sockets(kCount / 3);
 	std::vector<pollfd> entries;
+	entries.reserve(pipes.size() + sockets.size());
 
 	for (const Pipe &pipe : pipes) {
 		entries.push_back({pipe.reader, POLLIN, 0});
@@ -352,6 +353,7 @@ TEST_F(Poll, SeveralThreadsCanWaitForTheSameDescriptor)
 {
 	const Pipe pipe;
 	std::vector<std::thread> threads;
+	threads.reserve(4);
 
 	for (int i = 0; i < 4; i++) {
 		threads.emplace_back([&pipe] { EXPECT_EQ(events_of(pipe.reader, POLLIN, 10000), POLLIN); });

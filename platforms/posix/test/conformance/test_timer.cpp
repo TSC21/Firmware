@@ -53,7 +53,6 @@ using conformance::from_nanoseconds;
 using conformance::Handler;
 using conformance::in_ms;
 using conformance::nanoseconds;
-using conformance::now;
 using conformance::set_of;
 using conformance::Stopwatch;
 

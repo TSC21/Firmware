@@ -167,7 +167,7 @@ TEST(Pipe, NonBlockingWritesFailWhileItIsFull)
 	std::string rest(1 << 16, '\0');
 
 	while (total < capacity) {
-		const ssize_t part = read(pipe.reader, &rest[0], std::min(rest.size(), capacity - total));
+		const ssize_t part = read(pipe.reader, rest.data(), std::min(rest.size(), capacity - total));
 		ASSERT_GT(part, 0);
 		total += part;
 	}
@@ -201,7 +201,7 @@ TEST(Pipe, WriteBlocksUntilThereIsRoom)
 	size_t total = 0;
 
 	while (total < capacity + 100000) {
-		const ssize_t length = read(pipe.reader, &data[0], data.size());
+		const ssize_t length = read(pipe.reader, data.data(), data.size());
 		ASSERT_GT(length, 0);
 		total += length;
 	}
@@ -352,6 +352,7 @@ TEST(Pipe, TwoReadersShareTheData)
 	Pipe pipe;
 	std::atomic<int> total{0};
 	std::vector<std::thread> readers;
+	readers.reserve(2);
 
 	for (int i = 0; i < 2; i++) {
 		readers.emplace_back([&] {

@@ -409,7 +409,7 @@ TEST_F(Descriptor, RunningOutOfDescriptorsIsAnError)
 	EXPECT_ERRNO(open("/dev/null", O_RDONLY), EMFILE);
 	EXPECT_ERRNO(openat(AT_FDCWD, "/dev/null", O_RDONLY), EMFILE);
 	EXPECT_ERRNO(creat(path("file").c_str(), 0644), EMFILE);
-	EXPECT_ERRNO(mkstemp(&temporary[0]), EMFILE);
+	EXPECT_ERRNO(mkstemp(temporary.data()), EMFILE);
 	EXPECT_ERRNO(socket(AF_INET, SOCK_DGRAM, 0), EMFILE);
 	EXPECT_ERRNO(accept(listener, nullptr, nullptr), EMFILE);
 	EXPECT_ERRNO(pipe(pair), EMFILE);
@@ -563,6 +563,7 @@ TEST_F(Descriptor, ThreadsNeverShareANewDescriptor)
 	// GIVEN: threads that create, use and close descriptors at the same time
 	std::atomic<int> mixed_up{0};
 	std::vector<std::thread> threads;
+	threads.reserve(8);
 
 	for (int t = 0; t < 8; t++) {
 		threads.emplace_back([t, &mixed_up] {

@@ -174,7 +174,7 @@ TEST_F(Windows, ABackslashDoesNotLeadOutOfAFolder)
 	ASSERT_NE(getcwd(before, sizeof(before)), nullptr);
 	ASSERT_EQ(chdir(path("in").c_str()), 0);
 
-	for (std::string start : {std::string(), std::string("./"), std::string("/tmp/"), path("in/")}) {
+	for (const std::string &start : {std::string(), std::string("./"), std::string("/tmp/"), path("in/")}) {
 		for (const char *inside : {"..\\secret", "folder\\file", "folder/..\\..\\secret", "\\file", "folder\\"}) {
 			const std::string name = start + inside;
 			SCOPED_TRACE(name);
@@ -822,7 +822,7 @@ TEST_F(Windows, OtherProgramsConnectWithPipesOfTheirOwn)
 		startup.hStdError = output;
 		PROCESS_INFORMATION child{};
 		std::wstring command = L"\"" + wide(conformance::program()) + L"\" --child shout";
-		ASSERT_TRUE(CreateProcessW(nullptr, &command[0], nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup, &child));
+		ASSERT_TRUE(CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup, &child));
 		CloseHandle(input);
 
 		if (output != input) {
@@ -897,7 +897,7 @@ TEST_F(Windows, ProgramsOfTheSystemAreFoundWithoutAPath)
 	EXPECT_EQ(unsetenv("PATH"), 0);
 	write_file("cmd.exe", "no program");
 	std::string name = "cmd", option = "/c", command = "exit 5";
-	char *argv[] {&name[0], &option[0], &command[0], nullptr};
+	char *argv[] {name.data(), option.data(), command.data(), nullptr};
 	pid_t pid = -1;
 
 	// THEN: it is not that one
@@ -913,7 +913,7 @@ TEST_F(Windows, CommandsHaveToBeText)
 	EXPECT_NULL_ERRNO(popen("\xff", "r"), EILSEQ);
 	pid_t pid;
 	std::string name = conformance::program(), argument = "\xff", option = "-c", command = "exit 3", shell = "sh";
-	char *argv[] {&name[0], &argument[0], nullptr}, *shell_argv[] {&shell[0], &option[0], &command[0], nullptr};
+	char *argv[] {name.data(), argument.data(), nullptr}, *shell_argv[] {shell.data(), option.data(), command.data(), nullptr};
 	EXPECT_EQ(posix_spawn(&pid, name.c_str(), nullptr, nullptr, argv, environ), EILSEQ);
 	char no_name[] = "=x", no_value[] = "x", no_text[] = "CONFORMANCE_TEXT=\xff";
 	EXPECT_ERRNO(putenv(no_name), EINVAL);
@@ -952,10 +952,10 @@ TEST_F(Windows, BatchFilesAreNotStartedByAccident)
 	write_file(path("script.bat"), "@echo off\r\n");
 	pid_t pid;
 	std::string name = path("script.bat"), argument = "\" & echo injected";
-	char *argv[] {&name[0], &argument[0], nullptr};
+	char *argv[] {name.data(), argument.data(), nullptr};
 	EXPECT_EQ(posix_spawn(&pid, name.c_str(), nullptr, nullptr, argv, environ), ENOEXEC);
 	write_file(path("text"), "no program");
 	name = path("text");
-	argv[0] = &name[0];
+	argv[0] = name.data();
 	EXPECT_EQ(posix_spawn(&pid, name.c_str(), nullptr, nullptr, argv, environ), ENOEXEC);
 }

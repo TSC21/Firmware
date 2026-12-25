@@ -189,7 +189,7 @@ TEST(Account, AGroupCanBeFoundByNumberAndName)
 TEST(Machine, HasANameAndANumber)
 {
 	std::string name(sysconf(_SC_HOST_NAME_MAX) + 1, '\0');
-	EXPECT_EQ(gethostname(&name[0], name.size()), 0);
+	EXPECT_EQ(gethostname(name.data(), name.size()), 0);
 	EXPECT_NE(name[0], '\0');
 	EXPECT_EQ(gethostid(), gethostid());
 
