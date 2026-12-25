@@ -92,7 +92,6 @@ namespace
 char *text;
 char **texts;
 const char *constant;
-int number;
 int *numbers;
 size_t size;
 pthread_attr_t *attributes;
