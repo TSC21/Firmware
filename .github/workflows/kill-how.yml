@@ -1,0 +1,78 @@
+name: Ways to end px4 under Wine
+# Fork only. px4.exe under Wine: start, SIGTERM, is the MAVLink port free again? If not, who holds it?
+on:
+  push:
+    branches:
+    - 'ci/flight-*'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  kill:
+    name: ${{ matrix.how }}-${{ matrix.workers }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy: {fail-fast: false, matrix: {how: [launcher, term, kill, shutdown], workers: [4, 1]}}
+    env: {WINEDEBUG: -all}
+    steps:
+      - run: |
+          sudo dpkg --add-architecture i386; sudo mkdir -p /etc/apt/keyrings
+          sudo wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
+          sudo wget -qP /etc/apt/sources.list.d https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources
+          sudo apt-get update -qq && sudo apt-get install -y -qq --install-recommends winehq-stable
+          wine --version; wineboot --init
+      - uses: actions/download-artifact@v8
+        with: {name: px4-windows-mingw, path: px4, run-id: '51795903044', github-token: '${{ github.token }}'}
+      - run: |
+          cp px4/bin/px4.exe px4/bin/px4-shutdown.exe
+          cat > cycle.py <<'PY'
+          import os, pathlib, random, shutil, signal, socket, subprocess, sys, threading, time
+          how, workers = sys.argv[1], int(sys.argv[2])
+          root = pathlib.Path.cwd(); end = time.monotonic() + 600; lock = threading.Lock(); cycles = leaks = left = 0; slowest = 0.0; waits = []
+          def free(port):
+              s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+              try: s.bind(("0.0.0.0", port)); return True
+              except OSError: return False
+              finally: s.close()
+          def pids(i):
+              found = []
+              for d in pathlib.Path("/proc").iterdir():
+                  if d.name.isdigit():
+                      try: a = (d / "cmdline").read_bytes().split(b"\0")
+                      except OSError: continue
+                      if a[0].lower().endswith(b"px4.exe") and a[1:3] == [b"-i", str(i).encode()]: found.append(int(d.name))
+              return found
+          def worker(i):
+              global cycles, leaks, left, slowest
+              while time.monotonic() < end:
+                  port = 14580 + i
+                  run = root / f"run{i}"; shutil.rmtree(run, ignore_errors=True); run.mkdir()
+                  log = open(run / "log", "wb")
+                  p = subprocess.Popen(["wine", str(root / "px4/bin/px4.exe"), "-i", str(i), "-d", str(root / "px4/etc")], cwd=run, stdin=subprocess.DEVNULL,
+                                       stdout=log, stderr=subprocess.STDOUT, env=dict(os.environ, PX4_SIM_MODEL="sihsim_quadx", PX4_SIM_SPEED_FACTOR="5"))
+                  t = time.monotonic()
+                  while time.monotonic() - t < 30 and b"returned successfully" not in (run / "log").read_bytes() and p.poll() is None: time.sleep(0.05)
+                  time.sleep(random.random() * 1.5)
+                  real = pids(i)
+                  if how == "launcher": p.terminate()
+                  elif how in ("term", "kill"):
+                      for q in real: os.kill(q, signal.SIGTERM if how == "term" else signal.SIGKILL)
+                  else: subprocess.run(["wine", str(root / "px4/bin/px4-shutdown.exe"), "--instance", str(i)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+                  try: p.wait(5)
+                  except subprocess.TimeoutExpired:
+                      with lock: left += 1
+                      p.kill(); p.wait()
+                  t = time.monotonic(); alive = 0.0
+                  while (pids(i) or not free(port)) and time.monotonic() - t < 5: time.sleep(0.005)
+                  took = time.monotonic() - t
+                  with lock:
+                      cycles += 1; waits.append(took)
+                      if took >= 5:
+                          leaks += 1; print(f"LEAK instance {i} after {cycles} cycles, real {real}, still there {pids(i)}", flush=True); i += 4
+                          if i > 200: return
+          threads = [threading.Thread(target=worker, args=(i,)) for i in range(workers)]
+          [t.start() for t in threads]; [t.join() for t in threads]
+          ok = sorted(w for w in waits if w < 5)
+          print(f"RESULT {how} with {workers} at once: {cycles} cycles, {leaks} leaks, launcher had to be killed {left} times, px4 and its port gone after {1000 * ok[len(ok) // 2]:.0f} ms (median), {1000 * ok[-1]:.0f} ms (longest)", flush=True)
+          PY
+          python3 cycle.py ${{ matrix.how }} ${{ matrix.workers }}
