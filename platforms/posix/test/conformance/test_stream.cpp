@@ -87,8 +87,9 @@ File open_stream(const std::string &path, const char *mode)
 }
 
 /** Calls a function that takes a list of arguments. What stands in front of the dots must not be a class. */
+template<typename Function>
 struct Listed {
-	std::function<int(va_list)> function;
+	Function function; // no std::function, because va_list has attributes on Windows, which GCC drops with a warning
 
 	int with(int count, ...) const
 	{
@@ -99,6 +100,9 @@ struct Listed {
 		return result;
 	}
 };
+
+template<typename Function>
+Listed(Function) -> Listed<Function>;
 
 /** Everything that can be read from a descriptor until its end. */
 std::string rest_of(int fd)

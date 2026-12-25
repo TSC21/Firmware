@@ -426,7 +426,8 @@ CHILD(end_by_signal)
 
 	if (signal == SIGSEGV) {
 		SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
-		*reinterpret_cast<volatile int *>(16) = 1;
+		volatile uintptr_t nowhere = 16; // GCC refuses a constant
+		*reinterpret_cast<volatile int *>(nowhere) = 1;
 	}
 
 	if (signal == 0) {
