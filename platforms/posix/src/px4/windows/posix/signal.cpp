@@ -42,13 +42,16 @@
  * and ends the process does not wait for a thread: the sender ends the process.
  *
  * The runtime raises SIGABRT in abort(), and Windows reports faults of the program and the keys of the
- * console in its own ways. They are connected when the program first asks for one of these signals.
+ * console in its own ways. They are connected when the program first asks for one of these signals. In
+ * the process of a host (px4_posix/host.h) they stay as they are.
  */
 
 // The names signal() and raise() are those of the runtime in this file
 #define PX4_POSIX_RUNTIME_SIGNAL
 
 #include "thread.h"
+
+#include <px4_posix/host.h>
 
 #include <errno.h>
 #include <stdio.h>
@@ -250,6 +253,28 @@ int send(pthread_t id, const siginfo_t &info, QueuedSignal *reserved = nullptr)
 	return 0;
 }
 
+/** Runs a handler with the signals blocked that its action names. */
+void call_handler(Thread &self, const struct sigaction &action, siginfo_t &info)
+{
+	const sigset_t blocked = self.blocked;
+	const sigset_t itself = action.sa_flags & SA_NODEFER ? 0 : bit_of(info.si_signo);
+	self.blocked = (blocked | action.sa_mask | itself) & ~NEVER_BLOCKED;
+
+	if (action.sa_flags & SA_RESETHAND) {
+		actions[info.si_signo].sa_handler = SIG_DFL;
+		actions[info.si_signo].sa_flags &= ~SA_SIGINFO;
+	}
+
+	if (action.sa_flags & SA_SIGINFO) {
+		action.sa_sigaction(info.si_signo, &info, nullptr);
+
+	} else {
+		action.sa_handler(info.si_signo);
+	}
+
+	self.blocked = blocked;
+}
+
 siginfo_t make_info(int number, int code, union sigval value = {})
 {
 	siginfo_t info{};
@@ -362,20 +387,16 @@ LONG WINAPI on_fault(EXCEPTION_POINTERS *exception)
 		return EXCEPTION_CONTINUE_SEARCH;
 	}
 
-	{
-		Locked guard(signals_lock);
-
-		if (actions[info.si_signo].sa_handler == SIG_DFL || actions[info.si_signo].sa_handler == SIG_IGN) {
-			return EXCEPTION_CONTINUE_SEARCH; // the process ends, and its exit code is that of the exception
-		}
-	}
-
+	// Without a lock, which this thread may own. A fault cannot wait, so if the signal is blocked, for example
+	// because the fault is in the handler itself, the process ends as well. Its exit code is that of the exception
 	Thread &self = current();
-	{
-		Locked guard(signals_lock);
-		add(self.pending, info, nullptr);
+	const struct sigaction action = actions[info.si_signo];
+
+	if (action.sa_handler == SIG_DFL || action.sa_handler == SIG_IGN || (self.blocked & bit_of(info.si_signo))) {
+		return EXCEPTION_CONTINUE_SEARCH;
 	}
-	run_signal_handlers(self);
+
+	call_handler(self, action, info);
 	return EXCEPTION_CONTINUE_EXECUTION; // the instruction runs again, as in POSIX
 }
 
@@ -389,12 +410,12 @@ void on_abort(int)
 	end_process(SIGABRT);
 }
 
-/** Makes Windows and the runtime report what a program that uses signals wants to know. */
+/** Makes Windows and the runtime report what a program that uses signals wants to know, unless they report to a host. */
 void connect_to_windows()
 {
 	static std::atomic<bool> connected{false};
 
-	if (!connected.exchange(true)) {
+	if (!px4_posix_get_host() && !connected.exchange(true)) {
 		SetConsoleCtrlHandler(on_console_event, TRUE);
 		SetUnhandledExceptionFilter(on_fault);
 		signal(SIGABRT, on_abort);
@@ -510,24 +531,8 @@ Handled run_signal_handlers(Thread &self)
 			if (action.sa_handler == SIG_DFL) {
 				end_process(info.si_signo);
 			}
-
-			if (action.sa_flags & SA_RESETHAND) {
-				actions[info.si_signo] = {};
-			}
 		}
-
-		const sigset_t blocked = self.blocked;
-		const sigset_t itself = action.sa_flags & SA_NODEFER ? 0 : bit_of(info.si_signo);
-		self.blocked = (blocked | action.sa_mask | itself) & ~NEVER_BLOCKED;
-
-		if (action.sa_flags & SA_SIGINFO) {
-			action.sa_sigaction(info.si_signo, &info, nullptr);
-
-		} else {
-			action.sa_handler(info.si_signo);
-		}
-
-		self.blocked = blocked;
+		call_handler(self, action, info);
 
 		if (!(action.sa_flags & SA_RESTART)) {
 			handled = Handled::interrupting;
