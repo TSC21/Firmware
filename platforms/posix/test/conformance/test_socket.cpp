@@ -1060,6 +1060,30 @@ TEST(Stream, ACloseWithoutLingeringResetsThePeer)
 	EXPECT_ERRNO(recv(pair.second, data, sizeof(data), 0), ECONNRESET);
 }
 
+TEST(Stream, WhatHasArrivedOutlivesAReset)
+{
+	// GIVEN: a peer that sends something and resets the connection, as a simulator does that somebody ends
+	conformance::TcpPair pair;
+	EXPECT_EQ(send(pair.first, "last words", 10, 0), 10);
+	EXPECT_TRUE(wait_for(pair.second, POLLIN) & POLLIN);
+	reset_by_peer(pair);
+	const Stopwatch time;
+
+	// poll() tells of the data at once. Asked for POLLHUP alone, macOS says nothing
+	while (!(wait_for(pair.second, POLLIN | POLLHUP) & POLLHUP) && time.ms() < 1000) {
+		std::this_thread::yield();
+	}
+
+	char data[20];
+
+	// THEN: the data stays until it is read, and the error comes after it
+	if (!applies(conformance::limits::data_before_a_reset)) {
+		EXPECT_EQ(recv(pair.second, data, sizeof(data), 0), 10);
+	}
+
+	EXPECT_ERRNO(recv(pair.second, data, sizeof(data), 0), ECONNRESET);
+}
+
 TEST(Stream, EveryFunctionThatReceivesSaysWhatIsWrong)
 {
 	for (const Receive &receive_with : kReceives) {

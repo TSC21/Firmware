@@ -138,6 +138,11 @@ constexpr Limit ownership{
 	"succeed only for the present owner and group",
 	"Windows identifies owners by security identifiers, not by numbers"};
 
+constexpr Limit data_before_a_reset{
+	"recv(), read() and the like after the peer has reset a TCP connection",
+	"fail with ECONNRESET at once, and what has arrived before is lost",
+	"Windows drops it with the connection"};
+
 constexpr Limit mapped_files{
 	"unlink() of a file that is mapped",
 	"fails with EBUSY",
