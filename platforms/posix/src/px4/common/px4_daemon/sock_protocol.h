@@ -42,6 +42,12 @@
 namespace px4_daemon
 {
 
+/**
+ * A file with which the programs of one instance find each other: /tmp/<name>-<instance>, or in the folder that
+ * PX4_RUNTIME_DIR names. Two instances with folders of their own never meet, even with the same number.
+ */
+std::string get_runtime_path(const std::string &name, int instance_id);
+
 std::string get_socket_path(int instance_id);
 
 } // namespace px4_daemon

@@ -1211,6 +1211,9 @@ void SimulatorMavlink::send_mavlink_message(const mavlink_message_t &aMsg)
 	if (_ip == InternetProtocol::UDP) {
 		len = ::sendto(_fd, buf, bufLen, 0, (struct sockaddr *)&_srcaddr, sizeof(_srcaddr));
 
+	} else if (_ip == InternetProtocol::None) {
+		len = ::write(_fd, buf, bufLen); // it can be a pipe
+
 	} else {
 		len = ::send(_fd, buf, bufLen, 0);
 	}
@@ -1242,7 +1245,9 @@ void SimulatorMavlink::send()
 	// simulator to start sending sensor data which will set the time and
 	// get everything rolling.
 	// Without this, we get stuck at px4_poll which waits for a time update.
-	send_heartbeat();
+	if (_ip != InternetProtocol::None) {
+		send_heartbeat();
+	}
 
 	px4_pollfd_struct_t fds_actuator_outputs[1] = {};
 	fds_actuator_outputs[0].fd = _actuator_outputs_sub;
@@ -1332,6 +1337,14 @@ void SimulatorMavlink::run_in_host()
 }
 #endif // CONFIG_BOARD_EMBED
 
+/** Time stands still until here, so every flight starts from the same state */
+void SimulatorMavlink::set_boot_complete()
+{
+	if (_ip == InternetProtocol::None) {
+		send_heartbeat();
+	}
+}
+
 void SimulatorMavlink::run()
 {
 #ifdef __PX4_DARWIN
@@ -1360,7 +1373,10 @@ void SimulatorMavlink::run()
 	}
 
 
-	if (_ip == InternetProtocol::UDP) {
+	if (_ip == InternetProtocol::None) {
+		_fd = static_cast<int>(_port);
+
+	} else if (_ip == InternetProtocol::UDP) {
 
 		_fd = socket(AF_INET, SOCK_DGRAM, 0);
 
@@ -1472,9 +1488,20 @@ void SimulatorMavlink::run()
 			continue;
 		}
 
-		if (fds[0].revents & POLLIN) {
+		if (fds[0].revents & (POLLIN | POLLHUP)) {
 
-			int len = ::recvfrom(_fd, _buf, sizeof(_buf), 0, (struct sockaddr *)&_srcaddr, (socklen_t *)&_addrlen);
+			int len = (_ip == InternetProtocol::None) ? ::read(_fd, _buf, sizeof(_buf))
+				  : ::recvfrom(_fd, _buf, sizeof(_buf), 0, (struct sockaddr *)&_srcaddr, (socklen_t *)&_addrlen);
+
+			if (len == 0 && _ip != InternetProtocol::UDP) {
+				PX4_INFO("The simulator has closed the connection");
+
+				if (_ip == InternetProtocol::None) {
+					system_exit(0); // whatever has happened to the program: nobody needs this px4 any more
+				}
+
+				return; // time stands still from here on
+			}
 
 			if (len > 0) {
 				mavlink_message_t msg;
@@ -1597,6 +1624,11 @@ int SimulatorMavlink::start(int argc, char *argv[])
 			_instance->set_port(atoi(argv[4]));
 		}
 
+		if (argc == 5 && strcmp(argv[3], "-f") == 0) {
+			_instance->set_ip(InternetProtocol::None);
+			_instance->set_port(atoi(argv[4]));
+		}
+
 		if (argc == 6 && strcmp(argv[3], "-t") == 0) {
 			PX4_INFO("using TCP on remote host %s port %s", argv[4], argv[5]);
 			PX4_WARN("Please ensure port %s is not blocked by a firewall.", argv[5]);
@@ -1635,7 +1667,7 @@ int SimulatorMavlink::start(int argc, char *argv[])
 
 static void usage()
 {
-	PX4_INFO("Usage: simulator_mavlink {start -[spt] [-u udp_port / -c tcp_port] |stop|status}");
+	PX4_INFO("Usage: simulator_mavlink {start -[spt] [-u udp_port / -c tcp_port / -f descriptor] |boot_complete|stop|status}");
 	PX4_INFO("Start simulator:     simulator_mavlink start");
 	PX4_INFO("Connect using UDP: simulator_mavlink start -u udp_port");
 	PX4_INFO("Connect using TCP: simulator_mavlink start -c tcp_port");
@@ -1675,8 +1707,11 @@ int simulator_mavlink_main(int argc, char *argv[])
 
 		// We want to prevent the rest of the startup script from running until time
 		// is initialized by the HIL_SENSOR messages from the simulator.
+		// With -f the simulator waits instead, until boot_complete.
+		const bool is_owned = argc == 4 && strcmp(argv[2], "-f") == 0;
+
 		while (true) {
-			if (SimulatorMavlink::getInstance() && SimulatorMavlink::getInstance()->has_initialized()) {
+			if (SimulatorMavlink::getInstance() && (is_owned || SimulatorMavlink::getInstance()->has_initialized())) {
 				break;
 			}
 
@@ -1684,6 +1719,11 @@ int simulator_mavlink_main(int argc, char *argv[])
 		}
 
 #endif
+
+	} else if (argc == 2 && strcmp(argv[1], "boot_complete") == 0) {
+		if (SimulatorMavlink::getInstance()) {
+			SimulatorMavlink::getInstance()->set_boot_complete();
+		}
 
 	} else if (argc == 2 && strcmp(argv[1], "stop") == 0) {
 		if (g_sim_task < 0) {

@@ -137,12 +137,14 @@ public:
 
 	enum class InternetProtocol {
 		TCP,
-		UDP
+		UDP,
+		None ///< the program that has started px4 is the simulator, and the connection is open already
 	};
 
 	static int start(int argc, char *argv[]);
 
 	void set_ip(InternetProtocol ip) { _ip = ip; }
+	void set_boot_complete();
 	void set_port(unsigned port) { _port = port; }
 	void set_hostname(const char *hostname) { _hostname = hostname; }
 	void set_tcp_remote_ipaddr(char *tcp_remote_ipaddr) { _tcp_remote_ipaddr = tcp_remote_ipaddr; }
