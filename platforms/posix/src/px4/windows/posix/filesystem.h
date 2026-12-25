@@ -64,7 +64,7 @@ int stat_handle(HANDLE handle, struct stat &status);
 /** Removes a file or an empty folder at once, also while it is open. Needs DELETE access. */
 bool remove_name(HANDLE handle);
 
-/** A name that no other file has, from 128 random bits. For files that nobody looks for by name. */
+/** A name that no other file has, from 128 random bits. For files that no program looks for by name. */
 std::wstring unique_name();
 
 } // namespace px4_posix

@@ -91,7 +91,7 @@ constexpr Translation TRANSLATIONS[] = {
 	{ERROR_FILE_INVALID, EINVAL},
 	{ERROR_NO_UNICODE_TRANSLATION, EILSEQ},
 
-	// Permissions, and objects that somebody else uses
+	// Permissions, and objects that are in use
 	{ERROR_ACCESS_DENIED, EACCES},
 	{ERROR_CANNOT_MAKE, EACCES},
 	{ERROR_NETWORK_ACCESS_DENIED, EACCES},

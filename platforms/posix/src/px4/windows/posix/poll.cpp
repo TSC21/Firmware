@@ -44,7 +44,7 @@
  *  1. Only the thread itself resets its events: the first one before it begins to watch, the second one
  *     by starting an operation. No thread starts an operation for another one.
  *  2. After the last start it asks every object, and looks for operations that have ended already.
- *  3. What comes later sets an event that nobody resets before the thread has waited for it.
+ *  3. What comes later sets an event that stays set until the thread has waited for it.
  */
 
 #include "descriptor.h"
@@ -74,7 +74,7 @@ class Watch
 public:
 	/**
 	 * @param events conditions that the thread waits for
-	 * @param always conditions that also count although nobody asked for them
+	 * @param always conditions that also count if they are not among `events`
 	 */
 	void set(Reference<Object> object, short events, short always)
 	{
@@ -282,7 +282,7 @@ int wait_for_any(Watch *watches, size_t count, const Deadline &deadline, Restart
 		int result = 0;
 		bool has_operation = false;
 		bool has_ended = false;
-		ResetEvent(event); // nobody watches for this thread at the moment
+		ResetEvent(event); // no object has this thread in its list at the moment
 
 		for (size_t i = 0; i < count; ++i) {
 			look_again = std::min(look_again, watches[i].start(event, operation_event));

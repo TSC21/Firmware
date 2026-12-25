@@ -37,7 +37,7 @@
  * Signals within the process.
  *
  * A signal that is sent goes into the set of a thread or of the process, and the threads that may take
- * it are woken (Bell::ring()). A thread looks at the sets while it waits, and when it changes its
+ * it are woken (Wakeup::notify()). A thread looks at the sets while it waits, and when it changes its
  * mask. Then it runs the handler itself, as POSIX requires. The effect of a signal that has no handler
  * and ends the process does not wait for a thread: the sender ends the process.
  *
@@ -179,7 +179,7 @@ void discard(PendingSignals &pending, int number)
 	while (take(pending, bit_of(number), info)) {}
 }
 
-/** What a signal does that nobody handles. The caller holds no lock, because a host may end the thread only. */
+/** What a signal does that has no handler. The caller holds no lock, because a host may end the thread only. */
 [[noreturn]] void end_process(int number)
 {
 	if (const struct px4_posix_host *host = px4_posix_get_host()) {
@@ -228,7 +228,7 @@ int send(pthread_t id, const siginfo_t &info, QueuedSignal *reserved = nullptr)
 		PendingSignals &pending = id && target ? target->pending : process_pending;
 
 		if (id && (!target || target->ended)) {
-			return target ? 0 : ESRCH; // the id of a thread that has ended is valid until somebody joins it
+			return target ? 0 : ESRCH; // the id of a thread that has ended is valid until it is joined
 		}
 
 		bool blocked = !(NEVER_BLOCKED & bit);
@@ -273,7 +273,7 @@ int send(pthread_t id, const siginfo_t &info, QueuedSignal *reserved = nullptr)
 
 			for (Thread *thread = target ? target : all_threads; thread; thread = target ? nullptr : thread->next) {
 				if (target || !(thread->blocked & bit)) {
-					thread->bell.ring();
+					thread->wakeup.notify();
 				}
 			}
 
@@ -367,14 +367,15 @@ BOOL WINAPI on_console_event(DWORD event)
 	}
 
 	if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT) {
-		// When this function returns, Windows ends the process. Until then nobody can call SetConsoleCtrlHandler()
+		// When this function returns, Windows ends the process. Until then no thread can call
+		// SetConsoleCtrlHandler()
 		Sleep(INFINITE);
 	}
 
 	return TRUE;
 }
 
-LPTOP_LEVEL_EXCEPTION_FILTER runtime_filter = nullptr; ///< of the C runtime: std::terminate() for an exception that nobody catches
+LPTOP_LEVEL_EXCEPTION_FILTER runtime_filter = nullptr; ///< of the C runtime: std::terminate() for an exception that is not caught
 
 /** Adds a text to a line that ends in memory for at least as many characters. */
 char *append(char *end, const char *text)
@@ -432,7 +433,7 @@ void report_fault(const char *name, const EXCEPTION_RECORD &record)
 	WriteFile(GetStdHandle(STD_ERROR_HANDLE), line, static_cast<DWORD>(end - line), &written, nullptr);
 }
 
-/** Faults that nobody else has handled, on the thread that caused them. */
+/** Faults that no other handler has taken, on the thread that caused them. */
 LONG WINAPI on_fault(EXCEPTION_POINTERS *exception)
 {
 	const EXCEPTION_RECORD &record = *exception->ExceptionRecord;
@@ -547,7 +548,7 @@ int wait_for_signal(sigset_t wanted, siginfo_t *info, const Deadline &deadline, 
 	int error = 0;
 
 	for (;;) {
-		const uint32_t seen = self.bell.news();
+		const uint32_t seen = self.wakeup.notifications();
 		{
 			// While `awaited` is set, a sender gives this thread the signal. So the last look at the
 			// pending signals and the end of the wait have to be one step
@@ -575,7 +576,7 @@ int wait_for_signal(sigset_t wanted, siginfo_t *info, const Deadline &deadline, 
 			error = EAGAIN;
 
 		} else {
-			self.bell.wait(seen, deadline);
+			self.wakeup.wait(seen, deadline);
 		}
 	}
 
@@ -645,7 +646,7 @@ void look_for_signals_again()
 	const LockGuard guard(threads_lock);
 
 	for (Thread *thread = process_pending.set ? all_threads : nullptr; thread; thread = thread->next) {
-		thread->bell.ring();
+		thread->wakeup.notify();
 	}
 }
 

@@ -238,7 +238,7 @@ void ConsoleDevice::set_input_mode()
 	constexpr DWORD OWN = ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT | ENABLE_VIRTUAL_TERMINAL_INPUT
 			      | ENABLE_MOUSE_INPUT | ENABLE_WINDOW_INPUT;
 
-	// With ENABLE_PROCESSED_INPUT, Ctrl+C is a signal at once, also while nobody reads
+	// With ENABLE_PROCESSED_INPUT, Ctrl+C is a signal at once, also while no thread reads
 	const bool ctrl_c = (_attributes.c_lflag & ISIG) && _attributes.c_cc[VINTR] == 3;
 
 	if (is_ours()) {
@@ -274,7 +274,7 @@ int ConsoleDevice::set_attributes(const struct termios &attributes)
 	_attributes.c_lflag = (_attributes.c_lflag & ~LOCAL_FLAGS) | (attributes.c_lflag & LOCAL_FLAGS);
 	std::copy_n(attributes.c_cc, NCCS, _attributes.c_cc);
 
-	// Windows cannot suspend a program, and nobody would see Ctrl+Q while the only reader is stopped
+	// Windows cannot suspend a program, and no thread would read Ctrl+Q while the only reader is stopped
 	_attributes.c_cc[VSUSP] = _attributes.c_cc[VSTART] = _attributes.c_cc[VSTOP] = _POSIX_VDISABLE;
 	set_input_mode();
 
@@ -702,7 +702,7 @@ public:
 
 	int flow(int action) override
 	{
-		// The console has nobody on the other side to send TCIOFF and TCION to
+		// The console has no other side to which it could send TCIOFF and TCION
 		if (action == TCOOFF || action == TCOON) {
 			_device.stop_output(action == TCOOFF);
 		}

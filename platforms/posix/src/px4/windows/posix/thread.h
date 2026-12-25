@@ -65,45 +65,46 @@ namespace threads
 struct Thread;
 
 /**
- * What a thread blocks on, and how others end that.
+ * How a thread sleeps, and how other threads wake it.
  *
- * news() changes whenever there may be something new for the thread: it was woken, it got a signal, it
- * is cancelled. A thread that has to wait reads news() first, then looks at all of that, and hands to
- * wait() what it has read. If something happened in between, wait() returns at once.
+ * notify() is called whenever there may be something new for the thread: it was woken, it got a signal,
+ * it is cancelled. notifications() tells how often that has happened. A thread that has to wait reads
+ * that number first, then looks at everything, and hands the number to wait(). If another notify()
+ * came in between, wait() returns at once.
  *
  * Without a deadline and without kernel objects the thread blocks in WaitOnAddress(). Otherwise it
- * waits for its timer and its event, which ring() sets. This order makes sure that one of the two
- * sees the other: ring() changes _news and then reads _on_objects, wait() sets _on_objects and then
- * reads _news. All four are sequentially consistent.
+ * waits for its timer and its event, which notify() sets. This order makes sure that one of the two
+ * sees the other: notify() changes _notifications and then reads _on_objects, wait() sets _on_objects and
+ * then reads _notifications. All four are sequentially consistent.
  *
- * ring() may come late, from a thread that has found this one before it ended. So the memory of a Bell
- * is never freed, its handles are never closed, and every wait() is in a loop that looks again.
+ * notify() may come late, from a thread that has found this one before it ended. So the memory of a
+ * Wakeup is never freed, its handles are never closed, and every wait() is in a loop that looks again.
  */
-class Bell
+class Wakeup
 {
 public:
-	Bell() = default;
-	~Bell();
+	Wakeup() = default;
+	~Wakeup();
 
-	void ring();
+	void notify();
 
-	uint32_t news() const { return _news.load(); }
+	uint32_t notifications() const { return _notifications.load(); }
 
-	/** For a thread that nobody waits for, so that nobody can close the handles. */
+	/** For a thread that is never joined: its handles could not be closed. */
 	void use_no_timer() { _uses_timer = false; }
 
 	/**
-	 * Blocks until ring(), a signalled object or the deadline. Can return without any of them.
+	 * Blocks until notify(), a signalled object or the deadline. Can return without any of them.
 	 *
 	 * @return index of the signalled object, or `count` if there is none, or WAIT_FAILED
 	 */
 	DWORD wait(uint32_t seen, const Deadline &deadline, const HANDLE *objects = nullptr, DWORD count = 0);
 
-	Bell(const Bell &) = delete;
-	Bell &operator=(const Bell &) = delete;
+	Wakeup(const Wakeup &) = delete;
+	Wakeup &operator=(const Wakeup &) = delete;
 
 private:
-	std::atomic<uint32_t> _news{0};
+	std::atomic<uint32_t> _notifications{0};
 	std::atomic<bool> _on_objects{false};
 	HANDLE _timer{nullptr}; ///< high-resolution timer, created by the first wait that needs it, like the event
 	HANDLE _event{nullptr};
@@ -156,7 +157,7 @@ struct ThreadState {
 	bool detached{false};
 	bool ended{false};           ///< runs no code of the program any more, except destructors of thread_local objects
 	Thread *joins{nullptr};      ///< the thread that this one waits for in pthread_join()
-	bool joined{false};          ///< somebody waits for this thread
+	bool joined{false};          ///< another thread waits for this one
 
 	// Cancellation. Only the thread itself uses the members that are not atomic
 	std::atomic<bool> cancelled{false};
@@ -182,7 +183,7 @@ struct ThreadState {
 };
 
 struct Thread : ThreadState {
-	Bell bell;
+	Wakeup wakeup;
 };
 
 /** The record of the calling thread. Threads that pthread_create() did not make get one when they call the layer. */

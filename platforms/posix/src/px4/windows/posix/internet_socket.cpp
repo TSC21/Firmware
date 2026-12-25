@@ -112,7 +112,7 @@ IN_ADDR *ipv4_in(sockaddr *address)
  * If there is room again while that thread ends, the server hands the rest to it all the same and forgets it with the
  * thread (async_terminate() in server/async.c, clear_apc_queue() in server/thread.c). What Linux and the server see:
  *
- *   sendmsg(8388608 bytes) = 2613675                      nobody calls it again, but send() returns 8388608
+ *   sendmsg(8388608 bytes) = 2613675                      not called again, but send() returns 8388608
  *   01e4: send_socket( flags=00000003, ... ) = PENDING    the rest, for thread 01e4
  *   01e4: terminate_thread( handle=fffffffe, exit_code=0 )
  *   activating write queue for socket 0x59ec4f1a1e80
@@ -413,7 +413,7 @@ int InternetSocket::connect(const sockaddr *address, unsigned int length)
 	}
 
 	if (const int error = _error.exchange(0)) {
-		return fail(error); // of an earlier attempt, which nobody has asked for. As on Linux, the next call tries again
+		return fail(error); // of an earlier attempt, which no call has reported yet. As on Linux, the next call tries again
 	}
 
 	Address room;
@@ -448,14 +448,14 @@ int InternetSocket::leave_peer()
 {
 	const Use use(*this);
 	const int size = domain == AF_INET6 ? sizeof(sockaddr_in6) : sizeof(sockaddr_in);
-	sockaddr_storage nobody{};
+	sockaddr_storage none{};
 
-	if (::connect(_socket, reinterpret_cast<const sockaddr *>(&nobody), size) == 0) {
+	if (::connect(_socket, reinterpret_cast<const sockaddr *>(&none), size) == 0) {
 		return 0;
 	}
 
-	nobody.ss_family = static_cast<ADDRESS_FAMILY>(domain); // for Winsock
-	return ::connect(_socket, reinterpret_cast<const sockaddr *>(&nobody), size) == 0 ? 0 : fail_winsock();
+	none.ss_family = static_cast<ADDRESS_FAMILY>(domain); // for Winsock
+	return ::connect(_socket, reinterpret_cast<const sockaddr *>(&none), size) == 0 ? 0 : fail_winsock();
 }
 
 /** Finds out whether a connection that was started is there or has failed. */
@@ -580,7 +580,7 @@ ssize_t InternetSocket::receive(void *buffer, size_t count, int receive_flags, A
 			return _reset_reported.exchange(true) ? 0 : fail(ECONNRESET);
 
 		case WSAEWOULDBLOCK:
-			return fail((receive_flags & MSG_OOB) ? EINVAL : EAGAIN); // nobody waits for urgent data in recv()
+			return fail((receive_flags & MSG_OOB) ? EINVAL : EAGAIN); // recv() never waits for urgent data
 
 		case WSAESHUTDOWN:
 			return 0;

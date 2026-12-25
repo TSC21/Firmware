@@ -88,8 +88,8 @@ constexpr int64_t NS_PER_S = 1000000000;
  * A point in time on a clock of <time.h>, in nanoseconds since the epoch of that clock.
  *
  * A wait ends when this clock has reached the time and never because Windows reports a timeout:
- * Windows measures timeouts in ticks and can be a tick early. If somebody sets CLOCK_REALTIME, or
- * the computer has slept, which CLOCK_MONOTONIC counts, a wait notices that within a second.
+ * Windows measures timeouts in ticks and can be a tick early. If CLOCK_REALTIME is set, or the
+ * computer has slept, which CLOCK_MONOTONIC counts, a wait notices that within a second.
  */
 struct Deadline {
 	clockid_t clock;

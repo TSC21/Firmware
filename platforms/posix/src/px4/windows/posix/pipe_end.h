@@ -43,7 +43,7 @@
  *  - The writing end is in the mode PIPE_NOWAIT, in which a write returns at once and has written
  *    everything or nothing. Microsoft advises against this mode for asynchronous I/O. Here it only
  *    keeps a write from waiting: an overlapped one would have to be cancelled after a timeout, and
- *    nobody could say how much of it the reader has got.
+ *    there is no way to tell how much of it the reader has got.
  */
 
 #pragma once
@@ -100,10 +100,10 @@ public:
 class PipeWriter : public GuardedHandle
 {
 public:
-	/** Writes what fits, or a whole message. Fails with EAGAIN if nothing does and EPIPE if nobody can read it. */
+	/** Writes what fits, or a whole message. Fails with EAGAIN if nothing does and EPIPE if the other end is closed. */
 	ssize_t write(const void *buffer, size_t count, bool message);
 
-	/** WRITABLE if there is room, and BROKEN as well if nobody can read. Windows does not report a change. */
+	/** WRITABLE if there is room, and BROKEN as well if the other end is closed. Windows does not report a change. */
 	short poll();
 
 	PipeState state();
@@ -118,10 +118,10 @@ bool create_pipe(PipeReader &reader, PipeWriter &writer, bool messages);
 /** Creates the end of a named pipe that waits for a client. Only the user of this process can open it. */
 HANDLE create_pipe_server(const wchar_t *name, bool reads, bool messages, bool is_first);
 
-/** Opens a pipe that somebody has created. */
+/** Opens a pipe that exists. */
 HANDLE open_pipe(const wchar_t *name, bool reads, bool messages);
 
-/** A name that nobody can guess or take first, from 128 random bits. */
+/** A name from 128 random bits, so that no other program can guess it or take it first. */
 std::wstring random_pipe_name();
 
 } // namespace px4_posix

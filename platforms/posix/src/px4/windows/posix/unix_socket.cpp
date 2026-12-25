@@ -45,8 +45,8 @@
  *	<name>-to-client   from the server to the client
  *
  * With one pipe for each direction, shutdown() can close one and leave the other. A client opens them
- * in this order. The server offers one pair at a time, so whoever gets the first pipe also gets the
- * second one of the pair, and other clients try again until accept() has made the next pair.
+ * in this order. The server offers one pair at a time, so a client that gets the first pipe also gets
+ * the second one of the pair, and other clients try again until accept() has made the next pair.
  *
  * socketpair() uses the same pipes without a file. For datagrams they are pipes with messages. One
  * byte in front of each keeps an empty datagram apart from no datagram.
@@ -308,7 +308,7 @@ bool UnixSocket::has_client()
 	}
 
 	if (!reader.is_connected) {
-		// The client ended after the first of the two pipes. Nobody else may get the second one
+		// The client ended after the first of the two pipes. No other client may get the second one
 		_writer.close();
 		offer_pipes(false);
 	}

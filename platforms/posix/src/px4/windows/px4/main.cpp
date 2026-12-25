@@ -55,7 +55,7 @@ std::string program_path()
 	path.resize(GetModuleFileNameW(nullptr, &path[0], static_cast<DWORD>(path.size())));
 	std::string program = px4_posix::to_posix(path);
 
-	// A name that somebody types can have upper case letters: Windows finds the program all the same
+	// A name that is typed at a prompt can have upper case letters: Windows finds the program all the same
 	std::transform(program.begin() + static_cast<ptrdiff_t>(program.rfind('/') + 1), program.end(),
 	program.begin() + static_cast<ptrdiff_t>(program.rfind('/') + 1), [](unsigned char letter) {
 		return static_cast<char>(tolower(letter));

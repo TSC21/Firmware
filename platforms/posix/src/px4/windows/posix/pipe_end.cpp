@@ -71,7 +71,7 @@ struct PipeLocalInformation {
 	ULONG end;
 };
 
-/** An access list with the user of this process as its only entry. The default of a pipe lets everybody read. */
+/** An access list with the user of this process as its only entry. The default of a pipe lets every user read. */
 class OwnerOnly
 {
 public:

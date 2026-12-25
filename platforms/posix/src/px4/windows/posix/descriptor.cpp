@@ -66,8 +66,8 @@ namespace px4_posix
  * What the numbers refer to.
  *
  * Which number is free is up to the C runtime, so an entry follows its slot there. The runtime locks
- * a slot while a thread is inside printf() or fgets() with it, and whoever closes or replaces the
- * slot waits for that thread. So no function that changes a slot is called with the lock of the
+ * a slot while a thread is inside printf() or fgets() with it, and a call that closes or replaces
+ * the slot waits for that thread. So no function that changes a slot is called with the lock of the
  * table held: that would stop every other thread as well. claim() keeps two threads from changing
  * the same slot, and publish() ends that.
  */
@@ -128,8 +128,8 @@ void ignore_invalid_parameter(const wchar_t *, const wchar_t *, const wchar_t *,
 
 /**
  * While one of these exists, the calling thread can call the runtime with a number that is closed. With
- * its default settings the Universal C Runtime ends the program for that. The setting of the process may
- * belong to somebody else, because PX4 can run as a library inside of a simulator.
+ * its default settings the Universal C Runtime ends the program for that. That setting belongs to the
+ * whole process, and PX4 can run as a library inside of a simulator.
  */
 class Quiet
 {
@@ -162,7 +162,7 @@ int close_slot(int fd)
 	return _close(fd);
 }
 
-/** O_RDONLY, O_WRONLY or O_RDWR for a handle that somebody else has opened. */
+/** O_RDONLY, O_WRONLY or O_RDWR for a handle that the layer has not opened. */
 int access_mode(HANDLE handle)
 {
 	PUBLIC_OBJECT_BASIC_INFORMATION information{};
@@ -255,7 +255,7 @@ Reference<Object> Table::adopt(int fd)
 {
 	start_up(); // has run already. The call makes the linker take startup.cpp from the library
 
-	// Nobody may close the number while the handle is duplicated: Windows soon gives its value to something else
+	// No other thread may close the number while the handle is duplicated: Windows soon uses its value again
 	claim(fd);
 	const intptr_t slot = slot_of(fd);
 	Reference<Object> known;

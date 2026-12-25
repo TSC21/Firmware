@@ -764,7 +764,7 @@ int log_mask = LOG_UPTO(LOG_DEBUG);
 
 void px4_posix_openlog(const char *name, int options, int facility)
 {
-	(void)facility; // nobody sorts the messages by it
+	(void)facility; // the messages are not sorted by it
 	const LockGuard guard(log_lock);
 	log_name = name != nullptr ? name : "";
 	log_options = options;
