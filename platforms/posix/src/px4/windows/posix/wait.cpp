@@ -54,6 +54,13 @@ namespace px4_posix
 namespace threads
 {
 
+Bell::~Bell()
+{
+	if (_timer) {
+		CloseHandle(_timer);
+	}
+}
+
 void Bell::ring()
 {
 	_news.fetch_add(1);

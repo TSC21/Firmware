@@ -132,6 +132,7 @@ void *serve(void *)
 	Thread &self = current();
 
 	for (;;) {
+		pthread_testcancel(); // see stop_timers()
 		const uint32_t seen = self.bell.news();
 		int64_t left = INT64_MAX;
 		{
@@ -181,6 +182,15 @@ struct itimerspec remaining(const Timer &timer)
 }
 
 } // namespace
+
+void px4_posix::threads::stop_timers()
+{
+	if (service) {
+		pthread_cancel(service->id);
+		pthread_join(service->id, nullptr);
+		service = nullptr;
+	}
+}
 
 int timer_create(clockid_t clock, struct sigevent *event, timer_t *id)
 {

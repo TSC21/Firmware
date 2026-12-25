@@ -116,6 +116,9 @@ private:
 class Bell
 {
 public:
+	Bell() = default;
+	~Bell();
+
 	void ring();
 
 	uint32_t news() const { return _news.load(); }
@@ -126,6 +129,9 @@ public:
 	 * @return index of the signalled object, or `count` if there is none, or WAIT_FAILED
 	 */
 	DWORD wait(uint32_t seen, const Deadline &deadline, const HANDLE *objects = nullptr, DWORD count = 0);
+
+	Bell(const Bell &) = delete;
+	Bell &operator=(const Bell &) = delete;
 
 private:
 	std::atomic<uint32_t> _news{0};
@@ -264,6 +270,9 @@ bool is_waiting(const QueuedSignal &signal);
 
 /** Starts a thread of the layer itself, which takes no signals and does not keep the process alive. Null if it fails. */
 Thread *create_service_thread(void *(*start)(void *));
+
+/** Ends the thread that serves the timers. In timer.cpp. */
+void stop_timers();
 
 /** Gives the robust mutexes of a thread that ends to others. In sync.cpp. */
 void abandon_robust_mutexes(Thread &self);

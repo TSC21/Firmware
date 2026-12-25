@@ -97,6 +97,7 @@ namespace
 Thread *unused = nullptr;     ///< records of threads that are gone
 pthread_t last_id = 0;
 std::atomic<int> alive{1};    ///< threads of the program: the main thread and those of pthread_create()
+bool is_released = false;     ///< by px4_posix_release_threads()
 
 DWORD main_thread_id()
 {
@@ -191,6 +192,16 @@ void finish(Thread &self)
 
 	Locked guard(threads_lock);
 	self.ended = true;
+}
+
+/** The process ends with its last thread, when the main thread has called pthread_exit(). */
+void leave_process(const Thread &self)
+{
+	const bool counts = (self.start && !self.is_service) || self.system_id == main_thread_id();
+
+	if (counts && alive.fetch_sub(1) == 1) {
+		exit(0);
+	}
 }
 
 /** Windows calls this in a thread that has a record and that pthread_create() did not make. */
@@ -345,11 +356,7 @@ unsigned __stdcall run(void *record)
 	TlsSetValue(record_index(), &self);
 	call_start(self);
 	finish(self);
-
-	if (alive.fetch_sub(1) == 1) {
-		exit(0); // the main thread has called pthread_exit(), and this was the last one
-	}
-
+	leave_process(self);
 	return 0;
 }
 
@@ -372,27 +379,34 @@ Thread *find(pthread_t id)
 	return nullptr;
 }
 
-void exit_thread(Thread &self, void *result)
+static void run_cleanup_handlers(Thread &self)
 {
 	self.exiting = true;
-	self.result = result;
 
 	while (px4_posix_cleanup_t *entry = self.cleanup) {
 		self.cleanup = entry->next;
 		entry->routine(entry->argument);
 	}
+}
+
+/** Ends the thread in the function that it is in. */
+[[noreturn]] static void end_thread(Thread &self)
+{
+	finish(self);
+	leave_process(self);
+	ExitThread(0);
+}
+
+void exit_thread(Thread &self, void *result)
+{
+	self.result = result;
+	run_cleanup_handlers(self);
 
 	if (self.start) {
 		leave_stack(self);
 	}
 
-	finish(self);
-
-	if (self.system_id == main_thread_id() && alive.fetch_sub(1) == 1) {
-		exit(0);
-	}
-
-	ExitThread(0);
+	end_thread(self);
 }
 
 } // namespace threads
@@ -596,6 +610,52 @@ int pthread_getname_np(pthread_t id, char *name, size_t size)
 
 	memcpy(name, thread->name, length + 1);
 	return 0;
+}
+
+// For a library
+
+void px4_posix_end_thread(void)
+{
+	Thread &self = current();
+	run_cleanup_handlers(self);
+	end_thread(self);
+}
+
+int px4_posix_get_threads(pthread_t *ids, int count)
+{
+	Locked guard(threads_lock);
+	int found = 0;
+
+	for (const Thread *thread = all_threads; thread; thread = thread->next) {
+		// Destructors of thread_local objects may still run after `ended`, so Windows has to say that it is gone
+		if (thread->start && !thread->is_service && WaitForSingleObject(thread->handle, 0) == WAIT_TIMEOUT) {
+			if (found < count) {
+				ids[found] = thread->id;
+			}
+
+			found++;
+		}
+	}
+
+	return found;
+}
+
+void px4_posix_release_threads(void)
+{
+	stop_timers();
+	destroy_thread_local_objects(current());
+	is_released = true;
+	FlsFree(exit_hook()); // calls foreign_thread_ends() for the threads of the host
+	TlsFree(record_index());
+
+	while (all_threads) {
+		recycle(all_threads);
+	}
+
+	while (Thread *thread = unused) {
+		unused = thread->next;
+		delete thread;
+	}
 }
 
 // Cancellation
@@ -965,7 +1025,12 @@ int pthread_setspecific(pthread_key_t key, const void *value)
 // GCC calls this for every thread_local object that has a destructor. libstdc++ and mingw-w64 have it
 // as well, each in a library member of its own, so this definition comes first
 
-static void destroy_objects_of_exiting_thread() { destroy_thread_local_objects(current()); }
+static void destroy_objects_of_exiting_thread()
+{
+	if (!is_released) {
+		destroy_thread_local_objects(current());
+	}
+}
 
 extern "C" int __cxa_thread_atexit(void (*destroy)(void *), void *object, void *) noexcept
 {
