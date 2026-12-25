@@ -105,6 +105,7 @@ foreach(topic
 		cancel
 		clock
 		condition
+		corners
 		descriptor
 		directory
 		file
@@ -180,7 +181,7 @@ else()
 	set(call_the_library /Oi-)
 endif()
 
-foreach(topic libc math stream)
+foreach(topic corners libc math stream)
 	target_compile_options(unit-test_${topic} PRIVATE ${call_the_library})
 endforeach()
 

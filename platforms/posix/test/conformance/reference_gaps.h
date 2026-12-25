@@ -79,6 +79,7 @@
 #define LACKS_SIOCGIFINDEX
 #define LACKS_SO_DOMAIN
 #define LACKS_SOCK_FLAGS
+#define LACKS_SPAWN_CHDIR
 #define LACKS_SPIN_LOCKS
 #define LACKS_STATFS
 #define LACKS_STRERROR_L
@@ -115,6 +116,7 @@
 #define LACKS_MAXRSS_IN_KB          // ru_maxrss counts bytes
 #define LACKS_MKSTEMP_EINVAL        // any template is accepted
 #define LACKS_MKTIME_EOVERFLOW      // mktime() leaves errno when the date does not fit
+#define LACKS_NULL_ENVIRON          // setenv() crashes if environ is a null pointer
 #define LACKS_NULL_RESOLUTION       // clock_getres() crashes without a place for the result
 #define LACKS_OPEN_CREAT_EISDIR     // a folder can be opened with O_CREAT
 #define LACKS_OPTION_LEVELS         // an option of TCP can be asked for on a UNIX socket
@@ -139,6 +141,7 @@
 #define LACKS_STRFTIME_SIGN         // strftime() knows no flags
 #define LACKS_STRFTIME_WIDTHS       // strftime() knows no widths
 #define LACKS_TCFLOW_CHARACTERS     // tcflow() sends nothing in raw mode
+#define LACKS_UTIMENSAT_FLAGS       // utimensat() accepts any flag
 #define LACKS_UTIMENS_EINVAL        // a thousand million nanoseconds are accepted
 #define LACKS_WEEK_BASED_YEARS      // strptime() does not know %g and %G
 #define LACKS_ZOMBIE_THREADS        // pthread_kill() fails with ESRCH for a thread that has ended
@@ -157,6 +160,10 @@
 #else
 #define LACKS_EXIT_DURING_INPUT       // exit() waits for a thread in getchar(), and px4 goes on after "shutdown"
 #endif
+
+// Functions of glibc that got their names before POSIX had them
+#define posix_spawn_file_actions_addchdir posix_spawn_file_actions_addchdir_np
+#define posix_spawn_file_actions_addfchdir posix_spawn_file_actions_addfchdir_np
 
 // The filter of Docker answers some system calls with EPERM before Linux looks at their arguments
 #define LACKS_UNFILTERED_CALLS

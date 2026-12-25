@@ -149,6 +149,12 @@ constexpr Limit mapped_files{
 	"Wine keeps a file as long as it is mapped, unlike Windows",
 	Where::Wine};
 
+constexpr Limit removed_folders{
+	"openat() and mkdirat() with the descriptor of a folder that has been removed",
+	"succeed as long as the descriptor is open",
+	"Wine 9 keeps the folder until then, unlike Windows and later versions of Wine",
+	Where::Wine9};
+
 constexpr Limit unlinked_files{
 	"fstat() of an open file whose name has been removed",
 	"reports one name in st_nlink instead of none",
