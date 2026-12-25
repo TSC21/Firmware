@@ -41,7 +41,7 @@ static std::vector<std::string> namesIn(const char *directory)
 
 	while (const dirent *entry = stream ? readdir(stream) : nullptr) {
 		if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0) {
-			names.push_back(entry->d_name);
+			names.emplace_back(entry->d_name);
 		}
 	}
 
