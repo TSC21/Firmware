@@ -173,6 +173,7 @@
 #define LACKS_FORMER_POLICY           // sched_setscheduler() returns 0, "BUGS" in sched_setscheduler(2)
 #define LACKS_FULL_BUFFER_ERROR       // a stream of fmemopen() that is full reports no error number
 #define LACKS_GETENTROPY_EINVAL       // too long a request fails with EIO
+#define LACKS_ONE_WAKEUP_PER_SIGNAL   // sigtimedwait() fails with EINTR now and then while several threads wait
 #define LACKS_PWRITE_BESIDE_APPEND    // a file with O_APPEND is written at its end, "BUGS" in pwrite(2)
 #define LACKS_STRFTIME_ERANGE         // strftime() leaves errno when the text does not fit
 #define LACKS_STRFTIME_SIGN           // strftime() does not know the plus sign as a flag
