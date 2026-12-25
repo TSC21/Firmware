@@ -56,6 +56,9 @@ public:
 	/** The same for the MAVLink simulator, which gets the messages of the host */
 	virtual bool next_step(const uint8_t *&input, size_t &input_size) = 0;
 
+	/** A simulator calls this when it has moved the clock for a step, before it publishes its sensors */
+	virtual void time_moved() {}
+
 	/** A MAVLink message for the host, part of the current step */
 	virtual void send(const uint8_t *message, size_t size) = 0;
 

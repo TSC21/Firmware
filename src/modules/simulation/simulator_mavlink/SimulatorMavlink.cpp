@@ -491,6 +491,14 @@ void SimulatorMavlink::handle_message_hil_sensor(const mavlink_message_t *msg)
 		abstime_to_ts(&ts, imu.time_usec);
 
 		px4_clock_settime(CLOCK_MONOTONIC, &ts);
+
+#if defined(CONFIG_BOARD_EMBED)
+
+		if (LockstepHost::instance) {
+			LockstepHost::instance->time_moved();
+		}
+
+#endif // CONFIG_BOARD_EMBED
 	}
 
 	hrt_abstime now_us = hrt_absolute_time();

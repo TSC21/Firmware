@@ -287,6 +287,16 @@ int px4_embed_command(px4_embed_t *vehicle, const char *command, uint32_t timeou
 	return (vehicle && command) ? vehicle->api->command(command, timeout_ms, result) : PX4_EMBED_ERROR_ARGUMENT;
 }
 
+int px4_embed_begin(px4_embed_t *vehicle, const uint8_t *request, size_t size)
+{
+	return vehicle ? vehicle->api->begin(request, size) : PX4_EMBED_ERROR_ARGUMENT;
+}
+
+int px4_embed_end(px4_embed_t *vehicle, uint32_t timeout_ms, const uint8_t **reply, size_t *size)
+{
+	return vehicle ? vehicle->api->end(timeout_ms, reply, size) : PX4_EMBED_ERROR_ARGUMENT;
+}
+
 int px4_embed_stop(px4_embed_t *vehicle)
 {
 	if (vehicle == nullptr) {

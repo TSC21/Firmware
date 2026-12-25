@@ -162,6 +162,11 @@ PX4_EMBED_API int PX4_EMBED_CALL px4_embed_start(const px4_embed_config_t *confi
 PX4_EMBED_API int PX4_EMBED_CALL px4_embed_step(px4_embed_t *vehicle, const uint8_t *input, size_t input_size,
 		uint8_t *output, size_t *output_size);
 
+/*
+ * For px4/sitl.h (study): requests and replies of sitl_link.h in place of MAVLink bytes, in two halves
+ */
+PX4_EMBED_API int PX4_EMBED_CALL px4_embed_begin(px4_embed_t *vehicle, const uint8_t *request, size_t size);
+PX4_EMBED_API int PX4_EMBED_CALL px4_embed_end(px4_embed_t *vehicle, uint32_t timeout_ms, const uint8_t **reply, size_t *size);
 /**
  * Run a PX4 shell command and wait until it has ended, but not longer than
  * timeout_ms. Many commands need simulated time: PX4_EMBED_ERROR_TIMEOUT

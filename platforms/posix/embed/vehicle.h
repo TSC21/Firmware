@@ -46,6 +46,8 @@ struct VehicleApi {
 	int (*start)(const px4_embed_config_t &config, char *error, size_t error_size);
 	int (*step)(const uint8_t *input, size_t input_size, uint8_t *output, size_t *output_size);
 	int (*command)(const char *command, uint32_t timeout_ms, int *result);
+	int (*begin)(const uint8_t *request, size_t size);
+	int (*end)(uint32_t timeout_ms, const uint8_t **reply, size_t *size);
 	/** @return PX4_EMBED_OK if no thread of PX4 is left, so that the library can be unloaded */
 	int (*stop)();
 #if defined(_WIN32)

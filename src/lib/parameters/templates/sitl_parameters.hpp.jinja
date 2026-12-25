@@ -1,0 +1,22 @@
+{# The parameters for programs that PX4 SITL is part of, see px4/sitl.hpp -#}
+// Generated from PX4's parameter metadata
+#pragma once
+
+#include <px4/parameter.h>
+
+#include <cstdint>
+
+namespace px4
+{
+namespace param
+{
+{% for param in params %}
+/// {{ param.findtext('short_desc') | replace('\n', ' ') }}
+{%- if param.findtext('unit') %} [{{ param.findtext('unit') }}]{% endif %}
+{%- if param.findtext('min') %} min {{ param.findtext('min') }}{% endif %}
+{%- if param.findtext('max') %} max {{ param.findtext('max') }}{% endif %} default {{ param.attrib['default'] }}
+inline constexpr Parameter<{{ 'float' if param.attrib['type'] == 'FLOAT' else 'int32_t' }}> {{ param.attrib['name'] }}{"{{ param.attrib['name'] }}"};
+{%- endfor %}
+
+} // namespace param
+} // namespace px4

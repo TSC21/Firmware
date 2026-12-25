@@ -44,7 +44,11 @@ file(READ ${CMAKE_CURRENT_BINARY_DIR}/px4-alias.sh alias_script)
 file(CONFIGURE OUTPUT alias_script.h CONTENT "static const char alias_script[] = R\"sh(@alias_script@)sh\";\n" @ONLY)
 
 # for the simulator modules, also in the px4 executable of this build
-target_sources(px4_layer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lockstep_host.cpp)
+target_sources(px4_layer PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/host_session.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/lockstep_host.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/socket_host.cpp
+	)
 
 if(WIN32)
 	add_library(px4_embed_memory OBJECT memory_windows.cpp)
@@ -109,6 +113,18 @@ add_dependencies(px4_embed mavlink_c_generate)
 
 if(config_romfs_root)
 	add_dependencies(px4_embed romfs_gen_files_target) # the etc folder
+endif()
+
+if(NOT WIN32)
+	# The px4 program as a function: px4_main(argc, argv). One for each process (study)
+	add_library(px4_main SHARED ../src/px4/common/main.cpp ../apps.cpp)
+	target_compile_definitions(px4_main PRIVATE __PX4_SITL_MAIN_OVERRIDE SITL_MAIN=px4_main MODULE_NAME="px4")
+	target_link_libraries(px4_main PRIVATE ${module_libraries} m parameters uORB ${CMAKE_DL_LIBS})
+	set_target_properties(px4_main PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
+	if(NOT APPLE)
+		target_link_options(px4_main PRIVATE LINKER:-Bsymbolic LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/main_exports.map)
+	endif()
 endif()
 
 # Tests: ctest --test-dir build/px4_sitl_embed/platforms/posix/embed

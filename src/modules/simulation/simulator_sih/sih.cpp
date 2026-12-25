@@ -258,6 +258,7 @@ void Sih::host_loop(int sim_interval_us)
 		struct timespec ts;
 		abstime_to_ts(&ts, _current_simulation_time_us);
 		px4_clock_settime(CLOCK_MONOTONIC, &ts);
+		LockstepHost::instance->time_moved();
 		sensor_step();
 		px4_lockstep_wait_for_components();
 	}

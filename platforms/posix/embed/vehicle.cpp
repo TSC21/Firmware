@@ -39,6 +39,7 @@
 
 #include "vehicle.h"
 #include "border.h"
+#include "host_session.h"
 #include "alias_script.h" // generated
 
 #include <atomic>
@@ -97,7 +98,11 @@ public:
 	int command(const char *line, uint32_t timeout_ms, int *result);
 	int stop();
 
+	int begin(const uint8_t *request, size_t size);
+	int end(uint32_t timeout_ms, const uint8_t **reply, size_t *size);
+
 	bool next_step() override;
+	void time_moved() override;
 	bool next_step(const uint8_t *&input, size_t &input_size) override;
 	void send(const uint8_t *message, size_t size) override;
 
@@ -145,6 +150,10 @@ private:
 	mavlink_hil_sensor_t _sensor{}; ///< the last values from the host
 	uint8_t _output[1024] {};
 	size_t _output_size{0};
+
+	HostSession _session{};
+	bool _is_exchange{false}; ///< the current step came with begin()
+	std::vector<uint8_t> _reply{};
 
 	std::atomic<bool> _stop{false};
 	bool _end_simulator{false};
@@ -489,6 +498,11 @@ bool Vehicle::next_step(const uint8_t *&input, size_t &input_size)
 		_simulator = Simulator::Host;
 	}
 
+	if (_is_exchange) {
+		_reply = _session.end();
+		_is_exchange = false;
+	}
+
 	_simulator_waits = true;
 	_changed.notify_all();
 	_changed.wait(lock, [this] { return _step_requested || _end_simulator; });
@@ -499,9 +513,62 @@ bool Vehicle::next_step(const uint8_t *&input, size_t &input_size)
 	}
 
 	_step_requested = false;
-	input = _input.data();
-	input_size = _input.size();
+	input = _is_exchange ? _session.simulator_messages().data() : _input.data();
+	input_size = _is_exchange ? _session.simulator_messages().size() : _input.size();
 	return true;
+}
+
+void Vehicle::time_moved()
+{
+	if (_is_exchange) {
+		_session.publish();
+	}
+}
+
+int Vehicle::begin(const uint8_t *request, size_t size)
+{
+	Lock lock{_mutex};
+
+	if (_state != State::Running || _simulator == Simulator::None) {
+		return PX4_EMBED_ERROR_ENDED;
+	}
+
+	if (!_simulator_waits || _step_requested || !_session.begin(request, size)) {
+		return PX4_EMBED_ERROR_ARGUMENT;
+	}
+
+	if (!_session.is_step()) { // PX4 stands still, this thread can do it
+		_reply = _session.end();
+		return PX4_EMBED_OK;
+	}
+
+	const std::vector<uint8_t> &messages = _session.simulator_messages();
+
+	if (!read_input(messages.data(), messages.size())) {
+		return PX4_EMBED_ERROR_ARGUMENT;
+	}
+
+	_is_exchange = true;
+	_step_requested = true;
+	_changed.notify_all();
+	return PX4_EMBED_OK;
+}
+
+int Vehicle::end(uint32_t timeout_ms, const uint8_t **reply, size_t *size)
+{
+	Lock lock{_mutex};
+
+	if (!_changed.wait_for(lock, std::chrono::milliseconds(timeout_ms), [this] { return (_simulator_waits && !_step_requested) || _state != State::Running; })) {
+		return PX4_EMBED_ERROR_TIMEOUT;
+	}
+
+	if (_state != State::Running) {
+		return PX4_EMBED_ERROR_ENDED;
+	}
+
+	*reply = _reply.data();
+	*size = _reply.size();
+	return PX4_EMBED_OK;
 }
 
 void Vehicle::send(const uint8_t *message, size_t size)
@@ -819,6 +886,8 @@ const VehicleApi px4_embed_vehicle {
 	[](const px4_embed_config_t &config, char *error, size_t error_size) { return vehicle.start(config, error, error_size); },
 	[](const uint8_t *input, size_t input_size, uint8_t *output, size_t *output_size) { return vehicle.step(input, input_size, output, output_size); },
 	[](const char *line, uint32_t timeout_ms, int *result) { return vehicle.command(line, timeout_ms, result); },
+	[](const uint8_t *request, size_t size) { return vehicle.begin(request, size); },
+	[](uint32_t timeout_ms, const uint8_t **reply, size_t *size) { return vehicle.end(timeout_ms, reply, size); },
 	[]() { return vehicle.stop(); },
 #if defined(_WIN32)
 	get_heap,

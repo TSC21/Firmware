@@ -80,6 +80,10 @@
 #include "px4_daemon/server.h"
 #include "px4_daemon/pxh.h"
 
+#if defined(CONFIG_BOARD_EMBED)
+#include "../../../embed/socket_host.h"
+#endif // CONFIG_BOARD_EMBED
+
 #ifdef __PX4_WINDOWS
 #include "../windows/px4/px4_windows.h"
 #endif
@@ -396,7 +400,30 @@ int main(int argc, char **argv)
 			return ret;
 		}
 
+#if defined(CONFIG_BOARD_EMBED)
+		// A simulation program that wants to be PX4's clock tells where it is
+		static SocketHost host;
+		const char *const host_address = getenv("PX4_SIM_HOST");
+
+		if (host_address != nullptr) {
+			if (!host.connect(host_address, [] { _exit_requested = true; })) {
+				return PX4_ERROR;
+			}
+
+			LockstepHost::instance = &host;
+		}
+
+#endif // CONFIG_BOARD_EMBED
+
 		ret = run_startup_script(commands_file, absolute_binary_path, instance);
+
+#if defined(CONFIG_BOARD_EMBED)
+
+		if (ret == 0) {
+			host.set_ready();
+		}
+
+#endif // CONFIG_BOARD_EMBED
 
 		if (ret == 0) {
 			// We now block here until we need to exit.
