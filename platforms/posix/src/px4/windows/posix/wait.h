@@ -170,6 +170,12 @@ int interrupted();
 /** The exit code of a process that a signal has ended is this value plus the number of the signal. */
 constexpr DWORD EXIT_BY_SIGNAL = 0xE0535000;
 
+/**
+ * For Ctrl+C, before its signal is sent. POSIX discards what is typed already, unless the terminal has NOFLSH.
+ * Windows takes the key out of the input itself. In console.cpp.
+ */
+void on_interrupt_key();
+
 /** For waitpid(), once for each child that has ended: times() and getrusage() report the sum. */
 void add_child_time(HANDLE process);
 

@@ -346,6 +346,10 @@ BOOL WINAPI on_console_event(DWORD event)
 	Thread &self = current();
 	self.blocked = ~static_cast<sigset_t>(0);
 
+	if (event == CTRL_C_EVENT) {
+		on_interrupt_key();
+	}
+
 	if (send(PTHREAD_NULL, make_info(number, SI_USER)) != 0) {
 		return FALSE;
 	}
@@ -363,7 +367,8 @@ BOOL WINAPI on_console_event(DWORD event)
 	}
 
 	if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT) {
-		Sleep(INFINITE); // when this function returns, Windows ends the process
+		// When this function returns, Windows ends the process. Until then nobody can call SetConsoleCtrlHandler()
+		Sleep(INFINITE);
 	}
 
 	return TRUE;
