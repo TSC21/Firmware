@@ -58,6 +58,7 @@
 #include <vector>
 
 #if defined(_WIN32)
+#include <dirent.h>
 #include <windows.h>
 #endif
 
@@ -69,6 +70,8 @@ struct px4_embed {
 
 namespace
 {
+
+constexpr const char *copy_name = ".px4_embed-";
 
 void set_error(char *error, size_t error_size, const std::string &text)
 {
@@ -90,6 +93,24 @@ bool make_folder(std::string path)
 	return true;
 }
 
+#if defined(_WIN32)
+/** Those of programs that have ended without px4_embed_stop(). Windows removes no file of a library that is in use. */
+void remove_old_copies(const std::string &folder)
+{
+	DIR *const dir = opendir(folder.c_str());
+
+	while (const dirent *const entry = (dir != nullptr) ? readdir(dir) : nullptr) {
+		if (strncmp(entry->d_name, copy_name, strlen(copy_name)) == 0) {
+			unlink((folder + '/' + entry->d_name).c_str());
+		}
+	}
+
+	if (dir != nullptr) {
+		closedir(dir);
+	}
+}
+#endif
+
 /**
  * Copy the file of this library into the folder and load it from there
  * @param keep leave the copy in the folder, so that debuggers and profilers find it
@@ -104,7 +125,11 @@ void *load_copy(const std::string &folder, bool keep, std::string &file, std::st
 		return nullptr;
 	}
 
-	std::string path = folder + "/.px4_embed-XXXXXX";
+#if defined(_WIN32)
+	remove_old_copies(folder);
+#endif
+
+	std::string path = folder + '/' + copy_name + "XXXXXX";
 	const int from = open(self.dli_fname, O_RDONLY);
 	int to = mkstemp(&path[0]);
 	bool copied = (from >= 0) && (to >= 0);
