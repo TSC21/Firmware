@@ -694,7 +694,7 @@ TEST(Stream, ConnectsTwoSocketsThatKnowEachOther)
 	const Fd client{socket(AF_INET, SOCK_STREAM, 0)};
 
 	// WHEN: a client connects
-	EXPECT_EQ(connect_to(client, address_of(listener)), 0);
+	ASSERT_EQ(connect_to(client, address_of(listener)), 0) << strerror(errno);
 	EXPECT_EQ(wait_for(listener, POLLIN), POLLIN);
 	sockaddr_in peer{};
 	socklen_t length = sizeof(peer);
@@ -714,7 +714,7 @@ TEST(Stream, ConnectsTwoSocketsThatKnowEachOther)
 	EXPECT_EQ(fcntl(server, F_GETFD), 0);
 	EXPECT_ERRNO(connect_to(client, address_of(listener)), EISCONN);
 	const Fd second{socket(AF_INET, SOCK_STREAM, 0)};
-	EXPECT_EQ(connect_to(second, address_of(listener)), 0);
+	ASSERT_EQ(connect_to(second, address_of(listener)), 0) << strerror(errno);
 	EXPECT_GE(Fd{accept(listener, nullptr, nullptr)}, 0);
 }
 
@@ -982,7 +982,7 @@ TEST(Stream, ANonBlockingConnectFinishesInTheBackground)
 
 	// THEN: the socket becomes writable, has no error and is connected
 	EXPECT_EQ(wait_for(fd, POLLOUT), POLLOUT);
-	EXPECT_EQ(option(fd, SOL_SOCKET, SO_ERROR), 0);
+	ASSERT_EQ(option(fd, SOL_SOCKET, SO_ERROR), 0);
 
 	// THEN: a second attempt says that it is connected. Linux reports the success of the first one instead, once
 	if (connect_to(fd, address_of(listener)) == -1) {
@@ -1058,7 +1058,7 @@ TEST(Stream, EveryWaitingConnectionIsAccepted)
 
 	for (int i = 0; i < kCount; i++) {
 		clients.emplace_back(socket(AF_INET, SOCK_STREAM, 0));
-		EXPECT_EQ(connect_to(clients.back(), address_of(listener)), 0);
+		ASSERT_EQ(connect_to(clients.back(), address_of(listener)), 0) << strerror(errno);
 		EXPECT_EQ(write(clients.back(), &i, sizeof(i)), static_cast<ssize_t>(sizeof(i)));
 	}
 
@@ -1221,7 +1221,7 @@ TEST(SocketOption, AServerCanRestartAtOnce)
 		EXPECT_EQ(listen(listener, 1), 0);
 		address = address_of(listener);
 		const Fd client{socket(AF_INET, SOCK_STREAM, 0)};
-		EXPECT_EQ(connect_to(client, address), 0);
+		ASSERT_EQ(connect_to(client, address), 0) << strerror(errno);
 		Fd server{accept(listener, nullptr, nullptr)};
 		server.reset();
 		listener.reset();
