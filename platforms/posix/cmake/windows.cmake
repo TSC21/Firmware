@@ -85,28 +85,9 @@ function(px4_windows_add_flags)
 		add_compile_definitions(__printf__=__gnu_printf__)
 	endif()
 
-	# The warning level comes from px4_add_common_flags(), see windows_msvc_options.cmake
 	if(MSVC)
-		add_compile_options(
-			/utf-8
-			/bigobj
-			/permissive-
-			/Zc:__cplusplus
-			/Zc:inline
-			/Zc:preprocessor
-		)
-	endif()
-
-	if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-		add_compile_options(
-			/w14302 /w14311 /w14312 # a pointer cut to 32 bits: long has 32 bits here
-
-			/wd4127 # conditional expression is constant
-			/wd4200 # flexible array members
-			/wd4201 # anonymous structs
-			/wd4244 /wd4245 /wd4267 /wd4305 /wd4310 # conversions, -Wconversion is off for GCC too
-			/wd4324 # padding from alignas
-		)
+		include(windows_msvc_options)
+		px4_msvc_add_options()
 	endif()
 
 	# The POSIX layer. Every source file sees its headers in front of those of the compiler. The folders are
@@ -116,6 +97,10 @@ function(px4_windows_add_flags)
 	get_target_property(definitions px4_windows_posix INTERFACE_COMPILE_DEFINITIONS)
 	include_directories(BEFORE SYSTEM ${include_dirs})
 	add_compile_definitions(${definitions})
+
+	# On other systems these functions are in the C library, so no program or test asks for them. A module that
+	# is loaded at run time uses the layer inside of px4.exe
+	link_libraries($<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:px4_windows_posix>)
 
 endfunction()
 
@@ -205,20 +190,25 @@ endfunction()
 #		px4_windows_nested_project(<out-var> <flags-var>...)
 #
 #	Input:
-#		flags-var	: variables with compiler flags, gets the definitions of the layer
+#		flags-var	: variables with compiler flags, gets the options that go with the layer
 #
 #	Output:
 #		out-var		: arguments for ExternalProject_Add()
 #
 function(px4_windows_nested_project out_var)
 
-	get_target_property(definitions px4_windows_posix INTERFACE_COMPILE_DEFINITIONS)
-	list(TRANSFORM definitions PREPEND "-D")
-	string(JOIN " " definitions ${definitions})
+	get_target_property(options px4_windows_posix INTERFACE_COMPILE_DEFINITIONS)
+	list(TRANSFORM options PREPEND "-D")
+
+	if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+		list(APPEND options /Zc:preprocessor /FI${PX4_SOURCE_DIR}/platforms/posix/src/px4/windows/gnu_extensions.h)
+	endif()
+
+	string(JOIN " " options ${options})
 
 	foreach(flags_var ${ARGN})
 		string(REPLACE "/DWIN32" "" flags "${${flags_var}}") # a default of CMake
-		set(${flags_var} "${flags} ${definitions} -UWIN32" PARENT_SCOPE) # the name by which it chooses the clock of Windows
+		set(${flags_var} "${flags} ${options} -UWIN32" PARENT_SCOPE) # the name by which it chooses the clock of Windows
 	endforeach()
 
 	# It chooses its transports by the name of the system. PX4 works with the descriptors of those for POSIX
