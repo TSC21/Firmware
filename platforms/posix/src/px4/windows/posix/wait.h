@@ -119,6 +119,12 @@ constexpr int WAIT_BROKEN = -3;      ///< an object is not valid, GetLastError()
 /** So many objects fit into one wait_for(). The thread's own event and timer take the last places of Windows' 64. */
 constexpr DWORD WAIT_OBJECTS_MAX = MAXIMUM_WAIT_OBJECTS - 2;
 
+/** What wait_for() does with the handlers of signals that arrive. */
+enum class Handlers {
+	run, ///< they run inside of it
+	left ///< for run_handlers(): it ends with WAIT_INTERRUPTED as soon as there is one to run
+};
+
 /**
  * Blocks the calling thread until one of the objects is signalled, the deadline has passed, a signal
  * handler ran or the thread is cancelled.
@@ -136,11 +142,20 @@ constexpr DWORD WAIT_OBJECTS_MAX = MAXIMUM_WAIT_OBJECTS - 2;
  * @param count 0 to WAIT_OBJECTS_MAX. With 0 this is a sleep that signals interrupt
  * @param mask signals that the thread blocks during the wait instead of those of pthread_sigmask(), for
  *        ppoll(), pselect() and sigsuspend(). A signal that is pending and not in this mask ends the wait
+ * @param handlers Handlers::left if other threads can see that this one waits, as in the list of an object. A
+ *        handler can take long, wait for the same object or end the thread, so the caller first leaves the list
  *
  * @return the lowest index of a signalled object, or WAIT_TIMED_OUT, WAIT_INTERRUPTED or WAIT_BROKEN
  */
 int wait_for(const HANDLE *objects, DWORD count, const Deadline &deadline, Restart restart,
-	     const sigset_t *mask = nullptr);
+	     const sigset_t *mask = nullptr, Handlers handlers = Handlers::run);
+
+/**
+ * Runs the handlers of the signals that have arrived for the calling thread, with the same mask as the wait.
+ *
+ * @return whether the function that has waited ends with interrupted(), because of a handler or a cancellation
+ */
+bool run_handlers(Restart restart, const sigset_t *mask = nullptr);
 
 /**
  * Ends a function whose wait was interrupted, as in `return interrupted();`.
