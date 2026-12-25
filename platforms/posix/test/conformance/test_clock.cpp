@@ -46,9 +46,13 @@
 #include <sys/resource.h>
 #include <sys/time.h>
 #include <sys/times.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
 
 using conformance::nanoseconds;
 using conformance::now;
@@ -163,6 +167,35 @@ TEST(Clock, RealTimeIsTheTimeOfDayForEveryFunction)
 	EXPECT_GT(seconds, 1798000000);
 	EXPECT_GE(now(CLOCK_REALTIME).tv_nsec, 0);
 	EXPECT_LT(now(CLOCK_REALTIME).tv_nsec, 1000000000);
+}
+
+TEST(Clock, TheClocksOfTheCppLibraryShowShortTimes)
+{
+	// GIVEN: the C++ library, which is compiled for the C library that the compiler comes with
+	const auto day = std::chrono::system_clock::now();
+	const auto steady = std::chrono::steady_clock::now();
+
+	// WHEN: 20 ms pass
+	EXPECT_EQ(usleep(20000), 0);
+
+	// THEN: its clocks show them
+	const auto passed_ms = [](auto duration) { return std::chrono::duration_cast<std::chrono::milliseconds>(duration).count(); };
+	EXPECT_NEAR(passed_ms(std::chrono::steady_clock::now() - steady), 20, 200);
+	EXPECT_GE(passed_ms(std::chrono::steady_clock::now() - steady), 15);
+	EXPECT_NEAR(passed_ms(std::chrono::system_clock::now() - day), 20, 200);
+	EXPECT_GE(passed_ms(std::chrono::system_clock::now() - day), 15);
+
+	// THEN: a wait with a time limit ends when that is over
+	std::mutex mutex;
+	std::condition_variable condition;
+	std::unique_lock<std::mutex> lock(mutex);
+	const Stopwatch time;
+
+	for (int i = 0; i < 10; i++) {
+		EXPECT_EQ(condition.wait_for(lock, std::chrono::milliseconds(1)), std::cv_status::timeout);
+	}
+
+	EXPECT_LT(time.ms(), 900);
 }
 
 TEST(Clock, ProcessorTimeStandsStillDuringASleep)
