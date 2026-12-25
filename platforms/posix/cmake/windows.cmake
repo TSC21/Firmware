@@ -224,7 +224,10 @@ function(px4_windows_nested_project out_var)
 	# keeps its log there open, which that second configure replaces, and Windows refuses to replace an open file.
 	if(CMAKE_HOST_WIN32)
 		if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
-			list(APPEND args CMAKE_GENERATOR "NMake Makefiles")
+			# GNU make, which starts the build of PX4, hands its options to every child in MAKEFLAGS. nmake
+			# reads that variable too, and stops at the first dash.
+			set(build ${CMAKE_COMMAND} -E env --unset=MAKEFLAGS ${CMAKE_COMMAND} --build .)
+			list(APPEND args CMAKE_GENERATOR "NMake Makefiles" BUILD_COMMAND ${build} INSTALL_COMMAND ${build} --target install)
 		else()
 			find_program(PX4_MINGW_MAKE NAMES mingw32-make make REQUIRED)
 			list(APPEND args -DCMAKE_MAKE_PROGRAM=${PX4_MINGW_MAKE} CMAKE_GENERATOR "MinGW Makefiles")

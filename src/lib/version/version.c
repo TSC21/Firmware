@@ -41,7 +41,7 @@
 # define CONFIG_CDCACM_PRODUCTID 0
 #endif
 
-#if defined(__PX4_LINUX) || defined(__PX4_WINDOWS)
+#if defined(__PX4_LINUX)
 #include <sys/utsname.h>
 #endif
 
@@ -306,7 +306,9 @@ uint32_t px4_os_version(void)
 {
 #if defined(__PX4_DARWIN) || defined(__PX4_CYGWIN) || defined(__PX4_QURT)
 	return 0; //TODO: implement version for Darwin, Cygwin, QuRT
-#elif defined(__PX4_LINUX) || defined(__PX4_WINDOWS)
+#elif defined(__PX4_WINDOWS)
+	return version_tag_to_number("10.0.0"); // Windows 10 and 11. The build number, such as 26100, does not fit into 8 bits
+#elif defined(__PX4_LINUX)
 	struct utsname name;
 
 	if (uname(&name) == 0) {
