@@ -1,0 +1,40 @@
+name: One flight test many times
+
+# Fork only. Flies test_hold_altitude_through_imu_failure as it is, many times, and counts.
+
+on:
+  push:
+    branches: ['ci/flights-*']
+
+permissions:
+  contents: read
+
+jobs:
+  fly:
+    name: ${{ matrix.unit }}-${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {unit: gyro, part: 1, type: AddressSanitizer}
+          - {unit: gyro, part: 2, type: AddressSanitizer}
+          - {unit: gyro, part: 3, type: AddressSanitizer}
+          - {unit: accel, part: 1, type: AddressSanitizer}
+    env: {PX4_CMAKE_BUILD_TYPE: '${{ matrix.type }}', PX4_SBOM_DISABLE: 1, PIP_BREAK_SYSTEM_PACKAGES: 1, PX4_HOME_LAT: '59.617693', PX4_HOME_LON: '-151.145316', PX4_HOME_ALT: '48'}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 0}
+      - run: git config --system --add safe.directory '*' && git checkout -q 5dd53e3526262a28b9754d270a9bd6ffbda7d7d5 && git log -1 --oneline
+      - run: make px4_sitl_default > build.log 2>&1 || { tail -40 build.log; exit 1; }
+      - run: pip3 install -q -r Tools/setup/test-requirements.txt
+      - name: Fly
+        shell: bash
+        run: |
+          test/mavsdk_tests/mavsdk_test_runner.py --speed-factor 10 --iterations 40 --model quadx \
+            --case 'test_multicopter_failure_injection.py::test_hold_altitude_through_imu_failure[${{ matrix.unit }}]' \
+            --build-dir build/px4_sitl_default/ test/mavsdk_tests/configs/sih-sitl.json --verbose > fly.log 2>&1 || true
+          echo "FLIGHTS succeeded $(grep -c 'imu_failure.*succeeded\.' fly.log) failed $(grep -c 'imu_failure.*failed\.' fly.log)"
+          grep -E 'AssertionError' fly.log | sort | uniq -c || true
