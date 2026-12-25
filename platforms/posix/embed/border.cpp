@@ -48,9 +48,9 @@
 
 #include "border.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <mutex>
 
 #include <ctype.h>
@@ -543,16 +543,23 @@ extern "C" int rand()
 
 namespace
 {
-std::mutex sleep_mutex;
-std::condition_variable sleep_cond;
-unsigned wakeups{0};
+std::atomic<unsigned> wakeups{0};
 } // namespace
 
+// In slices, not with a std::condition_variable: with libstdc++ 11 a thread that is cancelled in there ends in std::terminate()
 extern "C" int usleep(useconds_t duration)
 {
-	std::unique_lock<std::mutex> lock{sleep_mutex};
-	const unsigned before = wakeups;
-	sleep_cond.wait_for(lock, std::chrono::microseconds(duration), [before] { return wakeups != before; });
+	using Clock = std::chrono::steady_clock;
+	static constexpr std::chrono::nanoseconds longest_slice = std::chrono::milliseconds(10);
+	const Clock::time_point end = Clock::now() + std::chrono::microseconds(duration);
+	const unsigned before = wakeups.load();
+
+	while (wakeups.load() == before && Clock::now() < end) {
+		const std::chrono::nanoseconds slice = std::min<std::chrono::nanoseconds>(end - Clock::now(), longest_slice);
+		const struct timespec time {0, static_cast<long>(std::max<int64_t>(slice.count(), 0))};
+		nanosleep(&time, nullptr);
+	}
+
 	return 0;
 }
 
@@ -831,9 +838,7 @@ void close()
 
 void wake_sleepers()
 {
-	const std::lock_guard<std::mutex> lock{sleep_mutex};
 	wakeups++;
-	sleep_cond.notify_all();
 }
 
 int running_threads(const char *without)
