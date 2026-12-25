@@ -1,0 +1,4 @@
+{
+	global: px4_embed_*;
+	local: *;
+};

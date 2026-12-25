@@ -74,10 +74,20 @@ endef
 FIRST_ARG := $(firstword $(MAKECMDGOALS))
 ARGS := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
 
+# Windows: the recipes need a POSIX shell and its tools, and "find" is another program there
+ifeq ($(OS),Windows_NT)
+    ifneq ($(word 2,$(CONDA_PREFIX)),)
+        $(error The toolchain does not work in a folder with spaces. Move PX4 to another one, for example C:\px4)
+    endif
+    ifeq ($(word 2,$(shell sh -c "find Makefile && command -v cmake")),)
+        $(error No toolchain in this window. Run "pixi run -m Tools\setup\windows powershell", see https://docs.px4.io/main/en/dev_setup/dev_env_windows_native)
+    endif
+endif
+
 # Get -j or --jobs argument as suggested in:
 # https://stackoverflow.com/a/33616144/8548472
 MAKE_PID := $(shell echo $$PPID)
-j := $(shell ps T | sed -n 's|.*$(MAKE_PID).*$(MAKE).* \(-j\|--jobs\) *\([0-9][0-9]*\).*|\2|p')
+j := $(shell ps T 2>/dev/null | sed -n 's|.*$(MAKE_PID).*$(MAKE).* \(-j\|--jobs\) *\([0-9][0-9]*\).*|\2|p')
 
 # Default j for clang-tidy
 j_clang_tidy := $(or $(j),4)
@@ -126,7 +136,7 @@ SRC_DIR := $(shell dirname "$(realpath $(lastword $(MAKEFILE_LIST)))")
 ifdef replay
 	BUILD_DIR_SUFFIX := _replay
 else
-	BUILD_DIR_SUFFIX :=
+	BUILD_DIR_SUFFIX ?=
 endif
 
 CMAKE_ARGS ?=

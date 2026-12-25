@@ -105,7 +105,7 @@ sanitizer_fail_test_on_error(sitl-imu_filtering)
 # Dynamic module loading test
 add_test(NAME dyn
 	COMMAND $<TARGET_FILE:px4> -s "${PX4_SOURCE_DIR}/posix-configs/SITL/init/test/test_dyn_hello"
-	WORKING_DIRECTORY ${PX4_BINARY_DIR}/src/examples/dyn_hello
+	WORKING_DIRECTORY $<TARGET_FILE_DIR:examples__dyn_hello>
 )
 set_tests_properties(dyn PROPERTIES PASS_REGULAR_EXPRESSION "1: PASSED")
 sanitizer_fail_test_on_error(dyn)

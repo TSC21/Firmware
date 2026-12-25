@@ -1,0 +1,669 @@
+/****************************************************************************
+ *
+ *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ *
+ *   Redistribution and use in source and binary forms, with or without
+ *   modification, are permitted provided that the following conditions
+ *   are met:
+ *
+ *   1. Redistributions of source code must retain the above copyright
+ *      notice, this list of conditions and the following disclaimer.
+ *   2. Redistributions in binary form must reproduce the above copyright
+ *      notice, this list of conditions and the following disclaimer in
+ *      the documentation and/or other materials provided with the
+ *      distribution.
+ *   3. Neither the name PX4 nor the names of its contributors may be
+ *      used to endorse or promote products derived from this software
+ *      without specific prior written permission.
+ *
+ *   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ *   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ *   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+ *   FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+ *   COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+ *   INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+ *   BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
+ *   OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
+ *   AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ *   LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ *   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ *   POSSIBILITY OF SUCH DAMAGE.
+ *
+ ****************************************************************************/
+
+/**
+ * @file test_windows_descriptors.cpp
+ *
+ * What the layer promises for descriptors where POSIX says nothing, and what only exists on Windows: the console as a
+ * terminal, descriptors that the C runtime closes, the pipes behind a socket with a name, and the end of a library.
+ */
+
+#include "files.h"
+#include "processes.h"
+#include "sockets.h"
+
+#include <fcntl.h>
+#include <poll.h>
+#include <px4_posix/descriptors.h>
+#include <signal.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/uio.h>
+#include <sys/un.h>
+#include <sys/wait.h>
+#include <termios.h>
+#include <time.h>
+
+#include <atomic>
+#include <thread>
+#include <vector>
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <io.h>
+#include <sddl.h>
+
+using conformance::Fd;
+using conformance::Stopwatch;
+using conformance::wine_version;
+
+namespace
+{
+
+/** What a child finds wrong. It has no streams for the output of GoogleTest, so it reports with its exit code. */
+class Findings
+{
+public:
+	void expect(bool condition, int line)
+	{
+		if (!condition && _count++ == 0) {
+			_first_line = line;
+		}
+	}
+
+	/** 0, or the line of the first check that failed. */
+	int result() const { return _first_line; }
+
+private:
+	int _count{0};
+	int _first_line{0};
+};
+
+#define CHECK_IN_CHILD(condition) findings.expect(condition, __LINE__)
+
+/** Runs a child in a console that only the test can see, and types when the child asks for it. */
+class PseudoConsole
+{
+public:
+	struct Step {
+		const char *prompt;
+		std::string keys; ///< nothing: the window becomes larger
+	};
+
+	PseudoConsole()
+	{
+		const HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
+		_create = reinterpret_cast<Create>(reinterpret_cast<void *>(GetProcAddress(kernel, "CreatePseudoConsole")));
+		_resize = reinterpret_cast<Resize>(reinterpret_cast<void *>(GetProcAddress(kernel, "ResizePseudoConsole")));
+		_close = reinterpret_cast<Close>(reinterpret_cast<void *>(GetProcAddress(kernel, "ClosePseudoConsole")));
+		HANDLE input = nullptr, printed = nullptr;
+
+		if (_create && CreatePipe(&input, &_keyboard, nullptr, 0) && CreatePipe(&_screen, &printed, nullptr, 0)) {
+			_create(COORD{100, 30}, input, printed, 0, &_console);
+			CloseHandle(input);
+			CloseHandle(printed); // so that the reader sees the end
+		}
+
+		_reader = std::thread([this] {
+			char block[4096];
+			DWORD length;
+
+			while (ReadFile(_screen, block, sizeof(block), &length, nullptr) && length)
+			{
+				const std::lock_guard<std::mutex> lock(_mutex);
+				_output.append(block, length);
+			}
+		});
+	}
+
+	~PseudoConsole()
+	{
+		_close(_console);
+		_reader.join();
+		CloseHandle(_keyboard);
+		CloseHandle(_screen);
+	}
+
+	bool available() const { return _console != nullptr; }
+
+	std::string output()
+	{
+		const std::lock_guard<std::mutex> lock(_mutex);
+		return _output;
+	}
+
+	/** Returns the exit code of the child, or -1 if it does not end. */
+	int run(const std::string &child, const std::vector<Step> &steps)
+	{
+		SIZE_T size = 0;
+		InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+		std::vector<char> room(size);
+		STARTUPINFOEXA start{};
+		start.StartupInfo.cb = sizeof(start);
+		start.StartupInfo.dwFlags = STARTF_USESTDHANDLES; // null handles: the child takes the console and not our streams
+		start.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(room.data());
+		constexpr DWORD_PTR kPseudoConsole = 0x00020016; // PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE
+		InitializeProcThreadAttributeList(start.lpAttributeList, 1, 0, &size);
+		UpdateProcThreadAttribute(start.lpAttributeList, 0, kPseudoConsole, _console, sizeof(_console), nullptr, nullptr);
+		std::string line = "\"" + conformance::program() + "\" --child " + child;
+		PROCESS_INFORMATION process{};
+
+		if (!CreateProcessA(nullptr, &line[0], nullptr, nullptr, FALSE, EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, &start.StartupInfo,
+				    &process)) {
+			ADD_FAILURE() << "error " << GetLastError() << " of " << line;
+			return -1;
+		}
+
+		const Stopwatch time;
+		size_t step = 0, seen = 0;
+
+		while (WaitForSingleObject(process.hProcess, 20) == WAIT_TIMEOUT && time.seconds() < 40) {
+			const size_t at = step < steps.size() ? output().find(steps[step].prompt, seen) : std::string::npos;
+
+			if (at == std::string::npos) {
+				continue;
+			}
+
+			seen = at + strlen(steps[step].prompt);
+			Sleep(200); // the child is in its read() by then
+			DWORD written;
+
+			if (steps[step].keys.empty()) {
+				_resize(_console, COORD{120, 40});
+
+			} else {
+				WriteFile(_keyboard, steps[step].keys.data(), static_cast<DWORD>(steps[step].keys.size()), &written, nullptr);
+			}
+
+			step++;
+		}
+
+		DWORD code = 0;
+		GetExitCodeProcess(process.hProcess, &code);
+
+		if (code == STILL_ACTIVE) {
+			TerminateProcess(process.hProcess, 99);
+			WaitForSingleObject(process.hProcess, 5000);
+		}
+
+		CloseHandle(process.hThread);
+		CloseHandle(process.hProcess);
+		return code == STILL_ACTIVE ? -1 : static_cast<int>(code);
+	}
+
+private:
+	using Create = HRESULT(WINAPI *)(COORD, HANDLE, HANDLE, DWORD, void **);
+	using Resize = HRESULT(WINAPI *)(void *, COORD);
+	using Close = void (WINAPI *)(void *);
+
+	Create _create;
+	Resize _resize;
+	Close _close;
+	void *_console{nullptr};
+	HANDLE _keyboard{nullptr};
+	HANDLE _screen{nullptr};
+	std::mutex _mutex;
+	std::string _output;
+	std::thread _reader;
+};
+
+void say(const std::string &text) { EXPECT_EQ(write(STDOUT_FILENO, text.data(), text.size()), static_cast<ssize_t>(text.size())); }
+
+/** One read() of the standard input. */
+std::string typed(size_t size = 256)
+{
+	std::string text(size, '\0');
+	const ssize_t length = read(STDIN_FILENO, &text[0], size);
+	text.resize(length > 0 ? length : 0);
+	return text;
+}
+
+volatile sig_atomic_t console_signal;
+
+/** The keys of the mode of pxh, up to a q. */
+std::string typed_keys()
+{
+	std::string keys, key;
+
+	while (!(key = typed(1)).empty() && key != "q") {
+		keys += key;
+	}
+
+	return keys;
+}
+
+const std::string kKeys("a\x1b[A\x1b[B\x1b[C\x1b[D\x1b[H\x1b[F\x1b[3~\x7f\tz\n\x04\xc3\xa9\x1bOP\x1b[15~\x1bx\0\xf0\x9f\x98\x80", 45);
+
+} // namespace
+
+/** What a shell does with its terminal, in a console with 30 lines of 100 columns. */
+CHILD(console_lines_and_keys)
+{
+	Findings findings;
+	char name[64];
+	winsize size{};
+	termios first, settings;
+	CHECK_IN_CHILD(isatty(STDIN_FILENO) && isatty(STDOUT_FILENO) && isatty(STDERR_FILENO));
+	CHECK_IN_CHILD(ttyname_r(STDIN_FILENO, name, sizeof(name)) == 0);
+	CHECK_IN_CHILD(ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0 && size.ws_row == 30 && size.ws_col == 100);
+	CHECK_IN_CHILD(tcgetattr(STDIN_FILENO, &first) == 0);
+	CHECK_IN_CHILD((first.c_lflag & (ICANON | ECHO | ISIG)) == (ICANON | ECHO | ISIG));
+
+	// WHEN: lines are typed, with mistakes
+	say("line> ");
+	CHECK_IN_CHILD(typed() == "hello w\xc3\xb6rld\n");
+	say("end> ");
+	CHECK_IN_CHILD(typed().empty());
+	say("edit> ");
+	CHECK_IN_CHILD(typed() == "four\n");
+	say("umlaut> ");
+	CHECK_IN_CHILD(typed() == "o\n");
+	say("two lines> ");
+	CHECK_IN_CHILD(typed(4) == "aaaa");
+	CHECK_IN_CHILD(typed() == "bb\n");
+	CHECK_IN_CHILD(typed() == "cc\n");
+
+	// WHEN: every key is to arrive at once, and a part of a line is typed already
+	int available = 0;
+	settings = first;
+	settings.c_lflag &= ~(ICANON | ECHO);
+	say("part> ");
+	usleep(500000);
+	CHECK_IN_CHILD(ioctl(STDIN_FILENO, FIONREAD, &available) == 0 && available == 0);
+	CHECK_IN_CHILD(tcsetattr(STDIN_FILENO, TCSANOW, &settings) == 0);
+	CHECK_IN_CHILD(typed() == "par");
+	say("raw> ");
+	CHECK_IN_CHILD(typed_keys() == kKeys);
+	pollfd entry{STDIN_FILENO, POLLIN, 0};
+	CHECK_IN_CHILD(poll(&entry, 1, 50) == 0);
+
+	// WHEN: the Enter key is to be changed, or not
+	constexpr struct { tcflag_t flags; const char *keys; } CHANGES[] {{ICRNL, "\n\nq"}, {0, "\r\nq"}, {IGNCR, "\nq"}, {INLCR, "\r\rq"}};
+
+	for (const auto &change : CHANGES) {
+		termios changed = settings;
+		changed.c_iflag = (changed.c_iflag & ~static_cast<tcflag_t>(ICRNL)) | change.flags;
+		changed.c_lflag |= ECHO;
+		CHECK_IN_CHILD(tcsetattr(STDIN_FILENO, TCSANOW, &changed) == 0);
+		say("enter> ");
+		std::string keys;
+
+		while (keys.empty() || keys.back() != 'q') {
+			keys += typed();
+		}
+
+		CHECK_IN_CHILD(keys == change.keys);
+	}
+
+	CHECK_IN_CHILD(tcsetattr(STDIN_FILENO, TCSANOW, &settings) == 0);
+
+	// WHEN: Ctrl+\ is pressed
+	struct sigaction action {};
+	action.sa_handler = [](int number) { console_signal = number; };
+	CHECK_IN_CHILD(sigaction(SIGQUIT, &action, nullptr) == 0);
+	say("quit> ");
+	errno = 0;
+	CHECK_IN_CHILD(read(STDIN_FILENO, name, 1) == -1 && errno == EINTR && console_signal == SIGQUIT);
+
+	// WHEN: requests come that mean nothing or little for a console
+	CHECK_IN_CHILD(tcsendbreak(STDOUT_FILENO, 0) == 0);
+	CHECK_IN_CHILD(ioctl(STDOUT_FILENO, 0x7777, &available) == -1 && errno == ENOTTY);
+	CHECK_IN_CHILD(ioctl(STDOUT_FILENO, TIOCSWINSZ, &size) == 0 || errno == EINVAL);
+
+	// WHEN: keys are typed before the program looks
+	say("ahead> ");
+	CHECK_IN_CHILD(poll(&entry, 1, 10000) == 1);
+	usleep(200000);
+	CHECK_IN_CHILD(ioctl(STDIN_FILENO, FIONREAD, &available) == 0 && available == 3);
+	CHECK_IN_CHILD(tcflush(STDIN_FILENO, TCIFLUSH) == 0);
+	CHECK_IN_CHILD(ioctl(STDIN_FILENO, FIONREAD, &available) == 0 && available == 0);
+
+	// WHEN: a read ends after a time
+	termios timed = settings;
+	timed.c_cc[VMIN] = 0;
+	timed.c_cc[VTIME] = 1;
+	CHECK_IN_CHILD(tcsetattr(STDIN_FILENO, TCSANOW, &timed) == 0);
+	CHECK_IN_CHILD(typed().empty());
+	CHECK_IN_CHILD(tcsetattr(STDIN_FILENO, TCSADRAIN, &settings) == 0);
+
+	// WHEN: the output is suspended for a while
+	CHECK_IN_CHILD(tcflow(STDOUT_FILENO, TCOOFF) == 0);
+	std::thread resume([] {
+		usleep(50000);
+		tcflow(STDOUT_FILENO, TCOON);
+	});
+	const Stopwatch time;
+	say("held\n");
+	CHECK_IN_CHILD(time.ms() >= 40);
+	resume.join();
+	CHECK_IN_CHILD(tcdrain(STDOUT_FILENO) == 0);
+
+	// WHEN: the console is opened by its name, and a character is written in pieces
+	const Fd terminal{open("/dev/tty", O_RDWR)};
+	CHECK_IN_CHILD(terminal >= 0 && isatty(terminal));
+	CHECK_IN_CHILD(write(terminal, "\xc3", 1) == 1);
+	CHECK_IN_CHILD(write(terminal, "\xa9\n", 2) == 2);
+	CHECK_IN_CHILD(tcsetattr(STDIN_FILENO, TCSANOW, &first) == 0);
+	return findings.result();
+}
+
+CHILD(console_signals)
+{
+	Findings findings;
+	termios first;
+	char data[8];
+	struct sigaction action {};
+	action.sa_handler = [](int signal) { console_signal = signal; };
+	CHECK_IN_CHILD(sigaction(SIGINT, &action, nullptr) == 0);
+	CHECK_IN_CHILD(tcgetattr(STDIN_FILENO, &first) == 0);
+
+	// WHEN: Ctrl+C is pressed in the middle of a line. THEN: the line is gone, unless the program wants to keep it
+	for (tcflag_t keep : {tcflag_t{0}, tcflag_t{NOFLSH}}) {
+		termios settings = first;
+		settings.c_lflag |= keep;
+		CHECK_IN_CHILD(tcsetattr(STDIN_FILENO, TCSANOW, &settings) == 0);
+		console_signal = 0;
+		say(keep ? "keep> " : "drop> ");
+		errno = 0;
+		CHECK_IN_CHILD(read(STDIN_FILENO, data, sizeof(data)) == -1 && errno == EINTR);
+		CHECK_IN_CHILD(console_signal == SIGINT);
+		say("rest> ");
+		CHECK_IN_CHILD(typed() == (keep ? "abcd\n" : "cd\n"));
+	}
+
+	// WHEN: Ctrl+C is a key like the others
+	termios settings = first;
+	settings.c_lflag &= ~(ICANON | ISIG);
+	CHECK_IN_CHILD(tcsetattr(STDIN_FILENO, TCSANOW, &settings) == 0);
+	console_signal = 0;
+	say("key> ");
+	CHECK_IN_CHILD(typed(1) == "\x03" && console_signal == 0);
+	CHECK_IN_CHILD(tcsetattr(STDIN_FILENO, TCSANOW, &first) == 0);
+
+	// WHEN: the window changes
+	winsize size{};
+	say("resize> ");
+
+	for (int i = 0; i < 200 && ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0 && size.ws_col == 100; i++) {
+		usleep(20000);
+	}
+
+	CHECK_IN_CHILD(size.ws_row == 40 && size.ws_col == 120);
+	return findings.result();
+}
+
+TEST(WindowsConsole, CarriesLinesAndKeys)
+{
+	PseudoConsole console;
+
+	if (!console.available() || wine_version() == 9) {
+		GTEST_SKIP() << "no pseudo console. That of Wine 9 does not start programs in it";
+	}
+
+	const std::string keys("a\x1b[A\x1b[B\x1b[C\x1b[D\x1b[H\x1b[F\x1b[3~\x7f\tz\r\x04\xc3\xa9\x1bOP\x1b[15~\x1bx\0\xf0\x9f\x98\x80q", 46);
+	EXPECT_EQ(console.run("console_lines_and_keys", {{"line>", "helo\x7flo w\xc3\xb6rld\r"}, {"end>", "\x04"}, {"edit>", "one two\x15" "four\r"},
+		{"umlaut>", "\xc3\xb6\x7fo\r"}, {"two lines>", "aaaabb\rcc\r"}, {"part>", "par"}, {"raw>", keys},
+		{"enter>", "\r\nq"}, {"enter>", "\r\nq"}, {"enter>", "\r\nq"}, {"enter>", "\r\nq"}, {"quit>", "\x1c"}, {"ahead>", "xyz"}
+	}), 0) << "is the line of the first check that failed\n" << console.output();
+}
+
+TEST(WindowsConsole, MakesSignalsAndChangesItsSize)
+{
+	PseudoConsole console;
+
+	if (!console.available() || wine_version() > 0) {
+		GTEST_SKIP() << "the pseudo console of Wine ends when it reads Ctrl+C";
+	}
+
+	EXPECT_EQ(console.run("console_signals", {{"drop>", "ab\x03"}, {"rest>", "cd\r"}, {"keep>", "ab\x03"}, {"rest>", "cd\r"}, {"key>", "\x03"}, {"resize>", ""}}),
+	0)
+			<< "is the line of the first check that failed\n" << console.output();
+}
+
+CHILD(without_console)
+{
+	Findings findings;
+	CHECK_IN_CHILD(GetConsoleWindow() == nullptr);
+	CHECK_IN_CHILD(open("/dev/tty", O_RDWR) == -1 && errno == ENXIO);
+	CHECK_IN_CHILD(!isatty(STDIN_FILENO));
+	return findings.result();
+}
+
+TEST(WindowsConsole, NeedNotExist)
+{
+	// WHEN: a program has none, as one that a service starts
+	std::string line = "\"" + conformance::program() + "\" --child without_console";
+	STARTUPINFOA start{};
+	start.cb = sizeof(start);
+	PROCESS_INFORMATION process{};
+	ASSERT_TRUE(CreateProcessA(nullptr, &line[0], nullptr, nullptr, FALSE, DETACHED_PROCESS, nullptr, nullptr, &start,
+				   &process)) << GetLastError();
+	DWORD code = 0;
+	EXPECT_EQ(WaitForSingleObject(process.hProcess, 30000), WAIT_OBJECT_0);
+	EXPECT_TRUE(GetExitCodeProcess(process.hProcess, &code));
+	CloseHandle(process.hThread);
+	CloseHandle(process.hProcess);
+
+	// THEN: /dev/tty says so
+	EXPECT_EQ(code, 0u) << "is the line of the first check that failed";
+}
+
+TEST(WindowsSerial, APortThatDoesNotExistIsAFileThatDoesNotExist)
+{
+	for (const char *name : {"COM4000", "\\\\.\\COM4000", "//./COM4000", "/dev/ttyS3999"}) {
+		EXPECT_ERRNO(open(name, O_RDWR | O_NOCTTY), {ENOENT, ENXIO});
+	}
+}
+
+TEST(WindowsDescriptor, TheRuntimeCanBeAskedAboutAClosedNumber)
+{
+	// THEN: neither the functions of the layer nor those of the runtime end the program
+	EXPECT_EQ(_get_osfhandle(4000), -1);
+	EXPECT_EQ(_close(4000), -1);
+	EXPECT_ERRNO(fcntl(4000, F_GETFD), EBADF);
+}
+
+TEST(WindowsDescriptor, TheRuntimeCanCloseADescriptor)
+{
+	const int fd = open("/dev/null", O_RDWR);
+	ASSERT_GE(fd, 0);
+
+	// WHEN: code that knows nothing of the layer closes it
+	EXPECT_EQ(_close(fd), 0);
+
+	// THEN: the layer sees that, and the number can be used again
+	char data;
+	EXPECT_ERRNO(read(fd, &data, 1), EBADF);
+	const conformance::UnixPair pair;
+	EXPECT_EQ(pair.first, fd);
+	EXPECT_EQ(write(pair.second, "x", 1), 1);
+	EXPECT_EQ(read(pair.first, &data, 1), 1);
+
+	// WHEN: a stream of the runtime is closed that the layer has not made
+	const int second = open("/dev/null", O_RDWR);
+	FILE *const stream = _fdopen(second, "r");
+	ASSERT_NE(stream, nullptr);
+	EXPECT_EQ(fclose(stream), 0);
+	EXPECT_ERRNO(fcntl(second, F_GETFD), EBADF);
+}
+
+TEST(WindowsDescriptor, TheLastNumberIsThatOfTheRuntime)
+{
+	// THEN: msvcrt.dll has 2048 numbers and the Universal C Runtime 8192
+	const Fd fd{open("/dev/null", O_RDONLY)};
+	const Fd high{dup2(fd, 8000)};
+	EXPECT_TRUE(high == 8000 || errno == EBADF) << strerror(errno);
+	EXPECT_ERRNO(dup2(fd, 8192), EBADF);
+	EXPECT_NE(fcntl(fd, F_GETFD), -1);
+}
+
+CHILD(has_no_output) { return write(STDOUT_FILENO, "x", 1) == -1 && errno == EBADF ? 0 : 1; }
+
+TEST(WindowsDescriptor, WhatWindowsCannotDoIsAnError)
+{
+	// WHEN: descriptors are to go to another process
+	const conformance::UnixPair pair;
+	char data[64] {};
+	iovec part{data, 1};
+	msghdr message{};
+	message.msg_iov = &part;
+	message.msg_iovlen = 1;
+	message.msg_control = data;
+	message.msg_controllen = sizeof(data);
+	EXPECT_ERRNO(sendmsg(pair.first, &message, 0), EOPNOTSUPP);
+
+	// WHEN: a program is to write to a pair of pipes. THEN: it has no output
+	posix_spawn_file_actions_t actions;
+	EXPECT_EQ(posix_spawn_file_actions_init(&actions), 0);
+	EXPECT_EQ(posix_spawn_file_actions_adddup2(&actions, pair.first, STDOUT_FILENO), 0);
+	const pid_t child = conformance::spawn("has_no_output", {}, &actions);
+	EXPECT_EQ(posix_spawn_file_actions_destroy(&actions), 0);
+	EXPECT_EQ(conformance::exit_code(conformance::status_of_child(child)), 0);
+
+	// WHEN: a transfer needs more memory than there is
+	part.iov_len = size_t{1} << 50; // more than a process can address
+	EXPECT_ERRNO(readv(pair.first, &part, 1), ENOMEM);
+}
+
+/** Descriptors of every kind that needs handles of Windows. */
+std::vector<int> open_everything()
+{
+	int fds[2] {-1, -1}, pair[2] {-1, -1};
+	pipe(fds);
+	socketpair(AF_UNIX, SOCK_STREAM, 0, pair);
+	pollfd entry{pair[0], POLLIN, 0};
+	poll(&entry, 1, 10); // needs an event for this thread
+	return {fds[0], fds[1], pair[0], pair[1], socket(AF_INET, SOCK_DGRAM, 0), open("/dev/null", O_RDWR)};
+}
+
+CHILD(release)
+{
+	// GIVEN: a program that has used everything once, because some libraries of Windows keep handles for good
+	Findings findings;
+	DWORD before = 0, after = 0;
+
+	for (int fd : open_everything()) {
+		CHECK_IN_CHILD(close(fd) == 0);
+	}
+
+	CHECK_IN_CHILD(fcntl(STDOUT_FILENO, F_GETFL) != -1);
+	GetProcessHandleCount(GetCurrentProcess(), &before);
+	const std::vector<int> open_now = open_everything();
+
+	// WHEN: a host unloads the library
+	px4_posix_release();
+
+	// THEN: nothing is open but the streams of the host, and the handles are given back
+	for (int fd : open_now) {
+		CHECK_IN_CHILD(fd >= 0 && _get_osfhandle(fd) == -1);
+	}
+
+	CHECK_IN_CHILD(_get_osfhandle(STDOUT_FILENO) != -1);
+	GetProcessHandleCount(GetCurrentProcess(), &after);
+	CHECK_IN_CHILD(after <= before);
+	return findings.result();
+}
+
+TEST(WindowsDescriptor, NothingIsOpenAfterTheRelease)
+{
+	const std::string line = "\"" + conformance::program() + "\" --child release";
+	EXPECT_EQ(WEXITSTATUS(system(line.c_str())), 0) << "is the last byte of the line of the first check that failed";
+}
+
+/** Sockets with a name in the file system. */
+class WindowsSocket : public conformance::TempFolder
+{
+protected:
+	void SetUp() override
+	{
+		sockaddr_un address{};
+		address.sun_family = AF_UNIX;
+		const std::string name = folder().substr(folder().rfind('/') + 1) + "/server";
+		strncpy(address.sun_path, name.c_str(), sizeof(address.sun_path) - 1);
+		_address = address;
+		_listener.reset(socket(AF_UNIX, SOCK_STREAM, 0));
+		ASSERT_EQ(bind(_listener, reinterpret_cast<const sockaddr *>(&_address), sizeof(_address)), 0) << strerror(errno);
+		ASSERT_EQ(listen(_listener, 5), 0);
+	}
+
+	/** The name of the pipes, which is in the file. */
+	std::string pipes() const
+	{
+		const std::string content = conformance::read_file(path("server"));
+		return content.substr(content.find("\\\\"));
+	}
+
+	sockaddr_un _address{};
+	Fd _listener;
+};
+
+TEST_F(WindowsSocket, ItsNameIsOneOfWindows)
+{
+	const Fd fd{socket(AF_UNIX, SOCK_STREAM, 0)};
+	sockaddr_un address{};
+	address.sun_family = AF_UNIX;
+	strcpy(address.sun_path, "what?");
+	EXPECT_ERRNO(bind(fd, reinterpret_cast<const sockaddr *>(&address), sizeof(address)), EILSEQ);
+}
+
+TEST_F(WindowsSocket, OnlyItsUserMayOpenIt)
+{
+	// WHEN: the access list of the pipe is read
+	const HANDLE pipe = CreateFileA((pipes() + "-to-server").c_str(), GENERIC_WRITE | READ_CONTROL, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+	ASSERT_NE(pipe, INVALID_HANDLE_VALUE) << GetLastError();
+	char room[1024];
+	DWORD size = 0;
+	EXPECT_TRUE(GetKernelObjectSecurity(pipe, DACL_SECURITY_INFORMATION, room, sizeof(room), &size)) << GetLastError();
+	BOOL is_there = FALSE, is_default = FALSE;
+	ACL *list = nullptr;
+	EXPECT_TRUE(GetSecurityDescriptorDacl(room, &is_there, &list, &is_default));
+	ASSERT_TRUE(is_there && list);
+
+	// THEN: it has one entry, for the user of this process
+	EXPECT_EQ(list->AceCount, 1);
+	ACCESS_ALLOWED_ACE *entry = nullptr;
+	ASSERT_TRUE(GetAce(list, 0, reinterpret_cast<void **>(&entry)));
+	HANDLE token = nullptr;
+	alignas(TOKEN_USER) char user[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+	EXPECT_TRUE(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token));
+	EXPECT_TRUE(GetTokenInformation(token, TokenUser, user, sizeof(user), &size));
+	EXPECT_TRUE(EqualSid(&entry->SidStart, reinterpret_cast<TOKEN_USER *>(user)->User.Sid));
+	CloseHandle(token);
+	CloseHandle(pipe);
+}
+
+TEST_F(WindowsSocket, AClientThatStopsHalfwayDoesNotBlockTheOthers)
+{
+	// GIVEN: a client that opens only one of the two pipes and ends
+	const HANDLE half = CreateFileA((pipes() + "-to-server").c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+	ASSERT_NE(half, INVALID_HANDLE_VALUE) << GetLastError();
+	CloseHandle(half);
+
+	// WHEN: another one connects
+	const Fd client{socket(AF_UNIX, SOCK_STREAM, 0)};
+	EXPECT_EQ(fcntl(_listener, F_SETFL, O_NONBLOCK), 0);
+	EXPECT_ERRNO(accept(_listener, nullptr, nullptr), EAGAIN);
+	EXPECT_EQ(connect(client, reinterpret_cast<const sockaddr *>(&_address), sizeof(_address)), 0) << strerror(errno);
+
+	// THEN: it is accepted
+	pollfd entry{_listener, POLLIN, 0};
+	EXPECT_EQ(poll(&entry, 1, 5000), 1);
+	const Fd server{accept(_listener, nullptr, nullptr)};
+	ASSERT_GE(server, 0) << strerror(errno);
+	char data = 0;
+	EXPECT_EQ(write(client, "x", 1), 1);
+	EXPECT_EQ(read(server, &data, 1), 1);
+	EXPECT_EQ(data, 'x');
+}

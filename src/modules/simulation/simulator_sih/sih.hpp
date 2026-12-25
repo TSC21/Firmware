@@ -278,6 +278,9 @@ private:
 	void lockstep_loop();
 	uint64_t _current_simulation_time_us{0};
 	float _achieved_speedup{0.f};
+#if defined(CONFIG_BOARD_EMBED)
+	void host_loop(int sim_interval_us);
+#endif // CONFIG_BOARD_EMBED
 #endif
 
 	void realtime_loop();
