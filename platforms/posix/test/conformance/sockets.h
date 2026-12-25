@@ -44,6 +44,7 @@
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <string.h>
 #include <sys/socket.h>
 
 namespace conformance
@@ -113,8 +114,13 @@ struct TcpPair {
 	{
 		const Fd listener = listening_socket();
 		first.reset(socket(AF_INET, SOCK_STREAM, 0));
-		EXPECT_EQ(connect_to(first, address_of(listener)), 0);
-		second.reset(accept(listener, nullptr, nullptr));
+		const int result = connect_to(first, address_of(listener));
+		EXPECT_EQ(result, 0) << strerror(errno);
+
+		if (result == 0) { // otherwise accept() waits for ever, for example when a stress run has used up the ports
+			second.reset(accept(listener, nullptr, nullptr));
+		}
+
 		EXPECT_GE(second, 0);
 	}
 

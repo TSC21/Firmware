@@ -502,7 +502,7 @@ TEST(TcpMisuse, Ipv6WorksLikeIpv4)
 	EXPECT_EQ(getsockname(listener, generic, &length), 0);
 	EXPECT_EQ(listen(listener, 1), 0);
 	const Fd client{socket(AF_INET6, SOCK_STREAM, 0)};
-	EXPECT_EQ(connect(client, generic, sizeof(address)), 0) << strerror(errno);
+	ASSERT_EQ(connect(client, generic, sizeof(address)), 0) << strerror(errno);
 	const Fd server{accept(listener, nullptr, nullptr)};
 	char data = 0;
 	EXPECT_EQ(write(client, "6", 1), 1);
