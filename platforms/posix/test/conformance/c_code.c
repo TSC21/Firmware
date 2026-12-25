@@ -64,12 +64,17 @@ static select_function *const select_of_time_h = select;
 
 int c_code(const char *path);
 
-static atomic_int counter;
+static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+static int counter;
+static atomic_int atomic_counter;
 
 static void *count(void *argument)
 {
 	for (int i = 0; i < 1000; i++) {
-		atomic_fetch_add(&counter, 1);
+		pthread_mutex_lock(&mutex);
+		counter++;
+		pthread_mutex_unlock(&mutex);
+		atomic_fetch_add(&atomic_counter, 1);
 	}
 
 	return argument;
@@ -115,8 +120,8 @@ int c_code(const char *path)
 	close(fd);
 
 	pthread_t threads[4];
-	pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
-	atomic_init(&counter, 0);
+	counter = 0;
+	atomic_init(&atomic_counter, 0);
 
 	for (int i = 0; i < 4; i++) {
 		CHECK(pthread_create(&threads[i], NULL, count, NULL) == 0);
@@ -126,8 +131,7 @@ int c_code(const char *path)
 		CHECK(pthread_join(threads[i], NULL) == 0);
 	}
 
-	CHECK(atomic_load(&counter) == 4000);
-	CHECK(pthread_mutex_lock(&mutex) == 0 && pthread_mutex_unlock(&mutex) == 0 && pthread_mutex_destroy(&mutex) == 0);
+	CHECK(counter == 4000 && atomic_load(&atomic_counter) == 4000);
 
 	struct timespec before, after;
 	const struct timespec pause = {0, 1000000};

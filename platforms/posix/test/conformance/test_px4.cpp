@@ -420,7 +420,7 @@ private:
 		std::vector<FILE *> streams;
 
 		while (!_stop || !streams.empty()) {
-			int ready = poll(entries.data(), entries.size(), kForEver);
+			int ready = poll(entries.data(), static_cast<nfds_t>(entries.size()), kForEver);
 			const std::lock_guard<std::mutex> lock(_mutex);
 
 			if (entries[0].revents & POLLIN) {

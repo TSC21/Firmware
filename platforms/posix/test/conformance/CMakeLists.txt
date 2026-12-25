@@ -109,6 +109,7 @@ foreach(topic
 		directory
 		file
 		interface
+		jump
 		key
 		libc
 		link
@@ -138,6 +139,11 @@ endforeach()
 
 target_sources(unit-test_values PRIVATE c_code.c)
 
+if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+	# Without this option <stdatomic.h> stops the compiler. zenoh-pico uses it in C, too
+	set_source_files_properties(c_code.c PROPERTIES COMPILE_OPTIONS /experimental:c11atomics)
+endif()
+
 # Each header works alone, twice, and in both languages
 set(headers
 	arpa/inet.h dirent.h dlfcn.h endian.h errno.h fcntl.h fnmatch.h getopt.h glob.h grp.h ifaddrs.h inttypes.h libgen.h
@@ -162,12 +168,20 @@ foreach(header ${headers})
 	endforeach()
 endforeach()
 
+# The compiler knows many of these functions and would compute the results itself
 if(NOT MSVC)
-	# The compiler knows many of these functions and would compute the results itself
-	foreach(topic libc math stream)
-		target_compile_options(unit-test_${topic} PRIVATE -fno-builtin)
-	endforeach()
+	set(call_the_library -fno-builtin)
+
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+	set(call_the_library /clang:-fno-builtin)
+
+else()
+	set(call_the_library /Oi-)
 endif()
+
+foreach(topic libc math stream)
+	target_compile_options(unit-test_${topic} PRIVATE ${call_the_library})
+endforeach()
 
 if(WIN32)
 	# Stops the build when the layer declares what it is meant to leave out

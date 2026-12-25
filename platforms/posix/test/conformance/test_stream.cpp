@@ -367,8 +367,8 @@ TEST_F(Stream, FormatsAreThoseOfTheStandard)
 	EXPECT_STREQ(text, "[   42] [42   ] [00042] [+42] [ 42] [0x2a] [010] [   7] [005]");
 	snprintf(text, sizeof(text), "%.3f %e %g %G %.0f %5.1f|%-7.2f|", 3.14159, 12345.678, 0.0001, 1e-10, 2.5, 9.96, 1.0);
 	EXPECT_STREQ(text, "3.142 1.234568e+04 0.0001 1E-10 2  10.0|1.00   |");
-	snprintf(text, sizeof(text), "%a %f %F %s %.2s %c %%", 1.0, static_cast<double>(NAN), static_cast<double>(INFINITY), "text", "text", 'x');
-	EXPECT_STREQ(text, "0x1p+0 nan INF text te x %");
+	snprintf(text, sizeof(text), "%.1a %f %F %s %.2s %c %%", 1.0, static_cast<double>(NAN), static_cast<double>(INFINITY), "text", "text", 'x');
+	EXPECT_STREQ(text, "0x1.0p+0 nan INF text te x %");
 
 	// THEN: arguments can be named by their position
 	const std::string by_position = "%2$s %1$d %2$s";
@@ -528,10 +528,10 @@ TEST_F(Stream, TemporaryFilesHaveNoNameOrANewOne)
 	EXPECT_STREQ(data, "temporary");
 
 	char name[L_tmpnam] {};
-#pragma GCC diagnostic push
+#ifdef __GNUC__
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
 	EXPECT_EQ(tmpnam(name), name);
-#pragma GCC diagnostic pop
 	EXPECT_FALSE(exists(name));
 }
 

@@ -50,7 +50,6 @@
 #include <libgen.h>
 #include <limits.h>
 #include <locale.h>
-#include <setjmp.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -738,28 +737,6 @@ TEST(Syslog, WritesToTheErrorOutputIfAsked)
 	EXPECT_NE(other.find("other"), std::string::npos) << other;
 	EXPECT_NE(other.find(": text\n"), std::string::npos) << other;
 	closelog();
-}
-
-TEST(Jump, GoesBackWithAValue)
-{
-	static jmp_buf place;
-	volatile int passes = 0;
-	const int value = setjmp(place);
-	passes = passes + 1;
-
-	if (value == 0) {
-		longjmp(place, 7);
-	}
-
-	EXPECT_EQ(value, 7);
-	EXPECT_EQ(passes, 2);
-	const int zero = setjmp(place);
-
-	if (zero == 0) {
-		longjmp(place, 0);
-	}
-
-	EXPECT_EQ(zero, 1);
 }
 
 TEST(Library, TheProgramKnowsItsOwnFunctions)

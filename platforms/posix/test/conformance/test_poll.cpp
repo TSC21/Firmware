@@ -323,13 +323,13 @@ TEST_F(Poll, WatchesHundredsOfDescriptors)
 		entries.push_back({pair.first, POLLIN, 0});
 	}
 
-	EXPECT_EQ(poll(entries.data(), entries.size(), 0), 0);
+	EXPECT_EQ(poll(entries.data(), static_cast<nfds_t>(entries.size()), 0), 0);
 
 	// WHEN: the last pipe and the last socket get data
 	{
 		const Stopwatch time;
 		const Later later(20, [&] { EXPECT_EQ(write(pipes.back().writer, "x", 1), 1); });
-		EXPECT_EQ(poll(entries.data(), entries.size(), 10000), 1);
+		EXPECT_EQ(poll(entries.data(), static_cast<nfds_t>(entries.size()), 10000), 1);
 		EXPECT_EQ(entries[kCount - 1].revents, POLLIN);
 		EXPECT_LT(time.ms(), 2000);
 	}
@@ -339,7 +339,7 @@ TEST_F(Poll, WatchesHundredsOfDescriptors)
 	int ready = 0;
 
 	while (ready < 2) {
-		ready = poll(entries.data(), entries.size(), 10000);
+		ready = poll(entries.data(), static_cast<nfds_t>(entries.size()), 10000);
 		ASSERT_GT(ready, 0);
 	}
 
