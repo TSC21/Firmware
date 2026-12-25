@@ -1,0 +1,31 @@
+name: Old Windows guides, virtual machine
+
+# Fork only. What the Ubuntu guide needs in disk, download and time on a virtual machine without a graphics card.
+
+on:
+  push:
+    branches: ['ci/old-guides-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vm:
+    name: ubuntu ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: firmware, args: --no-sim-tools}
+          - {name: all, args: ''}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/powershell && df -h / | tail -1 && systemd-detect-virt && cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name
+      - run: docker run --rm --init -v "$PWD:/work" ubuntu:24.04 bash /work/og/vm.sh ${{ matrix.args }}
