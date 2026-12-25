@@ -1,0 +1,209 @@
+/****************************************************************************
+ *
+ *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ *
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in
+ *    the documentation and/or other materials provided with the
+ *    distribution.
+ * 3. Neither the name PX4 nor the names of its contributors may be
+ *    used to endorse or promote products derived from this software
+ *    without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+ * FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+ * COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+ * INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+ * BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
+ * OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
+ * AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ * ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ *
+ ****************************************************************************/
+
+/**
+ * @file gnu_extensions.h
+ *
+ * The extensions of GCC that PX4 uses, for cl.exe. The build includes this file in front of every
+ * source file for that compiler only (/FI in windows_msvc_options.cmake), so PX4's sources and
+ * headers don't mention cl.exe. GCC and Clang, clang-cl too, have all of this built in.
+ *
+ * An extension that is missing here stops the build with its name. That is on purpose: an attribute
+ * that is dropped without a message can change what the program does.
+ */
+
+#pragma once
+
+#if !defined(_MSC_VER) || defined(__clang__)
+#error "gnu_extensions.h is for cl.exe, the other compilers have these extensions"
+#endif
+
+/****************************************************************************
+ * __attribute__((name)), one name at a time
+ ****************************************************************************/
+
+#define __attribute__(name) PX4_ATTRIBUTE name
+#define PX4_ATTRIBUTE(name) PX4_ATTRIBUTE_ ## name
+
+// These help the compiler to find mistakes, which the builds with GCC and Clang do
+#define PX4_ATTRIBUTE_deprecated(text)
+#define PX4_ATTRIBUTE_format(kind, text, first)
+#define PX4_ATTRIBUTE_unused
+
+// px4.exe contains all modules, so there is no other library to share a name with or to hide it from
+#define PX4_ATTRIBUTE_visibility(name)
+
+// A weak function that no board defines may be declared, but not used: the linker reports it
+#define PX4_ATTRIBUTE_weak
+
+#define PX4_ATTRIBUTE_always_inline __forceinline
+#define PX4_ATTRIBUTE_noinline __declspec(noinline)
+
+// Without it a struct has another layout, so this is an error (C2485) with a hint above it
+#define PX4_ATTRIBUTE_packed \
+	__pragma(message("cl.exe can't pack a struct with an attribute, use #pragma pack(push, 1) and #pragma pack(pop)")) \
+	__declspec(packed)
+#define PX4_ATTRIBUTE___packed__ PX4_ATTRIBUTE_packed
+
+/****************************************************************************
+ * __atomic_*(), sequentially consistent whatever order the caller asks for
+ ****************************************************************************/
+
+#define __ATOMIC_RELAXED 0
+#define __ATOMIC_CONSUME 1
+#define __ATOMIC_ACQUIRE 2
+#define __ATOMIC_RELEASE 3
+#define __ATOMIC_ACQ_REL 4
+#define __ATOMIC_SEQ_CST 5
+
+#ifdef __cplusplus
+
+#include <atomic>
+#include <bit>
+#include <float.h>
+#include <string.h>
+
+constexpr bool __atomic_always_lock_free(size_t size, const volatile void *)
+{
+	return size == 1 || size == 2 || size == 4 || size == 8;
+}
+
+template <typename T>
+std::atomic_ref<T> px4_atomic_ref(const T *object)
+{
+	return std::atomic_ref<T>(const_cast<T &>(*object));
+}
+
+template <typename T>
+void __atomic_load(const T *object, T *result, int)
+{
+	*result = px4_atomic_ref(object).load();
+}
+
+template <typename T>
+T __atomic_load_n(const T *object, int)
+{
+	return px4_atomic_ref(object).load();
+}
+
+template <typename T>
+void __atomic_store(T *object, const T *value, int)
+{
+	px4_atomic_ref(object).store(*value);
+}
+
+template <typename T>
+void __atomic_store_n(T *object, std::type_identity_t<T> value, int)
+{
+	px4_atomic_ref(object).store(value);
+}
+
+template <typename T>
+T __atomic_fetch_add(T *object, std::type_identity_t<T> value, int)
+{
+	return px4_atomic_ref(object).fetch_add(value);
+}
+
+template <typename T>
+T __atomic_fetch_sub(T *object, std::type_identity_t<T> value, int)
+{
+	return px4_atomic_ref(object).fetch_sub(value);
+}
+
+template <typename T>
+T __atomic_fetch_and(T *object, std::type_identity_t<T> value, int)
+{
+	return px4_atomic_ref(object).fetch_and(value);
+}
+
+template <typename T>
+T __atomic_fetch_or(T *object, std::type_identity_t<T> value, int)
+{
+	return px4_atomic_ref(object).fetch_or(value);
+}
+
+template <typename T>
+T __atomic_fetch_xor(T *object, std::type_identity_t<T> value, int)
+{
+	return px4_atomic_ref(object).fetch_xor(value);
+}
+
+template <typename T>
+bool __atomic_compare_exchange(T *object, T *expected, T *desired, bool, int, int)
+{
+	return px4_atomic_ref(object).compare_exchange_strong(*expected, *desired);
+}
+
+template <typename T>
+T __atomic_fetch_nand(T *object, std::type_identity_t<T> value, int)
+{
+	T old = px4_atomic_ref(object).load();
+
+	while (!px4_atomic_ref(object).compare_exchange_weak(old, static_cast<T>(~(old & value)))) {}
+
+	return old;
+}
+
+/****************************************************************************
+ * __builtin_*(), usable in constant expressions like those of GCC
+ ****************************************************************************/
+
+constexpr bool __builtin_isfinite(float value) { return value >= -FLT_MAX && value <= FLT_MAX; }
+constexpr bool __builtin_isfinite(double value) { return value >= -DBL_MAX && value <= DBL_MAX; }
+
+template <typename T>
+constexpr bool __builtin_isnan(T value) { return value != value; }
+
+constexpr int __builtin_popcount(unsigned value) { return std::popcount(value); }
+constexpr int __builtin_ctz(unsigned value) { return std::countr_zero(value); }
+
+#define __builtin_memcpy memcpy
+
+#else // C
+
+#include <intrin.h>
+
+// In C there are the counters of drv_hrt.h only, a pointer to another type is an error
+static __inline unsigned __atomic_load_n(const volatile unsigned *object, int order)
+{
+	(void)order;
+	return *object;
+}
+
+static __inline void __atomic_store_n(volatile unsigned *object, unsigned value, int order)
+{
+	(void)order;
+	_InterlockedExchange((volatile long *)object, (long)value);
+}
+
+#endif // __cplusplus
