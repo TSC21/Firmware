@@ -1163,12 +1163,18 @@ TEST(Lockstep, WakingAThreadWithSigcontLeavesItAlive)
 	pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 	pthread_cond_t condition = PTHREAD_COND_INITIALIZER;
 	bool stop = false;
+	std::atomic<bool> sent{false};
 	std::atomic<int> laps{0};
 	Thread sleeper([&] {
 		for (int i = 0; i < 50; i++)
 		{
 			usleep(2000);
 			laps++;
+		}
+
+		while (!sent) // a thread that has ended may refuse a signal
+		{
+			usleep(1000);
 		}
 	});
 	Thread waiter([&] {
@@ -1188,6 +1194,8 @@ TEST(Lockstep, WakingAThreadWithSigcontLeavesItAlive)
 		EXPECT_EQ(pthread_kill(waiter.id(), SIGCONT), 0);
 		usleep(200);
 	}
+
+	sent = true;
 
 	// THEN: they go on with their work, and nobody keeps a lock
 	sleeper.join();

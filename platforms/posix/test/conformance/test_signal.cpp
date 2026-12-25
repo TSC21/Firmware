@@ -701,12 +701,16 @@ TEST(Signal, AnIgnoredOneInterruptsNothing)
 {
 	// GIVEN: a signal that is ignored, and those that do nothing by default
 	const Handler handler(SIGUSR1, 0, SIG_IGN);
-	std::atomic<bool> finished{false};
+	std::atomic<bool> finished{false}, stop{false};
 	Thread sleeper([&] {
 		const Stopwatch time;
 		EXPECT_EQ(usleep(200000), 0);
 		EXPECT_GE(time.ms(), 200);
 		finished = true;
+
+		while (!stop) { // a thread that has ended may refuse a signal
+			usleep(1000);
+		}
 	});
 
 	// WHEN: a sleeping thread gets them. PX4 wakes its threads with SIGCONT and has no handler for it
@@ -719,6 +723,7 @@ TEST(Signal, AnIgnoredOneInterruptsNothing)
 	}
 
 	// THEN: it sleeps on, and it is still alive
+	stop = true;
 	sleeper.join();
 }
 
