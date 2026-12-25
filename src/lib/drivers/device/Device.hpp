@@ -172,16 +172,20 @@ public:
 	  parameter protocol without loss of information.
 	 */
 	struct DeviceStructure {
+		// Visual C++ only puts bit-fields into one byte if their types have the same size, and an enum has 32 bits there.
+		// The enum cannot have the type uint8_t: GCC before 9.3 rejects a bit-field of 3 bits for it.
 		DeviceBusType bus_type : 3;
-		uint8_t bus: 5;    // which instance of the bus type
-		uint8_t address;   // address on the bus (eg. I2C address)
-		uint8_t devtype;   // device class specific device type
+		unsigned bus : 5;     // which instance of the bus type
+		unsigned address : 8; // address on the bus (eg. I2C address)
+		unsigned devtype : 8; // device class specific device type
 	};
 
 	union DeviceId {
 		struct DeviceStructure devid_s;
 		uint32_t devid{0};
 	};
+
+	static_assert(sizeof(DeviceStructure) <= sizeof(uint32_t), "all fields have to be part of devid");
 
 	uint32_t get_device_id() const { return _device_id.devid; }
 
