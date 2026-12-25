@@ -411,6 +411,48 @@ TEST(Cancel, ACancelledWaiterTakesNoSignalFromOthers)
 }
 #endif
 
+TEST(Cancel, InAHandlerItLeavesNothingBehindInACall)
+{
+	struct Case {
+		const char *name;
+		int reader;
+		int writer;
+	};
+	const conformance::Pipe pipe;
+	const conformance::TcpPair tcp;
+	const conformance::UnixPair local;
+
+	for (const Case &c : {Case{"pipe", pipe.reader, pipe.writer}, Case{"TCP", tcp.first, tcp.second}, Case{"AF_UNIX", local.first, local.second}}) {
+		// GIVEN: a thread that waits in read(), and a handler that interrupts it and waits itself
+		state = 0;
+		const conformance::Handler handler(SIGUSR1, SA_RESTART, [](int) {
+			state = 1;
+			usleep(20000000);
+		});
+		const Cancellable reader([](void *descriptor) {
+			char data;
+			return read(*static_cast<const int *>(descriptor), &data, 1) == 1 ? descriptor : nullptr;
+		}, const_cast<int *>(&c.reader));
+		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		EXPECT_EQ(pthread_kill(reader.id(), SIGUSR1), 0);
+		wait_for(state, 1);
+
+		// WHEN: the thread is cancelled in the handler
+		reader.cancel();
+		EXPECT_EQ(reader.join(), PTHREAD_CANCELED);
+
+		// THEN: the next thread that waits for the same descriptor hears of the data when it comes
+		conformance::Thread writer([&c] {
+			std::this_thread::sleep_for(std::chrono::milliseconds(50));
+			EXPECT_EQ(write(c.writer, "x", 1), 1);
+		});
+		const Stopwatch time;
+		pollfd entry{c.reader, POLLIN, 0};
+		EXPECT_EQ(poll(&entry, 1, 10000), 1) << c.name;
+		EXPECT_LT(time.seconds(), 5) << c.name;
+	}
+}
+
 TEST(Cancel, AJoinCanBeCancelled)
 {
 	// GIVEN: a thread that waits for the end of another one
