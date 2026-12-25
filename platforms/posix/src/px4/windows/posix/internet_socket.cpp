@@ -257,7 +257,7 @@ const sockaddr *InternetSocket::destination(const sockaddr *address, unsigned in
 		ipv4_in(room.get())->s_addr = htonl(INADDR_LOOPBACK);
 
 	} else {
-		ipv6 = IN6ADDR_LOOPBACK_INIT;
+		ipv6.s6_addr[15] = 1; // the others are zero, so this is ::1
 	}
 
 	return room.get();
