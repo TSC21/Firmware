@@ -82,7 +82,8 @@ public:
 	/// @brief This is the payload which is in mavlink_file_transfer_protocol_t.payload.
 	/// This needs to be packed, because it's typecasted from mavlink_file_transfer_protocol_t.payload, which starts
 	/// at a 3 byte offset, causing an unaligned access to seq_number and offset
-	struct __attribute__((__packed__)) PayloadHeader {
+#pragma pack(push, 1)
+	struct PayloadHeader {
 		uint16_t	seq_number;	///< sequence number for message
 		uint8_t		session;	///< Session id for read and write commands
 		uint8_t		opcode;		///< Command opcode
@@ -93,6 +94,8 @@ public:
 		uint32_t	offset;		///< Offsets for List and Read commands
 		uint8_t		data[];		///< command data, varies by Opcode
 	};
+#pragma pack(pop)
+	static_assert(sizeof(PayloadHeader) == 12, "size on the wire");
 
 	/// @brief Command opcodes
 	enum Opcode : uint8_t {

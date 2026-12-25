@@ -88,7 +88,7 @@ const Operator operators[] {
 	{"+", 9, [](int64_t a, int64_t b) { return number(bits(a) + bits(b)); }},
 	{"-", 9, [](int64_t a, int64_t b) { return number(bits(a) - bits(b)); }},
 	{"*", 10, [](int64_t a, int64_t b) { return number(bits(a) * bits(b)); }},
-	{"/", 10, [](int64_t a, int64_t b) { return b == -1 ? number(-bits(a)) : a / b; }},
+	{"/", 10, [](int64_t a, int64_t b) { return b == -1 ? number(0 - bits(a)) : a / b; }},
 	{"%", 10, [](int64_t a, int64_t b) { return b == -1 ? 0 : a % b; }},
 };
 
@@ -261,7 +261,7 @@ int64_t Calculator::unary()
 
 	if (accept('+')) { return unary(); }
 
-	if (accept('-')) { return number(-bits(unary())); }
+	if (accept('-')) { return number(0 - bits(unary())); }
 
 	if (accept('!')) { return unary() == 0; }
 

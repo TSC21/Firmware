@@ -43,6 +43,61 @@
 #	one, and nothing where it hasn't.
 #
 
+#=============================================================================
+#
+#	px4_msvc_add_options
+#
+#	What the options of GCC have no word for. The rest, such as the warning
+#	level, comes from px4_add_common_flags() and is translated below.
+#
+function(px4_msvc_add_options)
+
+	add_compile_options(
+		/utf-8
+		/bigobj
+		/permissive-
+		/Zc:__cplusplus
+		/Zc:inline
+	)
+
+	# CMake's default, /EHsc, says that a function of C never throws. In the POSIX layer the functions
+	# that block do: that is how the stack of a cancelled thread unwinds, with its lock guards
+	string(REPLACE "/EHsc" "/EHs" flags "${CMAKE_CXX_FLAGS}")
+	set(CMAKE_CXX_FLAGS "${flags}" CACHE STRING "Flags used by the CXX compiler during all build types." FORCE)
+
+	if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+		add_compile_options(
+			/Zc:preprocessor
+			/FI${PX4_SOURCE_DIR}/platforms/posix/src/px4/windows/gnu_extensions.h
+
+			/w14302 /w14311 /w14312 # a pointer cut to 32 bits: long has 32 bits here
+
+			# GNU extensions that PX4 uses and cl.exe understands
+			/wd4068 # #pragma GCC
+			/wd4200 # flexible array members
+			/wd4201 # anonymous structs
+
+			# what PX4 doesn't ask of GCC and Clang either
+			/wd4127 # a condition that is constant
+			/wd4244 /wd4245 /wd4267 /wd4305 /wd4310 # conversions: -Wconversion
+			/wd4324 # padding for alignas(): -Wpadded
+			/wd4334 # a shift of 32 bits whose result becomes 64 bits wide
+			/wd4611 # setjmp() in C++
+			/wd4702 # code that is never reached: -Wunreachable-code
+			/wd4723 # a division by a float that may be zero
+			/wd4804 /wd4805 # a bool in calculations and comparisons
+
+			/wd4701 # GCC and Clang know better which variables have no value (-Wmaybe-uninitialized)
+
+			# PX4 is C++17. cl.exe needs C++20 for designated initializers, and gets the rest of C++17 back
+			/Zc:char8_t- # u8"" is an array of char
+			/wd5054 /wd5055 # an enum in calculations with others or with floats, deprecated since C++20
+		)
+		add_compile_definitions(_SILENCE_ALL_CXX20_DEPRECATION_WARNINGS)
+	endif()
+
+endfunction()
+
 # Warnings of GCC and Clang with an equivalent in cl.exe: -Wno-<name> becomes /wd<numbers>
 set(PX4_MSVC_WARNINGS
 	array-bounds:4789
@@ -71,22 +126,38 @@ set(PX4_MSVC_WARNINGS
 )
 
 # px4_msvc_translate_options(<out-var> <option>...)
+#
+# An option without an equivalent is dropped, so that a new one of GCC never stops the build
 function(px4_msvc_translate_options out_var)
+	set(options)
 	set(result)
 	set(is_forced_include FALSE)
+	set(is_dropped FALSE)
 
 	foreach(option IN LISTS ARGN)
-		# $<$<COMPILE_LANGUAGE:C>:-Woption>
+		if(option MATCHES "^SHELL:(.*)$")
+			separate_arguments(option UNIX_COMMAND "${CMAKE_MATCH_1}")
+		endif()
+
+		list(APPEND options ${option})
+	endforeach()
+
+	foreach(option IN LISTS options)
+		# A generator expression holds one or several options: $<$<COMPILE_LANGUAGE:C>:-Wno-a;-Wno-b>
 		set(before "")
 		set(after "")
 
-		if(option MATCHES "^(\\$<\\$<COMPILE_LANGUAGE:[A-Z]+>:)(.*)>$")
+		if(option MATCHES "^(\\$<[^-/]*:)(-.*)$")
 			set(before "${CMAKE_MATCH_1}")
 			set(option "${CMAKE_MATCH_2}")
-			set(after ">")
 		endif()
 
-		set(translated)
+		if(option MATCHES "^([^$]*[^>])(>+)$")
+			set(option "${CMAKE_MATCH_1}")
+			set(after "${CMAKE_MATCH_2}")
+		endif()
+
+		set(translated "")
 
 		if(is_forced_include)
 			set(translated "/FI${option}")
@@ -95,9 +166,15 @@ function(px4_msvc_translate_options out_var)
 		elseif(option STREQUAL "-include")
 			set(is_forced_include TRUE)
 
-		# an option of cl.exe, one that both have, or not a plain option
-		elseif(option MATCHES "^(/|-[DUI]|[^-])")
+		# an option of cl.exe, one that both have, or another generator expression
+		elseif(option MATCHES "^(/|-[DUI]|\\$)")
 			set(translated "${option}")
+
+		# the argument of the option in front of it
+		elseif(option MATCHES "^[^-]")
+			if(NOT is_dropped)
+				set(translated "${option}")
+			endif()
 
 		elseif(option MATCHES "^-O[0g]$")
 			set(translated /Od)
@@ -117,6 +194,9 @@ function(px4_msvc_translate_options out_var)
 		elseif(option STREQUAL "-Wno-error")
 			set(translated /WX-)
 
+		elseif(option STREQUAL "-w")
+			set(translated /w)
+
 		elseif(option STREQUAL "-fsanitize=address")
 			set(translated /fsanitize=address)
 
@@ -124,7 +204,7 @@ function(px4_msvc_translate_options out_var)
 			# part of /W4, set by CMAKE_MSVC_DEBUG_INFORMATION_FORMAT, always the case
 
 		elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-			if(option MATCHES "^-W")
+			if(option MATCHES "^-[WQ]")
 				set(translated "${option}")
 			elseif(option MATCHES "^-[fm]")
 				set(translated "/clang:${option}")
@@ -140,9 +220,13 @@ function(px4_msvc_translate_options out_var)
 			endif()
 		endif()
 
-		foreach(item IN LISTS translated)
-			list(APPEND result "${before}${item}${after}")
-		endforeach()
+		if(option MATCHES "^-" AND NOT is_forced_include)
+			string(COMPARE EQUAL "${translated}" "" is_dropped)
+		endif()
+
+		if(NOT "${before}${translated}${after}" STREQUAL "")
+			list(APPEND result "${before}${translated}${after}")
+		endif()
 	endforeach()
 
 	set(${out_var} "${result}" PARENT_SCOPE)
@@ -176,13 +260,19 @@ function(px4_msvc_translate_targets directory)
 		# options of single source files
 		get_property(sources TARGET ${target} PROPERTY SOURCES)
 		get_property(source_dir TARGET ${target} PROPERTY SOURCE_DIR)
+		get_property(binary_dir TARGET ${target} PROPERTY BINARY_DIR)
 
 		foreach(source IN LISTS sources)
-			get_filename_component(source "${source}" ABSOLUTE BASE_DIR ${source_dir})
-
-			# generated files and generator expressions have none
-			if(NOT EXISTS "${source}")
+			if(source MATCHES "^\\$<")
 				continue()
+			endif()
+
+			if(NOT IS_ABSOLUTE "${source}")
+				if(EXISTS "${source_dir}/${source}")
+					set(source "${source_dir}/${source}")
+				else()
+					set(source "${binary_dir}/${source}") # a generated file
+				endif()
 			endif()
 
 			foreach(property COMPILE_OPTIONS COMPILE_FLAGS)

@@ -85,20 +85,16 @@ using namespace fallback;
 	namespace fallback { extern Missing name; } \
 	static_assert(std::is_same<decltype(name), fallback::Missing>::value, #name " must not be defined. " reason)
 
-namespace
-{
-
-// Arguments of the right types. Nothing here is ever called
-char *text;
-char **texts;
-const char *constant;
-int *numbers;
-size_t size;
-pthread_attr_t *attributes;
-void *memory;
-void **memories;
-
-} // namespace
+// Arguments of the right types. Nothing here is ever called, so they are not defined anywhere
+extern char *text;
+extern char **texts;
+extern const char *constant;
+extern int number;
+extern int *numbers;
+extern size_t size;
+extern pthread_attr_t *attributes;
+extern void *memory;
+extern void **memories;
 
 ABSENT(fork, (), "Windows cannot copy a process");
 ABSENT(_Fork, (), "Windows cannot copy a process");
