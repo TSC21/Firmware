@@ -51,7 +51,6 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <exception>
 #include <mutex>
 
 #include <dirent.h>
@@ -610,7 +609,6 @@ void *call_entry(Thread &thread)
 		return thread.entry(thread.argument);
 
 	} catch (...) {
-		border::log_exception();
 		abort();
 	}
 
@@ -763,7 +761,12 @@ namespace
 
 extern "C" void exit(int) { end_px4("PX4 has ended"); }
 
-extern "C" void abort() { end_px4("PX4 has aborted"); }
+/** Also after an exception that nobody has caught */
+extern "C" void abort()
+{
+	border::log_exception();
+	end_px4("PX4 has aborted");
+}
 
 namespace border
 {
@@ -776,10 +779,6 @@ int open(const Settings &new_settings)
 	if (work_dir < 0) {
 		return errno;
 	}
-
-#if !defined(__APPLE__)
-	std::set_terminate([] { log_exception(); abort(); }); // the library has a C++ runtime of its own
-#endif
 
 	open_log(settings);
 	stdout = open_output(outputs[0]);

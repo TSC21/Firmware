@@ -46,7 +46,6 @@
 #include <px4_posix/threads.h>
 
 #include <algorithm>
-#include <exception>
 
 #include <errno.h>
 #include <signal.h>
@@ -83,9 +82,10 @@ std::string get_name(pthread_t thread)
 	return name;
 }
 
-/** PX4 ends, the program goes on: exit(), abort() or a signal that nobody handles */
+/** PX4 ends, the program goes on: exit(), abort(), an exception that nobody catches or a signal that nobody handles */
 [[noreturn]] void end_px4(void *, int status)
 {
+	border::log_exception();
 	border::log(status == 128 + SIGABRT ? "PX4 has aborted" : "PX4 has ended");
 
 	if (settings.ended) {
@@ -102,13 +102,6 @@ std::string get_name(pthread_t thread)
 	px4_posix_end_thread(); // not reached
 }
 
-/** In place of the function of the C++ runtime, which calls abort() of the C runtime and ends the program */
-[[noreturn]] void terminate()
-{
-	border::log_exception();
-	px4_posix_abort();
-}
-
 } // namespace
 
 namespace border
@@ -121,7 +114,6 @@ int open(const Settings &new_settings)
 
 	settings = new_settings;
 	px4_posix_set_host(&host);
-	std::set_terminate(terminate);
 
 	for (std::string &variable : settings.environment) {
 		variables.push_back(&variable[0]);

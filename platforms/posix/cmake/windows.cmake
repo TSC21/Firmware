@@ -224,7 +224,8 @@ function(px4_windows_nested_project out_var)
 	# It chooses its transports by the name of the system. PX4 works with the descriptors of those for POSIX
 	set(include_file ${CMAKE_CURRENT_BINARY_DIR}/posix_system.cmake)
 	file(WRITE ${include_file} "set(CMAKE_SYSTEM_NAME POSIX)\n")
-	set(args CMAKE_ARGS -DCMAKE_PROJECT_microxrcedds_client_INCLUDE=${include_file})
+	set(args CMAKE_ARGS -DCMAKE_PROJECT_microxrcedds_client_INCLUDE=${include_file}
+		-DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=${CMAKE_MSVC_RUNTIME_LIBRARY})
 
 	# A generator based on make. This project configures itself again in the directory it is building in. Ninja
 	# keeps its log there open, which that second configure replaces, and Windows refuses to replace an open file.

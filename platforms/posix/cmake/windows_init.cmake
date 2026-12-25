@@ -63,6 +63,10 @@ endforeach()
 # which one process must not mix.
 if(NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY)
 	set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+
+	if(CONFIG_BOARD_EMBED)
+		set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded") # each vehicle in a program has a runtime of its own
+	endif()
 endif()
 
 # Debug information inside the object files, as with GCC: ccache can't cache a shared .pdb. The
