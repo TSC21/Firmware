@@ -92,6 +92,17 @@ bool is_loopback(const sockaddr *address)
 	return address->sa_family == AF_INET6 && IN6_IS_ADDR_LOOPBACK(&reinterpret_cast<const sockaddr_in6 *>(address)->sin6_addr);
 }
 
+/** The IPv4 address in an address: 127.0.0.1 also in ::ffff:127.0.0.1. Null if there is none. */
+IN_ADDR *ipv4_in(sockaddr *address)
+{
+	if (address->sa_family == AF_INET) {
+		return &reinterpret_cast<sockaddr_in *>(address)->sin_addr;
+	}
+
+	IN6_ADDR &ipv6 = reinterpret_cast<sockaddr_in6 *>(address)->sin6_addr;
+	return IN6_IS_ADDR_V4MAPPED(&ipv6) ? reinterpret_cast<IN_ADDR *>(&ipv6.s6_addr[12]) : nullptr;
+}
+
 } // namespace
 
 class InternetSocket final : public Socket
@@ -148,6 +159,7 @@ private:
 
 	bool is_stream() const { return type == SOCK_STREAM; }
 	int check_address(const sockaddr *address, unsigned int length) const;
+	const sockaddr *destination(const sockaddr *address, unsigned int length, Address &room);
 	int leave_peer();
 	void settle_connection();
 
@@ -212,6 +224,43 @@ int InternetSocket::check_address(const sockaddr *address, unsigned int length) 
 	}
 
 	return length < (domain == AF_INET6 ? sizeof(sockaddr_in6) : sizeof(sockaddr_in)) ? fail(EINVAL) : 0;
+}
+
+/**
+ * Where an address leads to. 0.0.0.0 and :: are this computer, and PX4 connects to a simulator with them, but
+ * Winsock refuses both. As on Linux, 0.0.0.0 is the address that the socket itself is bound to, if there is one,
+ * and otherwise 127.0.0.1. :: is ::1, or ::ffff:127.0.0.1 for a socket that is bound to an address of IPv4.
+ *
+ * @param address has passed check_address()
+ * @param room for the address if it is another one
+ */
+const sockaddr *InternetSocket::destination(const sockaddr *address, unsigned int length, Address &room)
+{
+	std::copy_n(reinterpret_cast<const unsigned char *>(address), std::min<size_t>(length, sizeof(room.bytes)), room.bytes);
+	IN_ADDR *const ipv4 = ipv4_in(room.get());
+	IN6_ADDR &ipv6 = reinterpret_cast<sockaddr_in6 *>(room.get())->sin6_addr;
+	const bool has_zeros = ipv4 ? ipv4->s_addr == INADDR_ANY : IN6_IS_ADDR_UNSPECIFIED(&ipv6);
+
+	// Without a port, zeros end the association of a datagram socket. The port is at the same place in both families
+	if (!has_zeros || reinterpret_cast<const sockaddr_in *>(address)->sin_port == 0) {
+		return address;
+	}
+
+	Address own{};
+	const IN_ADDR *const own_ipv4 = own_address(own) == 0 ? ipv4_in(own.get()) : nullptr;
+
+	if (ipv4) {
+		ipv4->s_addr = own_ipv4 && own_ipv4->s_addr != INADDR_ANY ? own_ipv4->s_addr : htonl(INADDR_LOOPBACK);
+
+	} else if (own_ipv4) {
+		ipv6 = reinterpret_cast<const sockaddr_in6 *>(own.get())->sin6_addr;
+		ipv4_in(room.get())->s_addr = htonl(INADDR_LOOPBACK);
+
+	} else {
+		ipv6 = IN6ADDR_LOOPBACK_INIT;
+	}
+
+	return room.get();
 }
 
 int InternetSocket::bind(const sockaddr *address, unsigned int length)
@@ -323,6 +372,8 @@ int InternetSocket::connect(const sockaddr *address, unsigned int length)
 		return -1;
 	}
 
+	Address room;
+	address = destination(address, length, room);
 	const Use use(*this);
 
 	if (is_stream() && is_loopback(address)) {
@@ -520,6 +571,8 @@ ssize_t InternetSocket::send(const void *buffer, size_t count, int send_flags, c
 		return -1;
 	}
 
+	Address room;
+	receiver = receiver ? destination(receiver, length, room) : nullptr;
 	const Use use(*this);
 	const char *const data = static_cast<const char *>(buffer);
 	const int size = static_cast<int>(count);
