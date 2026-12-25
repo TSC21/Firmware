@@ -132,6 +132,11 @@ endif
 
 SRC_DIR := $(shell dirname "$(realpath $(lastword $(MAKEFILE_LIST)))")
 
+# Windows: make and the programs of the shell encode letters outside ASCII in different ways
+ifeq ($(OS)$(wildcard $(SRC_DIR)/Makefile),Windows_NT)
+    $(error The toolchain does not work in a directory with special characters. Move PX4 to another one, for example C:\px4)
+endif
+
 # check if replay env variable is set & set build dir accordingly
 ifdef replay
 	BUILD_DIR_SUFFIX := _replay
