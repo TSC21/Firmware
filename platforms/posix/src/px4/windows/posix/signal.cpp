@@ -347,6 +347,8 @@ BOOL WINAPI on_console_event(DWORD event)
 	return TRUE;
 }
 
+LPTOP_LEVEL_EXCEPTION_FILTER runtime_filter = nullptr; ///< of the C runtime: std::terminate() for an exception that nobody catches
+
 /** Faults that nobody else has handled, on the thread that caused them. */
 LONG WINAPI on_fault(EXCEPTION_POINTERS *exception)
 {
@@ -418,7 +420,7 @@ LONG WINAPI on_fault(EXCEPTION_POINTERS *exception)
 		break;
 
 	default:
-		return EXCEPTION_CONTINUE_SEARCH;
+		return runtime_filter ? runtime_filter(exception) : EXCEPTION_CONTINUE_SEARCH;
 	}
 
 	// Without a lock, which this thread may own. A fault cannot wait, so if the signal is blocked, for example
@@ -443,7 +445,7 @@ void connect_to_windows()
 
 	if (!px4_posix_get_host() && !connected.exchange(true)) {
 		SetConsoleCtrlHandler(on_console_event, TRUE);
-		SetUnhandledExceptionFilter(on_fault);
+		runtime_filter = SetUnhandledExceptionFilter(on_fault);
 		signal(SIGABRT, on_abort);
 	}
 }
