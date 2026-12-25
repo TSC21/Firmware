@@ -1,0 +1,36 @@
+name: The debugging section, typed into a window
+
+# Fork only. LANES=debug-session.yml EXTRA="debug_session.ps1 Keyboard.cs" tools/win-build tech-writer-debug COMMIT gcc
+
+on:
+  push:
+    branches: ['ci/build-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PX4_SBOM_DISABLE: 1
+
+jobs:
+  debug:
+    name: lldb
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - run: |
+          New-Item -ItemType Junction C:\px4 -Target $env:GITHUB_WORKSPACE | Out-Null # the folder of the page
+          irm -useb https://pixi.sh/install.ps1 | iex
+          "$env:USERPROFILE\.pixi\bin" | Add-Content $env:GITHUB_PATH
+      - run: pixi run -m Tools\setup\windows powershell -NoLogo -Command 'make px4_sitl_sih'
+      - run: C:\px4\Tools\ci\probe\debug_session.ps1
+        timeout-minutes: 12
