@@ -102,7 +102,8 @@ class PseudoConsole
 public:
 	struct Step {
 		const char *prompt;
-		std::string keys; ///< nothing: the window becomes larger
+		std::string keys; ///< nothing: the window becomes larger, or closes
+		bool closes = false;
 	};
 
 	PseudoConsole()
@@ -133,7 +134,7 @@ public:
 
 	~PseudoConsole()
 	{
-		_close(_console);
+		close();
 		_reader.join();
 		CloseHandle(_keyboard);
 		CloseHandle(_screen);
@@ -183,7 +184,10 @@ public:
 			Sleep(200); // the child is in its read() by then
 			DWORD written;
 
-			if (steps[step].keys.empty()) {
+			if (steps[step].closes) {
+				close();
+
+			} else if (steps[step].keys.empty()) {
 				_resize(_console, COORD{120, 40});
 
 			} else {
@@ -207,6 +211,14 @@ public:
 	}
 
 private:
+	void close()
+	{
+		if (_console) {
+			_close(_console);
+			_console = nullptr;
+		}
+	}
+
 	using Create = HRESULT(WINAPI *)(COORD, HANDLE, HANDLE, DWORD, void **);
 	using Resize = HRESULT(WINAPI *)(void *, COORD);
 	using Close = void (WINAPI *)(void *);
@@ -433,6 +445,40 @@ TEST(WindowsConsole, MakesSignalsAndChangesItsSize)
 	EXPECT_EQ(console.run("console_signals", {{"drop>", "ab\x03"}, {"rest>", "cd\r"}, {"keep>", "ab\x03"}, {"rest>", "cd\r"}, {"key>", "\x03"}, {"resize>", ""}}),
 	0)
 			<< "is the line of the first check that failed\n" << console.output();
+}
+
+CHILD(console_closes)
+{
+	// GIVEN: a program that sets its terminal back before it ends, as the shell of px4 does
+	Findings findings;
+	termios first;
+	struct sigaction action {};
+	action.sa_handler = [](int signal) { console_signal = signal; };
+	CHECK_IN_CHILD(sigaction(SIGHUP, &action, nullptr) == 0);
+	CHECK_IN_CHILD(tcgetattr(STDIN_FILENO, &first) == 0);
+	termios settings = first;
+	settings.c_lflag &= ~(ICANON | ECHO);
+	CHECK_IN_CHILD(tcsetattr(STDIN_FILENO, TCSANOW, &settings) == 0);
+
+	// WHEN: the window closes
+	say("pxh> ");
+	errno = 0;
+	char key;
+	CHECK_IN_CHILD(read(STDIN_FILENO, &key, 1) == -1 && errno == EINTR && console_signal == SIGHUP);
+	tcsetattr(STDIN_FILENO, TCSANOW, &first); // fails if the console is gone already
+	return findings.result();
+}
+
+TEST(WindowsConsole, LetsAProgramEndWhenItsWindowCloses)
+{
+	PseudoConsole console;
+
+	if (!console.available() || wine_version() == 9) {
+		GTEST_SKIP() << "no pseudo console. That of Wine 9 does not start programs in it";
+	}
+
+	// THEN: the program ends by itself. Windows ends it after five seconds with 0xc000013a
+	EXPECT_EQ(console.run("console_closes", {{"pxh>", "", true}}), 0) << "is the line of the first check that failed, or a code of Windows";
 }
 
 CHILD(without_console)
