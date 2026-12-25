@@ -1,0 +1,46 @@
+name: Facts for the guide
+
+# Fork only. LANES=guide-facts.yml EXTRA="guide_facts.ps1 mini_sim.py" tools/win-build docs COMMIT gcc
+# Checks what the devguide says about Windows and nobody has seen yet, with the commands as it prints them.
+
+on:
+  push:
+    branches: ['ci/build-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PX4_SBOM_DISABLE: 1
+
+jobs:
+  facts:
+    name: ${{ matrix.toolchain }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy: {fail-fast: false, matrix: {toolchain: [gcc, msvc]}}
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      # What the lanes of tools/win-build have saved; this workflow saves nothing
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            Tools/setup/windows/.pixi
+            ~/AppData/Local/ccache
+          key: none
+          restore-keys: px4-lanes-${{ fromJSON('{"gcc":"gcc","msvc":"cl","clang":"clang-cl"}')[matrix.toolchain] }}-
+      - run: Tools\ci\probe\guide_facts.ps1 -Toolchain ${{ matrix.toolchain }}
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: guide-facts-${{ matrix.toolchain }}
+          path: guide-facts
+          if-no-files-found: ignore
