@@ -79,7 +79,7 @@ public:
 
 	ssize_t read(void *buffer, size_t count) override
 	{
-		const LockGuard guard(_link->lock); // so that what available() reports is still there when it is read
+		const LockGuard guard(_reading); // so that what available() reports is still there when it is read
 		const int64_t available = this->available();
 
 		if (available <= 0) {
@@ -163,6 +163,7 @@ private:
 
 	const HANDLE _handle;
 	const std::shared_ptr<Link> _link;
+	SRWLOCK _reading = SRWLOCK_INIT; ///< with that of the link, a thread that reads in a loop would hold up the writer
 	std::atomic<Mode> _mode{Mode::unknown};
 };
 
