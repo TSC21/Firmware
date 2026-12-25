@@ -105,7 +105,7 @@ jobs:
     needs: cross
     if: ${{ !cancelled() && needs.cross.outputs.all }}
     runs-on: windows-2022 # with Visual Studio 2022
-    timeout-minutes: 45
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -163,6 +163,12 @@ jobs:
           pixi run --locked -m Tools\setup\windows -e $env:ENVIRONMENT
           ctest --build-and-test platforms\posix\test\conformance build\conformance --build-generator Ninja
           --build-options -DCMAKE_BUILD_TYPE=Release --test-command ctest -j 4 --output-on-failure
+
+      # With the conformance suite once more, as a part of PX4's build
+      - name: Run PX4's unit tests
+        if: env.ALL_TESTS == 'true' && matrix.toolchain == 'gcc'
+        timeout-minutes: 60
+        run: pixi run --locked -m Tools\setup\windows -e $env:ENVIRONMENT make tests
 
       - name: Say where to get help
         if: failure()
