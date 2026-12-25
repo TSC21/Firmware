@@ -58,7 +58,6 @@ Bell::~Bell()
 {
 	if (_timer) {
 		CloseHandle(_timer);
-		_timer = nullptr; // the one of `last_thread` may be used once more
 	}
 }
 
@@ -92,15 +91,15 @@ DWORD Bell::wait(uint32_t seen, const Deadline &deadline, const HANDLE *objects,
 		return count;
 	}
 
-	if (!_timer) {
+	if (!_timer && _uses_timer) {
 		// Wine accepts the flag and ignores it, its timers are precise anyway
 		_timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+	}
 
-		if (!_timer) { // Windows is out of memory: look again every millisecond
-			Sleep(1);
-			const DWORD result = count ? WaitForMultipleObjects(count, objects, FALSE, 0) : WAIT_TIMEOUT;
-			return result == WAIT_TIMEOUT ? count : result;
-		}
+	if (!_timer) { // also if Windows is out of memory: look again every millisecond
+		Sleep(1);
+		const DWORD result = count ? WaitForMultipleObjects(count, objects, FALSE, 0) : WAIT_TIMEOUT;
+		return result == WAIT_TIMEOUT ? count : result;
 	}
 
 	if (deadline.ns != NEVER.ns) {

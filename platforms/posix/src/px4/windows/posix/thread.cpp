@@ -98,11 +98,10 @@ Thread *unused = nullptr;     ///< records of threads that are gone
 pthread_t last_id = 0;
 std::atomic<int> alive{1};    ///< threads of the program: the main thread and those of pthread_create()
 
-// After px4_posix_release_threads() nothing is registered with Windows any more. Destructors of static
-// objects may still call the layer, all on the thread that unloads the library, and use one record. The
-// next pthread_create() ends this state
-std::atomic<bool> is_released{false};
-Thread last_thread;
+// After px4_posix_release_threads() Windows holds nothing for the layer any more. Destructors of static
+// objects may still call it, all on the thread that unloads the library, and share this record. It has
+// no destructor and no timer, because nobody knows who uses it last. The next pthread_create() ends that
+std::atomic<Thread *> last_thread{nullptr};
 
 DWORD main_thread_id()
 {
@@ -363,8 +362,8 @@ unsigned __stdcall run(void *record)
 
 Thread &current()
 {
-	if (is_released.load(std::memory_order_relaxed)) {
-		return last_thread;
+	if (Thread *last = last_thread.load(std::memory_order_relaxed)) {
+		return *last;
 	}
 
 	Thread *self = static_cast<Thread *>(TlsGetValue(record_index()));
@@ -431,7 +430,7 @@ int create(pthread_t *id, const pthread_attr_t &attr, void *(*start)(void *), vo
 		return EPERM; // px4_task_spawn_cmd() tries again without attributes, as on Linux without the privilege
 	}
 
-	is_released.store(false);
+	last_thread.store(nullptr);
 	const Thread &self = current();
 	Thread *created = new_record();
 
@@ -648,9 +647,12 @@ int px4_posix_get_threads(pthread_t *ids, int count)
 
 void px4_posix_release_threads(void)
 {
+	alignas(Thread) static unsigned char memory[sizeof(Thread)];
 	stop_timers();
 	destroy_thread_local_objects(current());
-	is_released.store(true);
+	Thread *last = new (memory) Thread;
+	last->bell.use_no_timer();
+	last_thread.store(last);
 	FlsFree(fls_index.exchange(FLS_OUT_OF_INDEXES)); // calls foreign_thread_ends() for the threads of the host
 	TlsFree(tls_index.exchange(TLS_OUT_OF_INDEXES));
 
@@ -1033,7 +1035,7 @@ int pthread_setspecific(pthread_key_t key, const void *value)
 
 static void destroy_objects_of_exiting_thread()
 {
-	if (!is_released) {
+	if (!last_thread.load()) {
 		destroy_thread_local_objects(current());
 	}
 }

@@ -123,6 +123,9 @@ public:
 
 	uint32_t news() const { return _news.load(); }
 
+	/** For a thread that nobody waits for, so that nobody can close the timer. */
+	void use_no_timer() { _uses_timer = false; }
+
 	/**
 	 * Blocks until ring(), a signalled object or the deadline. Can return without any of them.
 	 *
@@ -137,6 +140,7 @@ private:
 	std::atomic<uint32_t> _news{0};
 	std::atomic<bool> _on_timer{false};
 	HANDLE _timer{nullptr}; ///< high-resolution timer, created by the first wait that needs it
+	bool _uses_timer{true};
 };
 
 /** A signal that has been sent and not delivered yet. Guarded by the lock in signal.cpp. */
