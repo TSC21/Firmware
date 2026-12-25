@@ -79,7 +79,7 @@ ifeq ($(OS),Windows_NT)
     ifneq ($(word 2,$(CONDA_PREFIX)),)
         $(error The toolchain does not work in a folder with spaces. Move PX4 to another one, for example C:\px4)
     endif
-    ifneq ($(shell sh -c "find Makefile"),Makefile)
+    ifeq ($(word 2,$(shell sh -c "find Makefile && command -v cmake")),)
         $(error No toolchain in this window. Run "pixi run -m Tools\setup\windows powershell", see https://docs.px4.io/main/en/dev_setup/dev_env_windows_native)
     endif
 endif
