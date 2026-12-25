@@ -67,35 +67,22 @@ set_property(TARGET pthread PROPERTY INTERFACE_LINK_LIBRARIES px4_windows_posix)
 #
 function(px4_windows_add_flags)
 
-	add_compile_definitions(
-		__PX4_WINDOWS
-		_USE_MATH_DEFINES # M_PI
-
-		# for the libraries that include <windows.h>. PX4 does not
-		_WIN32_WINNT=0x0A00 # Windows 10
-		NOGDI
-		NOMINMAX
-		WIN32_LEAN_AND_MEAN
-	)
-
-	# <windows.h> has other spellings in the libraries PX4 builds, and Linux tells them apart
-	if(NOT CMAKE_HOST_WIN32)
-		file(CONFIGURE OUTPUT ${PX4_BINARY_DIR}/windows_headers/Windows.h CONTENT "#include <windows.h>\n")
-		include_directories(SYSTEM ${PX4_BINARY_DIR}/windows_headers)
-	endif()
+	add_compile_definitions(__PX4_WINDOWS)
 
 	if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
 		add_compile_definitions(_CRT_SECURE_NO_WARNINGS) # advice to use functions that only Microsoft has
 
 	else()
-		add_compile_definitions(
-			_GNU_SOURCE
-			__USE_MINGW_ANSI_STDIO=1 # printf() with the C99 formats
-		)
 		add_compile_options(-mno-ms-bitfields) # bit-fields of packed structs as on Linux
 
 		# programs and modules run without the DLLs of the compiler
 		add_link_options(-static)
+	endif()
+
+	# To GCC for Windows, "printf" means the formats of msvcrt.dll, which has no %zu. PX4's log functions
+	# print with the POSIX layer. "gnu_printf" are the formats of ISO C
+	if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+		add_compile_definitions(__printf__=__gnu_printf__)
 	endif()
 
 	# The warning level comes from px4_add_common_flags(), see windows_msvc_options.cmake
@@ -122,10 +109,13 @@ function(px4_windows_add_flags)
 		)
 	endif()
 
-	# The POSIX layer. Every source file sees its headers in front of those of the compiler.
+	# The POSIX layer. Every source file sees its headers in front of those of the compiler. The folders are
+	# written out, because the build of Micro-XRCE-DDS-Client gets the include folders of PX4 as options
 	add_subdirectory(${PX4_SOURCE_DIR}/platforms/posix/src/px4/windows ${PX4_BINARY_DIR}/platforms/posix/src/px4/windows)
-	include_directories(BEFORE SYSTEM $<TARGET_PROPERTY:px4_windows_posix,INTERFACE_INCLUDE_DIRECTORIES>)
-	add_compile_definitions($<TARGET_PROPERTY:px4_windows_posix,INTERFACE_COMPILE_DEFINITIONS>)
+	get_target_property(include_dirs px4_windows_posix INTERFACE_INCLUDE_DIRECTORIES)
+	get_target_property(definitions px4_windows_posix INTERFACE_COMPILE_DEFINITIONS)
+	include_directories(BEFORE SYSTEM ${include_dirs})
+	add_compile_definitions(${definitions})
 
 endfunction()
 
@@ -140,14 +130,11 @@ endfunction()
 #
 function(px4_windows_configure_executable target)
 
-	set(root ${PX4_SOURCE_DIR}/platforms/posix/src/px4/windows)
-
-	# the shell that runs the startup scripts
-	file(GLOB shell_sources CONFIGURE_DEPENDS ${root}/shell/*.cpp)
-	target_sources(${target} PRIVATE ${shell_sources})
+	set(source_dir ${PX4_SOURCE_DIR}/platforms/posix/src/px4/windows/px4)
+	target_sources(${target} PRIVATE ${source_dir}/arguments.cpp ${source_dir}/startup_script.cpp)
+	target_link_libraries(${target} PRIVATE px4_shell)
 
 	if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
-		target_sources(${target} PRIVATE ${root}/px4.manifest)
 		set_target_properties(${target} PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 
 		# the modules loaded at run time also use these, which come from a static library
@@ -159,8 +146,6 @@ function(px4_windows_configure_executable target)
 		target_link_options(${target} PRIVATE LINKER:/Brepro LINKER:/INCREMENTAL:NO LINKER:/OPT:REF LINKER:/OPT:ICF)
 
 	else()
-		target_sources(${target} PRIVATE ${root}/px4.rc)
-		set_source_files_properties(${root}/px4.rc PROPERTIES OBJECT_DEPENDS ${root}/px4.manifest)
 		target_link_options(${target} PRIVATE LINKER:--export-all-symbols)
 
 		# ld reads every static library once, and those of PX4 need each other
@@ -209,24 +194,44 @@ endfunction()
 
 #=============================================================================
 #
-#	px4_windows_make_generator
+#	px4_windows_nested_project
 #
-#	ExternalProject_Add() arguments that select a generator based on make for
-#	a nested project. The build of Micro-XRCE-DDS-Client configures itself again
-#	in the directory it is building in. Ninja keeps its log there open, which
-#	that second configure replaces, and Windows refuses to replace an open file.
+#	What the nested build of Micro-XRCE-DDS-Client needs to use the POSIX layer.
 #
 #	Usage:
-#		px4_windows_make_generator(<out-var>)
+#		px4_windows_nested_project(<out-var> <flags-var>...)
 #
-function(px4_windows_make_generator out_var)
+#	Input:
+#		flags-var	: variables with compiler flags, gets the definitions of the layer
+#
+#	Output:
+#		out-var		: arguments for ExternalProject_Add()
+#
+function(px4_windows_nested_project out_var)
 
-	if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
-		set(${out_var} CMAKE_GENERATOR "NMake Makefiles" PARENT_SCOPE)
-	else()
-		find_program(PX4_MINGW_MAKE NAMES mingw32-make make REQUIRED)
-		set(${out_var} CMAKE_GENERATOR "MinGW Makefiles" CMAKE_ARGS -DCMAKE_MAKE_PROGRAM=${PX4_MINGW_MAKE} PARENT_SCOPE)
+	get_target_property(definitions px4_windows_posix INTERFACE_COMPILE_DEFINITIONS)
+	list(TRANSFORM definitions PREPEND "-D")
+	string(JOIN " " definitions ${definitions})
+
+	foreach(flags_var ${ARGN})
+		string(REPLACE "/DWIN32" "" flags "${${flags_var}}") # a default of CMake
+		set(${flags_var} "${flags} ${definitions} -UWIN32" PARENT_SCOPE) # the name by which it chooses the clock of Windows
+	endforeach()
+
+	set(args CMAKE_ARGS -DCMAKE_PROJECT_microxrcedds_client_INCLUDE=${PX4_SOURCE_DIR}/platforms/posix/cmake/windows_posix_project.cmake)
+
+	# A generator based on make. This project configures itself again in the directory it is building in. Ninja
+	# keeps its log there open, which that second configure replaces, and Windows refuses to replace an open file.
+	if(CMAKE_HOST_WIN32)
+		if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+			list(APPEND args CMAKE_GENERATOR "NMake Makefiles")
+		else()
+			find_program(PX4_MINGW_MAKE NAMES mingw32-make make REQUIRED)
+			list(APPEND args -DCMAKE_MAKE_PROGRAM=${PX4_MINGW_MAKE} CMAKE_GENERATOR "MinGW Makefiles")
+		endif()
 	endif()
+
+	set(${out_var} ${args} PARENT_SCOPE)
 
 endfunction()
 

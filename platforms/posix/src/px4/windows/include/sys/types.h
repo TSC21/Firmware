@@ -85,5 +85,7 @@ typedef unsigned char u_char;
 typedef unsigned short u_short;
 typedef unsigned int u_int;
 typedef unsigned long u_long;
+typedef unsigned short ushort;
+typedef unsigned int uint;
 
 #include <px4_posix/threads.h> // clockid_t, timer_t and the pthread types

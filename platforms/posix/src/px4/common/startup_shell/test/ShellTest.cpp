@@ -44,6 +44,7 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
@@ -445,7 +446,7 @@ TEST_F(ShellTest, TheStopFlagEndsAScript)
 		// GIVEN: a script that does not end by itself
 		std::atomic<bool> stop{false};
 		Host host;
-		host.stop = &stop;
+		host.stop = [&stop] { return stop.load(); };
 		Shell shell(host);
 		std::thread thread([&stop] {
 			std::this_thread::sleep_for(std::chrono::milliseconds(100));

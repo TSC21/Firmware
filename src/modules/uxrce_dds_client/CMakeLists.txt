@@ -85,9 +85,9 @@ else()
 	set(microxrceddsclient_library ${CMAKE_CURRENT_BINARY_DIR}/${lib_dir}/${CMAKE_STATIC_LIBRARY_PREFIX}microxrcedds_client${CMAKE_STATIC_LIBRARY_SUFFIX})
 	set(microcdr_library ${CMAKE_CURRENT_BINARY_DIR}/${lib_dir}/${CMAKE_STATIC_LIBRARY_PREFIX}microcdr${CMAKE_STATIC_LIBRARY_SUFFIX})
 
-	set(microxrceddsclient_generator)
-	if(WIN32 AND CMAKE_HOST_WIN32)
-		px4_windows_make_generator(microxrceddsclient_generator)
+	set(microxrceddsclient_windows_args)
+	if(WIN32)
+		px4_windows_nested_project(microxrceddsclient_windows_args c_flags_with_includes cxx_flags_with_includes)
 	endif()
 
 	include(ExternalProject)
@@ -96,7 +96,7 @@ else()
 		PREFIX      ${microxrceddsclient_build_dir}
 		SOURCE_DIR  ${microxrceddsclient_src_dir}
 		INSTALL_DIR ${CMAKE_CURRENT_BINARY_DIR}
-		${microxrceddsclient_generator}
+		${microxrceddsclient_windows_args}
 		CMAKE_CACHE_ARGS
 			-DCMAKE_CXX_COMPILER:FILEPATH=${CMAKE_CXX_COMPILER}
 			-DCMAKE_C_COMPILER:FILEPATH=${CMAKE_C_COMPILER}

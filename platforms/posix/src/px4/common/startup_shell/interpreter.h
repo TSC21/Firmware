@@ -42,6 +42,7 @@
 #include "parser.h"
 #include "shell.h"
 
+#include <atomic>
 #include <mutex>
 #include <pthread.h>
 #include <sys/types.h>
@@ -94,7 +95,7 @@ public:
 
 	void keep(std::shared_ptr<Thread> thread);
 
-	bool has_to_end() const { return abandoned || (host.stop != nullptr && *host.stop); }
+	bool has_to_end() const { return abandoned || (host.stop && host.stop()); }
 
 	const Host host;
 	const Streams streams;

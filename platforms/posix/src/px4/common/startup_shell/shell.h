@@ -47,7 +47,6 @@
 
 #pragma once
 
-#include <atomic>
 #include <functional>
 #include <memory>
 #include <string>
@@ -70,8 +69,8 @@ struct Host {
 	 */
 	std::function<bool(const Words &words, int output, int &status)> run_command;
 
-	/** Ends a script when it becomes true, for example in a signal handler. */
-	const std::atomic<bool> *stop{nullptr};
+	/** Ends a script when it returns true. The shell asks between commands and while it waits. */
+	std::function<bool()> stop;
 };
 
 struct Streams {

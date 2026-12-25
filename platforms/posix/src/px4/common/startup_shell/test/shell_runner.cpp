@@ -42,6 +42,7 @@
 
 #include "../shell.h"
 
+#include <atomic>
 #include <csignal>
 #include <unistd.h>
 
@@ -65,6 +66,6 @@ int main(int argc, char *argv[])
 
 	px4_shell::Host host;
 	host.run_command = run_fake_px4;
-	host.stop = &stop;
+	host.stop = [] { return stop.load(); };
 	return argc < 2 ? 2 : px4_shell::Shell(host).run_script(words[1], {words.begin() + 2, words.end()}, environment);
 }

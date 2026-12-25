@@ -127,14 +127,14 @@ __BEGIN_DECLS
 
 __EXPORT extern const char *__px4_log_level_str[_PX4_LOG_LEVEL_PANIC + 1];
 __EXPORT void px4_log_modulename(int level, const char *moduleName, const char *fmt, ...)
-__attribute__((format(printf, 3, 4)));
+__attribute__((format(__printf__, 3, 4)));
 __EXPORT void px4_log_modulename_va(int level, const char *moduleName, const char *fmt, va_list args)
-__attribute__((format(printf, 3, 0)));
-__EXPORT void px4_log_info(const char *moduleName, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
-__EXPORT void px4_log_warn(const char *moduleName, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
-__EXPORT void px4_log_error(const char *moduleName, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+__attribute__((format(__printf__, 3, 0)));
+__EXPORT void px4_log_info(const char *moduleName, const char *fmt, ...) __attribute__((format(__printf__, 2, 3)));
+__EXPORT void px4_log_warn(const char *moduleName, const char *fmt, ...) __attribute__((format(__printf__, 2, 3)));
+__EXPORT void px4_log_error(const char *moduleName, const char *fmt, ...) __attribute__((format(__printf__, 2, 3)));
 __EXPORT void px4_log_raw(int level, const char *fmt, ...)
-__attribute__((format(printf, 2, 3)));
+__attribute__((format(__printf__, 2, 3)));
 __EXPORT void px4_log_history(FILE *out);
 
 #if __GNUC__
