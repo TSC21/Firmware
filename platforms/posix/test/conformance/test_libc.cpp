@@ -541,7 +541,7 @@ TEST(Sorting, OrdersAndFinds)
 	qsort_r(numbers, 6, sizeof(int), [](const void *a, const void *b, void *factor) {
 		return *static_cast<int *>(factor) * (*static_cast<const int *>(a) - *static_cast<const int *>(b));
 	}, &direction);
-	EXPECT_TRUE(std::is_sorted(numbers, numbers + 6, std::greater<int>()));
+	EXPECT_TRUE(std::is_sorted(numbers, numbers + 6, std::greater<>()));
 #endif
 }
 
@@ -581,9 +581,10 @@ TEST(Options, AreReadOneByOne)
 {
 	const auto parse = [](std::vector<std::string> arguments, const char *letters) {
 		std::vector<char *> argv;
+		argv.reserve(arguments.size());
 
 		for (std::string &argument : arguments) {
-			argv.push_back(&argument[0]);
+			argv.push_back(argument.data());
 		}
 
 		argv.push_back(nullptr);
@@ -613,7 +614,7 @@ TEST(Options, AreReadOneByOne)
 
 	// THEN: a mistake is reported unless that is switched off
 	opterr = 1;
-	EXPECT_NE(errors_of([&] { parse({"px4", "-x"}, "d"); }).find("x"), std::string::npos);
+	EXPECT_NE(errors_of([&] { parse({"px4", "-x"}, "d"); }).find('x'), std::string::npos);
 	EXPECT_EQ(errors_of([&] { parse({"px4", "-x"}, ":d"); }), "");
 }
 
@@ -625,9 +626,10 @@ TEST(Options, CanBeWords)
 	};
 	const auto parse = [&](std::vector<std::string> arguments) {
 		std::vector<char *> argv;
+		argv.reserve(arguments.size());
 
 		for (std::string &argument : arguments) {
-			argv.push_back(&argument[0]);
+			argv.push_back(argument.data());
 		}
 
 		argv.push_back(nullptr);

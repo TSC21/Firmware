@@ -62,7 +62,6 @@ using conformance::exit_code;
 using conformance::Fd;
 using conformance::from_nanoseconds;
 using conformance::Handler;
-using conformance::in_ms;
 using conformance::Pipe;
 using conformance::Silence;
 using conformance::set_of;
@@ -558,6 +557,7 @@ TEST(Signal, EachWaitingThreadGetsOne)
 	static std::atomic<int> waiting, values;
 	waiting = values = 0;
 	std::vector<Thread> threads;
+	threads.reserve(4);
 
 	for (int i = 0; i < 4; i++) {
 		threads.emplace_back([] {

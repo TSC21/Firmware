@@ -53,7 +53,6 @@
 
 using conformance::exit_code;
 using conformance::Fd;
-using conformance::Pipe;
 using conformance::PipedChild;
 using conformance::read_file;
 using conformance::spawn;
@@ -324,7 +323,7 @@ TEST_F(Process, SpawnReportsWhatCannotBeStarted)
 {
 	pid_t pid = -1;
 	std::string name = path("missing");
-	char *argv[] {&name[0], nullptr};
+	char *argv[] {name.data(), nullptr};
 	EXPECT_EQ(posix_spawn(&pid, name.c_str(), nullptr, nullptr, argv, environ), ENOENT);
 	EXPECT_EQ(posix_spawnp(&pid, "conformance-no-such-program", nullptr, nullptr, argv, environ), ENOENT);
 	EXPECT_EQ(posix_spawn(&pid, folder().c_str(), nullptr, nullptr, argv, environ), EACCES);
@@ -332,7 +331,7 @@ TEST_F(Process, SpawnReportsWhatCannotBeStarted)
 	// WHEN: a backslash stands where the slash in front of the name belongs
 	name = conformance::program();
 	name[name.rfind('/')] = '\\';
-	argv[0] = &name[0];
+	argv[0] = name.data();
 	EXPECT_EQ(posix_spawn(&pid, name.c_str(), nullptr, nullptr, argv, environ), ENOENT);
 	EXPECT_EQ(posix_spawnp(&pid, name.c_str(), nullptr, nullptr, argv, environ), ENOENT);
 	EXPECT_EQ(posix_spawnp(&pid, ".\\program", nullptr, nullptr, argv, environ), ENOENT);
@@ -346,7 +345,7 @@ TEST_F(Process, SpawnpSearchesThePath)
 	const char *const saved = getenv("PATH");
 	const std::string old = saved ? saved : "";
 	std::string name = program.substr(slash + 1), child = "--child", function = "exit_with", code = "9";
-	char *argv[] {&name[0], &child[0], &function[0], &code[0], nullptr};
+	char *argv[] {name.data(), child.data(), function.data(), code.data(), nullptr};
 
 	// GIVEN: the folder of this program in PATH, from the root folder on and from the working directory on
 	for (const std::string &folder : {own_folder, "./" + std::filesystem::relative(std::filesystem::u8path(own_folder)).generic_u8string()}) {
@@ -372,7 +371,7 @@ TEST_F(Process, AttributesCanBeGiven)
 	EXPECT_EQ(posix_spawnattr_getflags(&attributes, &flags), 0);
 	EXPECT_EQ(flags, 0);
 	std::string name = conformance::program(), child = "--child", function = "exit_with", code = "4";
-	char *argv[] {&name[0], &child[0], &function[0], &code[0], nullptr};
+	char *argv[] {name.data(), child.data(), function.data(), code.data(), nullptr};
 	pid_t pid = -1;
 	EXPECT_EQ(posix_spawn(&pid, name.c_str(), nullptr, &attributes, argv, environ), 0);
 	EXPECT_EQ(exit_code(status_of_child(pid)), 4);

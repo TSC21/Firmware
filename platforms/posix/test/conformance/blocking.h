@@ -71,7 +71,7 @@ struct Silence {
 	explicit Silence(bool with_child = false)
 	{
 		if (with_child) {
-			child.reset(new PipedChild("waits_for_the_end"));
+			child = std::make_unique<PipedChild>("waits_for_the_end");
 		}
 
 		for (int fd : {static_cast<int>(full_pipe.writer), static_cast<int>(full_stream.first)}) {

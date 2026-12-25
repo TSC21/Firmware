@@ -114,7 +114,7 @@ long long verify_parameters(const char *name)
 
 	std::string content(size, '\0');
 
-	if (read(fd, &content[0], size) != static_cast<ssize_t>(size)) {
+	if (read(fd, content.data(), size) != static_cast<ssize_t>(size)) {
 		return -1;
 	}
 
@@ -197,7 +197,7 @@ TEST_F(PX4Files, ALogCanBeWrittenListedAndRemoved)
 			const Fd other{open(path("log/2026-12-24/10_00_00.ulg").c_str(), O_RDONLY)};
 			EXPECT_GE(other, 0);
 			std::string data(300, '\0');
-			EXPECT_GE(read(other, &data[0], data.size()), 0);
+			EXPECT_GE(read(other, data.data(), data.size()), 0);
 		}
 	});
 
@@ -407,6 +407,7 @@ TEST_F(PX4Files, AClientNeverKeepsAServerFromStarting)
 	// GIVEN: clients that ask all the time whether a server runs
 	const std::string name = path("px4_lock-0");
 	std::vector<pid_t> clients;
+	clients.reserve(3);
 
 	for (int i = 0; i < 3; i++) {
 		clients.push_back(spawn("ask_for_server", {name, "3"}));

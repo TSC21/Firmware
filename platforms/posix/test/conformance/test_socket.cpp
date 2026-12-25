@@ -202,7 +202,7 @@ void reset_by_peer(conformance::TcpPair &pair)
 std::string receive(int fd, size_t size, int flags = 0)
 {
 	std::string data(size, '\0');
-	const ssize_t length = recv(fd, &data[0], size, flags);
+	const ssize_t length = recv(fd, data.data(), size, flags);
 	EXPECT_GE(length, 0) << strerror(errno);
 	data.resize(std::max<ssize_t>(length, 0));
 	return data;
@@ -572,6 +572,7 @@ TEST(Datagram, EachOneGoesToOneOfSeveralReaders)
 	EXPECT_EQ(set_timeout(pair.second, SO_RCVTIMEO, 0, 500000), 0);
 	std::atomic<int> received[kCount] {};
 	std::vector<std::thread> readers;
+	readers.reserve(4);
 
 	for (int t = 0; t < 4; t++) {
 		readers.emplace_back([&] {

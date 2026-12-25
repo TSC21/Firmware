@@ -299,7 +299,7 @@ TEST_F(UnixMisuse, AWriteTakesWhatFits)
 	std::string received(1 << 20, ' ');
 	size_t got = 0;
 
-	while ((length = read(pair.second, &received[0], received.size())) > 0) {
+	while ((length = read(pair.second, received.data(), received.size())) > 0) {
 		got += length;
 	}
 
@@ -314,7 +314,7 @@ TEST_F(UnixMisuse, AWriteTakesWhatFits)
 		while (left > 0)
 		{
 			std::this_thread::sleep_for(std::chrono::milliseconds(1));
-			const ssize_t part = read(pair.second, &received[0], 10000);
+			const ssize_t part = read(pair.second, received.data(), 10000);
 			left -= part > 0 ? part : left;
 		}
 	});
@@ -712,7 +712,7 @@ TEST(NameMisuse, EveryErrorHasAText)
 		ASSERT_NE(text, nullptr);
 		EXPECT_STRNE(text, "");
 		EXPECT_EQ(std::count(texts.begin(), texts.end(), text), 0) << text;
-		texts.push_back(text);
+		texts.emplace_back(text);
 	}
 
 	EXPECT_NE(gai_strerror(12345), nullptr);

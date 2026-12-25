@@ -152,31 +152,35 @@ TEST(Types, HaveTheRightKindAndSize)
 	static_assert(is_signed<ssize_t> &&sizeof(ssize_t) == sizeof(size_t), "a size or -1");
 	static_assert(is_signed<pid_t>, "a process or -1");
 	static_assert(std::is_integral<time_t>::value && sizeof(time_t) >= 8, "POSIX.1-2024 asks for 64 bits");
-	static_assert(is_signed<blkcnt_t> &&is_signed<blksize_t>, "");
-	static_assert(is_signed<suseconds_t> &&sizeof(suseconds_t) >= 4, "");
-	static_assert(is_unsigned<useconds_t> &&sizeof(useconds_t) >= 4, "");
+	static_assert(is_signed<blkcnt_t>);
+	static_assert(is_signed<blksize_t>);
+	static_assert(is_signed<suseconds_t>);
+	static_assert(sizeof(suseconds_t) >= 4);
+	static_assert(is_unsigned<useconds_t>);
+	static_assert(sizeof(useconds_t) >= 4);
 	static_assert(is_unsigned<ino_t> &&sizeof(ino_t) == 8, "the numbers of NTFS have 64 bits");
-	static_assert(is_unsigned<fsblkcnt_t> &&is_unsigned<fsfilcnt_t>, "");
-	static_assert(std::is_integral<dev_t>::value && std::is_integral<gid_t>::value && std::is_integral<mode_t>::value, "");
-	static_assert(std::is_integral<nlink_t>::value && std::is_integral<uid_t>::value && std::is_integral<id_t>::value, "");
-	static_assert(sizeof(id_t) >= sizeof(pid_t) && sizeof(id_t) >= sizeof(uid_t) && sizeof(id_t) >= sizeof(gid_t), "");
-	static_assert(std::is_arithmetic<clock_t>::value, "");
-	static_assert(std::is_integral<socklen_t>::value && sizeof(socklen_t) >= 4, "");
-	static_assert(is_unsigned<sa_family_t> &&is_unsigned<nfds_t> &&is_unsigned<rlim_t>, "");
-	static_assert(is_unsigned<cc_t> &&is_unsigned<speed_t> &&is_unsigned<tcflag_t>, "");
-	static_assert(std::is_same<in_port_t, uint16_t>::value && std::is_same<in_addr_t, uint32_t>::value, "");
-	static_assert(std::is_integral<sig_atomic_t>::value, "");
+	static_assert(is_unsigned<fsblkcnt_t>);
+	static_assert(is_unsigned<fsfilcnt_t>);
+	static_assert(std::is_integral<dev_t>::value && std::is_integral<gid_t>::value && std::is_integral<mode_t>::value);
+	static_assert(std::is_integral<nlink_t>::value && std::is_integral<uid_t>::value && std::is_integral<id_t>::value);
+	static_assert(sizeof(id_t) >= sizeof(pid_t) && sizeof(id_t) >= sizeof(uid_t) && sizeof(id_t) >= sizeof(gid_t));
+	static_assert(std::is_arithmetic<clock_t>::value);
+	static_assert(std::is_integral<socklen_t>::value && sizeof(socklen_t) >= 4);
+	static_assert(is_unsigned<sa_family_t> &&is_unsigned<nfds_t> &&is_unsigned<rlim_t>);
+	static_assert(is_unsigned<cc_t> &&is_unsigned<speed_t> &&is_unsigned<tcflag_t>);
+	static_assert(std::is_same<in_port_t, uint16_t>::value && std::is_same<in_addr_t, uint32_t>::value);
+	static_assert(std::is_integral<sig_atomic_t>::value);
 
-	static_assert(std::is_same<decltype(timespec::tv_sec), time_t>::value && std::is_same<decltype(timespec::tv_nsec), long>::value, "");
-	static_assert(std::is_same<decltype(timeval::tv_sec), time_t>::value && std::is_same<decltype(timeval::tv_usec), suseconds_t>::value, "");
+	static_assert(std::is_same<decltype(timespec::tv_sec), time_t>::value && std::is_same<decltype(timespec::tv_nsec), long>::value);
+	static_assert(std::is_same<decltype(timeval::tv_sec), time_t>::value && std::is_same<decltype(timeval::tv_usec), suseconds_t>::value);
 #ifndef LACKS_TIMERS
-	static_assert(std::is_same<decltype(itimerspec::it_value), timespec>::value, "");
+	static_assert(std::is_same<decltype(itimerspec::it_value), timespec>::value);
 #endif
-	static_assert(std::is_same<decltype(iovec::iov_base), void *>::value && std::is_same<decltype(iovec::iov_len), size_t>::value, "");
-	static_assert(std::is_same<decltype(pollfd::fd), int>::value && std::is_same<decltype(pollfd::revents), short>::value, "");
-	static_assert(std::is_same<decltype(dirent::d_ino), ino_t>::value, "");
-	static_assert(std::is_same<decltype(flock::l_start), off_t>::value && std::is_same<decltype(flock::l_pid), pid_t>::value, "");
-	static_assert(std::is_same<decltype(sockaddr_in::sin_port), in_port_t>::value, "");
+	static_assert(std::is_same<decltype(iovec::iov_base), void *>::value && std::is_same<decltype(iovec::iov_len), size_t>::value);
+	static_assert(std::is_same<decltype(pollfd::fd), int>::value && std::is_same<decltype(pollfd::revents), short>::value);
+	static_assert(std::is_same<decltype(dirent::d_ino), ino_t>::value);
+	static_assert(std::is_same<decltype(flock::l_start), off_t>::value && std::is_same<decltype(flock::l_pid), pid_t>::value);
+	static_assert(std::is_same<decltype(sockaddr_in::sin_port), in_port_t>::value);
 
 	// THEN: a time after 2038 fits into every structure
 	timeval late{};
@@ -189,8 +193,8 @@ TEST(Types, StructuresHaveTheirMembers)
 	struct stat status {};
 	(void)status.st_dev, (void)status.st_ino, (void)status.st_mode, (void)status.st_nlink, (void)status.st_uid, (void)status.st_gid,
 	(void)status.st_rdev, (void)status.st_size, (void)status.st_blksize, (void)status.st_blocks, (void)status.st_atim, (void)status.st_mtim;
-	static_assert(std::is_same<decltype(status.st_size), off_t>::value && std::is_same<decltype(status.st_ino), ino_t>::value, "");
-	static_assert(std::is_same<decltype(status.st_mode), mode_t>::value && std::is_same<decltype(status.st_mtime), time_t>::value, "");
+	static_assert(std::is_same<decltype(status.st_size), off_t>::value && std::is_same<decltype(status.st_ino), ino_t>::value);
+	static_assert(std::is_same<decltype(status.st_mode), mode_t>::value && std::is_same<decltype(status.st_mtime), time_t>::value);
 
 	termios terminal{};
 	EXPECT_GE(NCCS, 11);
@@ -220,8 +224,8 @@ TEST(Types, StructuresHaveTheirMembers)
 	(void)numbers;
 
 	// THEN: an address of any family fits into the storage for addresses
-	static_assert(sizeof(sockaddr_storage) >= sizeof(sockaddr_un) && sizeof(sockaddr_storage) >= sizeof(sockaddr_in6), "");
-	static_assert(alignof(sockaddr_storage) >= alignof(sockaddr_in6), "");
+	static_assert(sizeof(sockaddr_storage) >= sizeof(sockaddr_un) && sizeof(sockaddr_storage) >= sizeof(sockaddr_in6));
+	static_assert(alignof(sockaddr_storage) >= alignof(sockaddr_in6));
 	static_assert(sizeof(in_addr) == 4 && sizeof(in6_addr) == 16 && sizeof(sockaddr_in) == 16, "the layout of the network");
 	static_assert(sizeof(sockaddr_un::sun_path) >= 92, "the usual minimum");
 	EXPECT_EQ(offsetof(sockaddr_in, sin_family), offsetof(sockaddr, sa_family));
@@ -262,15 +266,15 @@ TEST(Values, FlagsOfFilesAreSeparate)
 	static_assert(F_OK == 0 && R_OK == 4 && W_OK == 2 && X_OK == 1, "programs write these as numbers");
 	expect_distinct<int>({F_LOCK, F_TLOCK, F_ULOCK, F_TEST});
 	expect_separate_bits({LOCK_SH, LOCK_EX, LOCK_NB, LOCK_UN});
-	static_assert(STDIN_FILENO == 0 && STDOUT_FILENO == 1 && STDERR_FILENO == 2, "");
+	static_assert(STDIN_FILENO == 0 && STDOUT_FILENO == 1 && STDERR_FILENO == 2);
 #ifndef LACKS_POSIX_FALLOCATE
 	expect_distinct<int>({POSIX_FADV_NORMAL, POSIX_FADV_RANDOM, POSIX_FADV_SEQUENTIAL, POSIX_FADV_WILLNEED, POSIX_FADV_DONTNEED, POSIX_FADV_NOREUSE});
 #endif
 
 	// THEN: permissions have the values of the shell, and kinds of files are distinct
-	static_assert(S_IRWXU == 0700 && S_IRWXG == 070 && S_IRWXO == 07 && S_ISUID == 04000 && S_ISGID == 02000, "");
+	static_assert(S_IRWXU == 0700 && S_IRWXG == 070 && S_IRWXO == 07 && S_ISUID == 04000 && S_ISGID == 02000);
 	static_assert((S_IRUSR | S_IWUSR | S_IXUSR) == S_IRWXU && (S_IRGRP | S_IWGRP | S_IXGRP) == S_IRWXG
-		      && (S_IROTH | S_IWOTH | S_IXOTH) == S_IRWXO, "");
+		      && (S_IROTH | S_IWOTH | S_IXOTH) == S_IRWXO);
 	expect_distinct<unsigned>({S_IFBLK, S_IFCHR, S_IFDIR, S_IFIFO, S_IFLNK, S_IFREG, S_IFSOCK});
 
 	for (unsigned kind : {S_IFBLK, S_IFCHR, S_IFDIR, S_IFIFO, S_IFLNK, S_IFREG, S_IFSOCK}) {
@@ -309,8 +313,8 @@ TEST(Values, FlagsOfSocketsAreSeparate)
 #endif
 	EXPECT_GE(SOMAXCONN, 5);
 	static_assert(IPPROTO_IP == 0 && IPPROTO_ICMP == 1 && IPPROTO_TCP == 6 && IPPROTO_UDP == 17 && IPPROTO_IPV6 == 41
-		      && IPPROTO_RAW == 255, "");
-	static_assert(INADDR_ANY == 0 && INADDR_BROADCAST == 0xffffffff && INADDR_LOOPBACK == 0x7f000001, "");
+		      && IPPROTO_RAW == 255);
+	static_assert(INADDR_ANY == 0 && INADDR_BROADCAST == 0xffffffff && INADDR_LOOPBACK == 0x7f000001);
 	expect_distinct<int>({IPV6_JOIN_GROUP, IPV6_LEAVE_GROUP, IPV6_MULTICAST_HOPS, IPV6_MULTICAST_IF, IPV6_MULTICAST_LOOP, IPV6_UNICAST_HOPS, IPV6_V6ONLY});
 	expect_distinct<int>({IP_TTL, IP_TOS, IP_MULTICAST_IF, IP_MULTICAST_TTL, IP_MULTICAST_LOOP, IP_ADD_MEMBERSHIP, IP_DROP_MEMBERSHIP});
 	EXPECT_NE(TCP_NODELAY, 0);
@@ -437,7 +441,7 @@ TEST(Values, NamesOfLimitsAreDistinct)
 	EXPECT_GE(SSIZE_MAX, _POSIX_SSIZE_MAX);
 	EXPECT_EQ(MAXPATHLEN, PATH_MAX);
 	EXPECT_EQ(MIN(2, 3) + MAX(2, 3), 5);
-	static_assert(_POSIX_VERSION >= 200112L, "");
+	static_assert(_POSIX_VERSION >= 200112L);
 #ifndef LACKS_ENDIAN
 	EXPECT_NE(LITTLE_ENDIAN, BIG_ENDIAN);
 	EXPECT_EQ(BYTE_ORDER, LITTLE_ENDIAN);

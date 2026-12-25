@@ -98,7 +98,7 @@ TEST_F(Storage, ParametersAreSavedAndVerified)
 
 		for (int pass = 0; pass < 2; pass++) {
 			std::string seen(8000, '\0');
-			EXPECT_EQ(read(fd, &seen[0], seen.size()), size);
+			EXPECT_EQ(read(fd, seen.data(), seen.size()), size);
 			EXPECT_EQ(seen.substr(0, size), block);
 			EXPECT_EQ(lseek(fd, 0, SEEK_SET), 0);
 		}
@@ -598,6 +598,7 @@ TEST_F(Daemon, AnswersManyClients)
 
 	// WHEN: clients in threads and in processes of their own ask at the same time
 	std::vector<std::unique_ptr<conformance::PipedChild>> children;
+	children.reserve(3);
 
 	for (int i = 0; i < 3; i++) {
 		children.emplace_back(new conformance::PipedChild("px4_client", {folder(), "count 2" + std::to_string(i)}));
@@ -605,6 +606,7 @@ TEST_F(Daemon, AnswersManyClients)
 
 	// Ten at once with these, as many as the queue of the server holds. macOS refuses one more, Linux lets it wait
 	std::vector<Thread> threads;
+	threads.reserve(7);
 
 	for (int t = 0; t < 7; t++) {
 		threads.emplace_back([this, t] {
@@ -950,6 +952,7 @@ TEST(Lockstep, ASemaphoreWithoutALoopIsALock)
 	std::atomic<int> inside{0}, together{0};
 	int counter = 0;
 	std::vector<Thread> threads;
+	threads.reserve(8);
 
 	for (int t = 0; t < 8; t++) {
 		threads.emplace_back([&] {
@@ -987,6 +990,7 @@ TEST(Lockstep, AWaitReturnsForASignalOnly)
 		pthread_mutex_unlock(&mutex);
 	});
 	std::vector<Thread> busy;
+	busy.reserve(4);
 
 	for (int t = 0; t < 4; t++) {
 		busy.emplace_back([&] {
@@ -1050,6 +1054,7 @@ TEST(Lockstep, ThreadLocalObjectsLiveUntilTheirDestructorEnds)
 		while (!stop)
 		{
 			std::vector<std::unique_ptr<std::string>> strings;
+			strings.reserve(100);
 
 			for (int i = 0; i < 100; i++) {
 				strings.emplace_back(new std::string(20 + i, 'x'));
