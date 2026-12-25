@@ -69,7 +69,10 @@ struct Host {
 	 */
 	std::function<bool(const Words &words, int output, int &status)> run_command;
 
-	/** Ends a script when it returns true. The shell asks between commands and while it waits. */
+	/**
+	 * Ends a script when it returns true, for example after a signal. The shell asks between commands and while it waits,
+	 * from all threads in which commands run.
+	 */
 	std::function<bool()> stop;
 };
 

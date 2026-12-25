@@ -167,12 +167,12 @@ public:
 				can_repeat = false;
 				i += 2;
 
-			} else if (read_characters(text, i, characters)) {
+			} else if (_elements.size() < maximum_elements && read_characters(text, i, characters)) {
 				_elements.push_back({characters, false});
 				can_repeat = true;
 
 			} else {
-				shell.unsupported("the expression " + text);
+				shell.unsupported("the expression " + text.substr(0, 100));
 				return;
 			}
 		}
@@ -209,6 +209,7 @@ public:
 
 private:
 	static constexpr size_t open{std::string::npos};
+	static constexpr size_t maximum_elements{500}; // because match() calls itself for each
 
 	struct Element {
 		std::bitset<256> characters;    ///< any of them matches
@@ -568,11 +569,13 @@ int run_cp(Interpreter &shell, const Words &words)
 
 	const File output(open(target.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, from.st_mode & 0777));
 	char data[4096];
-	ssize_t count = 0;
+	ssize_t count = output.descriptor < 0 ? -1 : 0;
 
-	while ((count = read(input.descriptor, data, sizeof(data))) > 0 && write(output.descriptor, data, size_t(count)) == count) {}
+	while (count >= 0 && (count = read(input.descriptor, data, sizeof(data))) > 0) {
+		if (write(output.descriptor, data, size_t(count)) != count) { count = -1; }
+	}
 
-	return count == 0 && output.descriptor >= 0 ? 0 : shell.error("cp: " + target + ": " + strerror(errno), 1);
+	return count == 0 ? 0 : shell.error("cp: " + options.operands[1] + ": " + strerror(errno), 1);
 }
 
 int run_env(Interpreter &shell, const Words &words)

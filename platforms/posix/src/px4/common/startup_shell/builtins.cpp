@@ -150,7 +150,9 @@ int run_break(Interpreter &shell, const Words &words)
 /** Takes "." and ".." out of an absolute path by its text, as "cd -L" does. */
 std::string normalize(const std::string &path)
 {
-	const size_t root = path.find('/') + 1; // after "/" or, on Windows, "C:/"
+	// Two slashes at the start can have a meaning of their own (XBD 4.16): //server is a computer for Windows
+	const bool has_two = path.compare(0, 2, "//") == 0 && path.compare(2, 1, "/") != 0;
+	const size_t root = has_two ? 2 : path.find('/') + 1; // after "/" or, on Windows, "C:/"
 	std::string result = path.substr(0, root);
 
 	for (size_t start = root, end = 0; start < path.size(); start = end + 1) {
@@ -173,17 +175,18 @@ int run_cd(Interpreter &shell, const Words &words)
 {
 	const Options options(shell, words, "L");
 	Environment &environment = shell.environment;
-	std::string target = options.operands.empty() ? "" : options.operands[0];
-	const bool goes_back = target == "-";
+	const std::string operand = options.operands.empty() ? "" : options.operands[0];
+	const bool goes_back = operand == "-";
+	std::string target = goes_back ? "" : operand;
 	std::string list;
 
 	if (options.operands.empty() || goes_back) { shell.get(goes_back ? "OLDPWD" : "HOME", target); }
 
 	if (shell.get("CDPATH", list) && !list.empty()) { return shell.unsupported("CDPATH"); }
 
-	const std::string folder = normalize(is_absolute(target) ? target : environment.folder + "/" + target);
+	const std::string folder = normalize(is_absolute(target) ? target : join_path(environment.folder, target));
 
-	if (access((folder + "/.").c_str(), X_OK) != 0) { return shell.error("cd: cannot change to " + target); }
+	if (access(join_path(folder, ".").c_str(), X_OK) != 0) { return shell.error("cd: cannot change to " + target); }
 
 	environment.variables["OLDPWD"] = {environment.folder, true, true};
 	environment.variables["PWD"] = {folder, true, true};

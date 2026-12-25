@@ -34,13 +34,15 @@
 /**
  * @file ShellTest.cpp
  *
- * What the comparison with /bin/sh (compare_with_sh.py) cannot see: the syntax tree, the interface for the program that
- * runs scripts, the paths of Windows, and the few places where /bin/sh of Debian and Ubuntu does not follow the standard.
+ * The shell has to do what dash does, the /bin/sh of Debian and Ubuntu. constructs.txt has the results of dash for many small
+ * scripts. The other tests here are for what it cannot show: the syntax tree, the interface for the program that runs
+ * scripts, PX4's startup scripts, the paths of Windows, and the few places where dash does not follow the standard.
  */
 
 #include "../expansion.h"
 #include "../parser.h"
 #include "../shell.h"
+#include "../utilities.h"
 
 #include <gtest/gtest.h>
 
@@ -48,9 +50,10 @@
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
+#include <dirent.h>
 #include <fcntl.h>
-#include <fstream>
-#include <sstream>
+#include <filesystem>
+#include <regex>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <thread>
@@ -60,6 +63,12 @@ using namespace px4_shell;
 
 namespace
 {
+
+#ifdef _WIN32
+constexpr char slow_program[] = "C:/Windows/System32/ping.exe -n 100 127.0.0.1 >/dev/null";
+#else
+constexpr char slow_program[] = "/bin/sleep 100";
+#endif
 
 std::string describe(const Command &command);
 
@@ -151,27 +160,63 @@ protected:
 
 	void SetUp() override
 	{
-		std::string folder = ::testing::TempDir() + "/shell-test-XXXXXX";
+		std::string folder = "/tmp/shell-test-XXXXXX";
 		ASSERT_NE(mkdtemp(&folder[0]), nullptr);
-		_folder = folder;
+		_former_folder = working_directory();
+		ASSERT_EQ(chdir(PX4_SOURCE_DIR), 0);
+		_source = working_directory(); // on Windows with the drive
+		ASSERT_EQ(chdir(folder.c_str()), 0);
+		_folder = working_directory(); // without links
 		signal(SIGPIPE, SIG_IGN); // as in PX4
 	}
 
-	void TearDown() override { EXPECT_EQ(system(("rm -r " + _folder).c_str()), 0); }
+	void TearDown() override
+	{
+		EXPECT_EQ(chdir(_former_folder.c_str()), 0);
+		remove_all(_folder);
+	}
+
+	/** Removes a file, or a folder and what is in it, but never what a link leads to (std::filesystem of MinGW does). */
+	static void remove_all(const std::string &path)
+	{
+		struct stat status {};
+		ASSERT_EQ(lstat(path.c_str(), &status), 0) << path;
+		Words names;
+
+		if (DIR *const folder = S_ISDIR(status.st_mode) ? opendir(path.c_str()) : nullptr) {
+			while (const dirent *const entry = readdir(folder)) { names.push_back(entry->d_name); }
+
+			closedir(folder);
+		}
+
+		for (const std::string &name : names) {
+			if (name != "." && name != "..") { remove_all(path + "/" + name); }
+		}
+
+		EXPECT_EQ(remove(path.c_str()), 0) << path;
+	}
 
 	std::string file(const std::string &name) const { return _folder + "/" + name; }
+	std::string source(const std::string &name) const { return _source + "/" + name; }
 
 	std::string write(const std::string &name, const std::string &text) const
 	{
-		std::ofstream(file(name)) << text;
+		FILE *const stream = fopen(file(name).c_str(), "w");
+		EXPECT_EQ(fwrite(text.data(), 1, text.size(), stream), text.size());
+		EXPECT_EQ(fclose(stream), 0);
 		return file(name);
 	}
 
-	std::string read(const std::string &name) const
+	static std::string read(FILE *stream)
 	{
-		std::ostringstream text;
-		text << std::ifstream(file(name)).rdbuf();
-		return text.str();
+		std::string text;
+		EXPECT_NE(stream, nullptr);
+		rewind(stream);
+
+		for (int c = 0; (c = fgetc(stream)) != EOF;) { text += char(c); }
+
+		fclose(stream);
+		return text;
 	}
 
 	static std::string working_directory()
@@ -181,15 +226,24 @@ protected:
 		return name.data();
 	}
 
+	static Result run_file(Shell &shell, const std::string &name, const Words &environment, const Words &arguments)
+	{
+		FILE *const input = fopen("/dev/null", "r");
+		FILE *const output = tmpfile();
+		FILE *const error = tmpfile();
+
+		// Programs get copies of the three, and nothing that ctest has left open
+		for (int descriptor = 3; descriptor < 32; ++descriptor) { fcntl(descriptor, F_SETFD, FD_CLOEXEC); }
+
+		const int status = shell.run_script(name, arguments, environment, {fileno(input), fileno(output), fileno(error)});
+		fclose(input);
+		return {status, read(output), read(error)};
+	}
+
+	/** Runs a script from the files script0, script1 and so on. */
 	Result run(Shell &shell, const std::string &script, const Words &environment = {}, const Words &arguments = {})
 	{
-		const std::string id = std::to_string(_count++);
-		FILE *const output = fopen(file("output" + id).c_str(), "w");
-		FILE *const error = fopen(file("error" + id).c_str(), "w");
-		const int status = shell.run_script(write("script" + id, script), arguments, environment, {0, fileno(output), fileno(error)});
-		fclose(output);
-		fclose(error);
-		return {status, read("output" + id), read("error" + id)};
+		return run_file(shell, write("script" + std::to_string(_count++), script), environment, arguments);
 	}
 
 	Result run(const std::string &script, const Words &environment = {}, const Words &arguments = {})
@@ -198,12 +252,129 @@ protected:
 		return run(shell, script, environment, arguments);
 	}
 
+	/** Runs a script of constructs.txt in a folder of its own and returns the line with its result. */
+	std::string run_construct(const std::string &script, const Words &environment)
+	{
+		const std::string name = std::to_string(_count++);
+		EXPECT_EQ(mkdir(name.c_str(), 0777), 0);
+		write(name + "/script", script);
+		EXPECT_EQ(chdir(name.c_str()), 0);
+		const auto start = std::chrono::steady_clock::now();
+		Shell shell({nullptr, [start] { return std::chrono::steady_clock::now() - start > std::chrono::seconds(20); }});
+		const Result result = run_file(shell, "script", environment, {"first", "second one"});
+		EXPECT_EQ(chdir(_folder.c_str()), 0);
+
+		if (result.status == 2 && result.error.find(": not supported, set PX4_SH") != std::string::npos) { return "refused"; }
+
+		std::string line = std::to_string(result.status) + (result.error.empty() ? " \"" : " error \"");
+
+		for (const char c : std::regex_replace(result.output, std::regex(file(name)), "<folder>")) {
+			char code[8];
+			snprintf(code, sizeof(code), c == '\n' ? "\\n" : c >= 0 && c < ' ' ? "\\%03o" : "%c", c);
+			line += code;
+		}
+
+		return line + "\"";
+	}
+
 private:
+	std::string _former_folder;
 	std::string _folder;
+	std::string _source;
 	std::atomic<int> _count{0};
 };
 
 } // namespace
+
+TEST_F(ShellTest, SmallScriptsDoWhatDashDoes)
+{
+	std::string text = read(fopen(source("platforms/posix/src/px4/common/startup_shell/test/constructs.txt").c_str(), "r"));
+	const Words inside{"PATH=/nowhere", "HOME=/home/px4", "LANG=C"};
+	const Words dash{"PATH=/usr/bin:/bin", "HOME=/home/px4", "LANG=C", "PX4_SH=/bin/dash"};
+	int count = 0;
+
+	for (size_t start = text.find("\n#### ") + 6, next = 0; next != std::string::npos; start = next + 6, ++count) {
+		// GIVEN: a script and the result that is written down for it
+		next = text.find("\n#### ", start);
+		const std::string entry = text.substr(start, next - start);
+		const size_t script = entry.find('\n') + 1;
+		const size_t result = entry.find("\n==> ") + 1;
+		const std::string title = entry.substr(0, script - 1);
+		const std::string expected = entry.substr(result + 4, entry.find('\n', result) - result - 4);
+
+		if (on_windows && title.compare(0, 6, "unix: ") == 0) { continue; }
+
+		// WHEN: it runs without any program in PATH
+		// THEN: it has this result
+		EXPECT_EQ(run_construct(entry.substr(script, result - script), inside), expected) << title;
+
+#ifdef __linux__
+
+		// WHEN: dash runs it with the programs of the system
+		// THEN: it has this result too
+		if (expected != "refused" && access("/bin/dash", X_OK) == 0) {
+			signal(SIGPIPE, SIG_DFL);
+			EXPECT_EQ(run_construct(entry.substr(script, result - script), dash), expected) << "dash: " << title;
+			signal(SIGPIPE, SIG_IGN);
+		}
+
+#endif
+	}
+
+	EXPECT_GT(count, 400);
+}
+
+// Windows has no other shell, so a script that needs one has to be noticed here
+TEST_F(ShellTest, StartupScriptsNeedNoOtherShell)
+{
+	const std::regex problem("[0-9]: (unsupported|syntax error).*$");
+	const std::regex command("\\(([^ ()]+)");
+
+	for (const char *const folder : {"ROMFS/px4fmu_common/init.d-posix", "posix-configs"}) {
+		for (const auto &entry : std::filesystem::recursive_directory_iterator(source(folder))) {
+			// GIVEN: a file with a script
+			if (!entry.is_regular_file() || entry.path().extension() == ".txt") { continue; }
+
+			// WHEN: the shell reads it, with all the branches that do not run below
+			const std::string tree = parse(read(fopen(entry.path().string().c_str(), "r")));
+
+			// THEN: it knows the syntax and the commands
+			EXPECT_FALSE(std::regex_search(tree, problem)) << entry.path() << tree;
+
+			for (std::sregex_iterator name(tree.begin(), tree.end(), command), end; name != end; ++name) {
+				EXPECT_FALSE(is_standard_utility((*name)[1])) << entry.path() << " needs " << (*name)[1];
+			}
+		}
+	}
+
+	const std::string alias = read(fopen(source("platforms/posix/src/px4/common/px4-alias.sh_in").c_str(), "r"));
+	write("px4-alias.sh", std::regex_replace(alias, std::regex("\\$\\{alias_string\\}"), ""));
+
+	if (symlink(source("ROMFS/px4fmu_common").c_str(), "etc") != 0) { GTEST_SKIP() << "Windows does not let every user make a link"; }
+
+	for (const auto &entry : std::filesystem::directory_iterator(source("ROMFS/px4fmu_common/init.d-posix/airframes"))) {
+		const std::string name = entry.path().filename().string();
+		const std::string number = name.substr(0, name.find('_'));
+
+		for (const int answer : {0, 1}) {
+			// GIVEN: PX4 with commands that all succeed or all fail, and with the parameter for an airframe
+			Host host;
+			host.run_command = [answer, number](const auto & words, int output, int &status) {
+				if (words.size() > 1 && words[1] == "show") { EXPECT_GT(::write(output, number.data(), number.size()), 0); }
+
+				status = answer;
+				return !is_standard_utility(words[0]);
+			};
+			Shell shell(host);
+
+			// WHEN: it starts
+			const Result result = run_file(shell, "etc/init.d-posix/rcS", {"PATH=.", "PX4_SYS_AUTOSTART=" + number}, {"0"});
+
+			// THEN: the scripts use nothing that the shell does not have
+			EXPECT_EQ(result.error.find("not supported"), std::string::npos) << name << ": " << result.error;
+		}
+	}
+}
 
 // The grammar of XCU 2.10.2, production by production
 TEST_F(ShellTest, EachProductionOfTheGrammarHasItsTree)
@@ -318,10 +489,22 @@ TEST_F(ShellTest, DeepNestingIsAProblemAndNotACrash)
 		EXPECT_NE(result.find(": "), std::string::npos) << opening;
 	}
 
-	// GIVEN: a function that calls itself for ever, and an expression with too many parentheses
+	const std::string grow = "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do a=$a$a; done; ";
+
+	for (const std::string &script : {std::string("f() { f; }; f"), "a=x; " + grow + "echo x | grep $a"}) {
+		// GIVEN: a function that calls itself for ever, and an expression of 32768 characters
+		// WHEN: they run
+		const Result result = run(script + "; echo no");
+
+		// THEN: the script ends with a message
+		EXPECT_NE(result.error.find("not supported, set PX4_SH"), std::string::npos) << script;
+		EXPECT_EQ(result.output, "") << script;
+	}
+
+	// GIVEN: a pattern of 32768 folders, and arithmetic with too many and with many signs
 	// WHEN: they run
-	// THEN: the script ends with a message
-	EXPECT_NE(run("f() { f; }; f; echo no").error.find("more than 200 commands in each other: not supported"), std::string::npos);
+	// THEN: they have the result of short ones
+	EXPECT_EQ(run("a=/x*y; " + grow + "set -- $a; echo ${#1}").output, std::to_string(4 * 32768) + "\n");
 	EXPECT_EQ(run("echo $((" + std::string(1000, '-') + "1)); echo no").status, 2);
 	EXPECT_EQ(run("echo $((" + std::string(50, '-') + "1))").output, "1\n");
 }
@@ -364,6 +547,12 @@ TEST_F(ShellTest, TheStandardDecidesWhereDashIsWrong)
 
 	// GIVEN: a tilde and an empty HOME (dash has no field)
 	EXPECT_EQ(run("HOME=; set -- ~; echo $#").output, "1\n");
+
+	// GIVEN: a word with a tilde that is not used (dash takes its substitution for the next one)
+	EXPECT_EQ(run("a=1; echo ${a-~$(echo b)}$(echo c)").output, "1c\n");
+
+	// GIVEN: a positional parameter that is a separator (dash merges it with the space between the parameters, bash has 4 fields)
+	EXPECT_EQ(run("IFS=:; set -- a : b; set -- $*; echo $#").output, "3\n");
 
 	// GIVEN: set -e and a compound command with a redirection that fails (older dash goes on)
 	EXPECT_EQ(run("set -e; { echo a; } </nowhere/f; echo b").output, "");
@@ -437,12 +626,13 @@ TEST_F(ShellTest, CommandsOfTheHostRunInTheProcess)
 
 TEST_F(ShellTest, TheStopFlagEndsAScript)
 {
-	static const char *const scripts[] {
-		"sleep 100", "while :; do :; done", "/bin/sleep 100", "sleep 100 | cat", "echo $(sleep 100)", "sleep 100 & wait",
-		"/bin/sleep 100 & wait", "(sleep 100)", "/bin/sleep 100 | read x", "f() { sleep 100; }; f"
+	const std::string program = slow_program;
+	const std::string scripts[] {
+		"sleep 100", "while :; do :; done", program, "sleep 100 | cat", "echo $(sleep 100)", "sleep 100 & wait",
+		program + " & wait", "(sleep 100)", program + " | read x", "f() { sleep 100; }; f"
 	};
 
-	for (const char *const script : scripts) {
+	for (const std::string &script : scripts) {
 		// GIVEN: a script that does not end by itself
 		std::atomic<bool> stop{false};
 		Host host;
@@ -455,7 +645,7 @@ TEST_F(ShellTest, TheStopFlagEndsAScript)
 
 		// WHEN: another thread stops it
 		const auto start = std::chrono::steady_clock::now();
-		const Result result = run(shell, std::string(script) + "; echo no");
+		const Result result = run(shell, script + "; echo no");
 		thread.join();
 
 		// THEN: it ends soon, like a shell after Ctrl+C
@@ -470,19 +660,21 @@ TEST_F(ShellTest, TwoShellsShareNothing)
 	// GIVEN: a process with a working directory and an environment
 	const std::string folder = working_directory();
 	const std::string script =
-		"cd /$1; export X=$1; alias e=\"echo $1\"; i=0\nf() { e $PWD; }\n"
-		"while [ $i -lt 200 ]; do i=$((i+1)); [ \"$(f) $X $(echo $1 | cat)\" = \"$1 /$1 $1 $1\" ] || echo wrong; done; echo $X";
+		"cd $1; export X=$2; alias e=\"echo $2\"; i=0\nf() { e $PWD; }\n"
+		"while [ $i -lt 200 ]; do i=$((i+1)); [ \"$(f) $X $(echo $2 | cat)\" = \"$2 $1 $2 $2\" ] || echo wrong; done; echo $X";
+	ASSERT_EQ(mkdir(file("first").c_str(), 0777), 0);
+	ASSERT_EQ(mkdir(file("second").c_str(), 0777), 0);
 	Result results[2];
 
 	// WHEN: two shells run at the same time, each with its own variables, folder, aliases, functions and pipes
-	std::thread first([&] { results[0] = run(script, {}, {"usr"}); });
-	std::thread second([&] { results[1] = run(script, {}, {"bin"}); });
+	std::thread first([&] { results[0] = run(script, {}, {file("first"), "1"}); });
+	std::thread second([&] { results[1] = run(script, {}, {file("second"), "2"}); });
 	first.join();
 	second.join();
 
 	// THEN: none of them sees anything of the other one, and the process is as it was
-	EXPECT_EQ(results[0].output, "usr\n");
-	EXPECT_EQ(results[1].output, "bin\n");
+	EXPECT_EQ(results[0].output, "1\n");
+	EXPECT_EQ(results[1].output, "2\n");
 	EXPECT_EQ(working_directory(), folder);
 	EXPECT_EQ(getenv("X"), nullptr);
 }
@@ -503,8 +695,75 @@ TEST_F(ShellTest, CommandsInTheBackgroundCanRunLongerThanTheScript)
 	}
 
 	// THEN: but the shell object waits for the end of the command, so that no thread of it is left
-	EXPECT_EQ(read("result"), "a\n");
+	EXPECT_EQ(read(fopen(result.c_str(), "r")), "a\n");
 }
+
+TEST_F(ShellTest, AMissingScriptIsAnError)
+{
+	// GIVEN: the name of a script that does not exist, and a folder
+	// WHEN: they run
+	// THEN: the status is that of a shell
+	Shell shell{Host()};
+	EXPECT_EQ(shell.run_script(file("none"), {}, {}, {0, -1, -1}), 2);
+	EXPECT_EQ(shell.run_script(file(""), {}, {}, {0, -1, -1}), 2);
+}
+
+TEST_F(ShellTest, TheWorkingDirectoryKeepsItsName)
+{
+	// GIVEN: a link to the working directory
+	const std::string folder = working_directory();
+
+	if (symlink(folder.c_str(), file("link").c_str()) != 0) { GTEST_SKIP() << "Windows does not let every user do this"; }
+
+	// WHEN: PWD names the working directory by the link, or names something else
+	// THEN: the script gets the name only if it is right
+	EXPECT_EQ(run("pwd", {"PWD=" + file("link")}).output, file("link") + "\n");
+	EXPECT_EQ(run("pwd", {"PWD=/usr"}).output, folder + "\n");
+	EXPECT_EQ(run("pwd", {"PWD=."}).output, folder + "\n");
+}
+
+TEST(ShellPaths, WindowsHasDrivesAndTwoSeparators)
+{
+	// GIVEN: PATH as Windows has it, and as a script leaves it that adds a folder in the way of POSIX
+	// WHEN: it is split
+	// THEN: a colon that belongs to a drive separates nothing
+	EXPECT_EQ(split_path("C:\\Windows;D:/px4/bin", true), (Words{"C:\\Windows", "D:/px4/bin"}));
+	EXPECT_EQ(split_path("C:\\Windows;C:\\a b:C:/px4/etc:/d:e", true), (Words{"C:\\Windows", "C:\\a b", "C:/px4/etc", "/d", "e"}));
+	EXPECT_EQ(split_path("a:/b:c;d::", false), (Words{"a", "/b", "c;d", "", ""}));
+
+	// THEN: programs get it with semicolons, as they expect it
+	EXPECT_EQ(native_path("/d/px4:C:\\Windows;C:/a b", true), "/d/px4;C:\\Windows;C:/a b");
+	EXPECT_EQ(native_path("a::/b;c:", false), "a::/b;c:");
+
+	// THEN: a path with a drive or a backslash does not depend on the working directory
+	EXPECT_TRUE(is_absolute("C:/a", true));
+	EXPECT_TRUE(is_absolute("\\\\server\\a", true));
+	EXPECT_TRUE(is_absolute("/a", true));
+	EXPECT_FALSE(is_absolute("a/b", true));
+	EXPECT_FALSE(is_absolute("", true));
+	EXPECT_FALSE(is_absolute("C:/a", false));
+
+	// THEN: a carriage return at the end of a line does not belong to the script
+	EXPECT_EQ(script_text("a\r\nb\rc\r\n", true), "a\nb\rc\n");
+	EXPECT_EQ(script_text("a\r\n", false), "a\r\n");
+}
+
+#ifdef _WIN32
+
+TEST_F(ShellTest, ProgramsOfWindowsRun)
+{
+	// GIVEN: the search path under the name and in the form that Windows gives it
+	const Words environment{"Path=C:\\nowhere;C:\\Windows\\System32", "ProgramFiles(x86)=C:/a b"};
+
+	// WHEN: a script calls programs without the .exe of their names, in a pipeline, in another folder and with variables
+	const Result result = run("cmd /c 'exit 3'; echo $?; printf 'a\\nb\\n' | findstr b | cat\n"
+				  "cd C:/Windows; cmd /c cd; A=x cmd /c 'echo %A% %ProgramFiles(x86)%'", environment);
+
+	// THEN: they get and return what programs of Unix do
+	EXPECT_EQ(result.output, "3\nb\nC:\\Windows\r\nx C:/a b\r\n") << result.error;
+}
+
+#else // tests with the programs and limits of Unix
 
 TEST_F(ShellTest, AnotherShellCanRunTheScript)
 {
@@ -542,27 +801,18 @@ TEST_F(ShellTest, ProgramsGetTheExportedVariables)
 	EXPECT_EQ(result.output, "A=x\nD=d\nPATH=/usr/bin:/bin\nPWD=" + working_directory() + "\nProgramFiles(x86)=C:/a b\n");
 }
 
-TEST_F(ShellTest, AMissingScriptIsAnError)
+TEST_F(ShellTest, AProgramWithoutAnExitStatusFails)
 {
-	// GIVEN: the name of a script that does not exist, and a folder
-	// WHEN: they run
-	// THEN: the status is that of a shell
-	Shell shell{Host()};
-	EXPECT_EQ(shell.run_script(file("none"), {}, {}, {0, -1, -1}), 2);
-	EXPECT_EQ(shell.run_script(file(""), {}, {}, {0, -1, -1}), 2);
-}
+	// GIVEN: a process for which the system does not keep the status of its children
+	void (*const former)(int) = signal(SIGCHLD, SIG_IGN);
 
-TEST_F(ShellTest, TheWorkingDirectoryKeepsItsName)
-{
-	// GIVEN: a link to the working directory
-	const std::string folder = working_directory();
-	ASSERT_EQ(symlink(folder.c_str(), file("link").c_str()), 0);
+	// WHEN: a script runs a program
+	const Result result = run("/bin/sh -c 'exit 0'; echo $?");
+	signal(SIGCHLD, former);
 
-	// WHEN: PWD names the working directory by the link, or names something else
-	// THEN: the script gets the name only if it is right
-	EXPECT_EQ(run("pwd", {"PWD=" + file("link")}).output, file("link") + "\n");
-	EXPECT_EQ(run("pwd", {"PWD=/usr"}).output, folder + "\n");
-	EXPECT_EQ(run("pwd", {"PWD=."}).output, folder + "\n");
+	// THEN: the script does not take the unknown status for success
+	EXPECT_EQ(result.output, "127\n");
+	EXPECT_NE(result.error.find("cannot wait for a program"), std::string::npos);
 }
 
 TEST_F(ShellTest, AScriptWithoutResourcesEndsWithAMessage)
@@ -575,7 +825,7 @@ TEST_F(ShellTest, AScriptWithoutResourcesEndsWithAMessage)
 	rlimit limit = former;
 	limit.rlim_cur = 64;
 	ASSERT_EQ(setrlimit(RLIMIT_NOFILE, &limit), 0);
-	const int error = open(file("error").c_str(), O_WRONLY | O_CREAT, 0666);
+	FILE *const error = tmpfile();
 
 	while (descriptors.empty() || descriptors.back() >= 0) { descriptors.push_back(open("/dev/null", O_RDONLY)); }
 
@@ -585,18 +835,18 @@ TEST_F(ShellTest, AScriptWithoutResourcesEndsWithAMessage)
 
 	// WHEN: it needs a pipe
 	Shell shell{Host()};
-	const int status = shell.run_script(script, {}, {}, {0, 1, error});
-	const int status_of_document = shell.run_script(write("script", "cat <<E\nE\necho no"), {}, {}, {0, 1, error});
+	const int status = shell.run_script(script, {}, {}, {0, 1, fileno(error)});
+	const int status_of_document = shell.run_script(write("script", "cat <<E\nE\necho no"), {}, {}, {0, 1, fileno(error)});
 
 	for (const int descriptor : descriptors) { close(descriptor); }
 
 	setrlimit(RLIMIT_NOFILE, &former);
-	close(error);
+	const std::string messages = read(error);
 
 	// THEN: it ends there
 	EXPECT_EQ(status, 2);
 	EXPECT_EQ(status_of_document, 2);
-	EXPECT_NE(read("error").find(":1: cannot make a pipe: "), std::string::npos) << read("error");
+	EXPECT_NE(messages.find(":1: cannot make a pipe: "), std::string::npos) << messages;
 
 #ifdef __GLIBC__
 	// GIVEN: a process that cannot start a thread, because its stack would be too large
@@ -618,20 +868,6 @@ TEST_F(ShellTest, AScriptWithoutResourcesEndsWithAMessage)
 #endif
 }
 
-TEST_F(ShellTest, AProgramWithoutAnExitStatusFails)
-{
-	// GIVEN: a process for which the system does not keep the status of its children
-	void (*const former)(int) = signal(SIGCHLD, SIG_IGN);
-
-	// WHEN: a script runs a program
-	const Result result = run("/bin/sh -c 'exit 0'; echo $?");
-	signal(SIGCHLD, former);
-
-	// THEN: the script does not take the unknown status for success
-	EXPECT_EQ(result.output, "127\n");
-	EXPECT_NE(result.error.find("cannot wait for a program"), std::string::npos);
-}
-
 TEST_F(ShellTest, AScriptRunsWithoutAWorkingDirectory)
 {
 	// GIVEN: a process whose working directory has been deleted
@@ -650,28 +886,4 @@ TEST_F(ShellTest, AScriptRunsWithoutAWorkingDirectory)
 	EXPECT_EQ(result.status, 0);
 }
 
-TEST(ShellPaths, WindowsHasDrivesAndTwoSeparators)
-{
-	// GIVEN: PATH as Windows has it, and as a script leaves it that adds a folder in the way of POSIX
-	// WHEN: it is split
-	// THEN: a colon that belongs to a drive separates nothing
-	EXPECT_EQ(split_path("C:\\Windows;D:/px4/bin", true), (Words{"C:\\Windows", "D:/px4/bin"}));
-	EXPECT_EQ(split_path("C:\\Windows;C:\\a b:C:/px4/etc:/d:e", true), (Words{"C:\\Windows", "C:\\a b", "C:/px4/etc", "/d", "e"}));
-	EXPECT_EQ(split_path("a:/b:c;d::", false), (Words{"a", "/b", "c;d", "", ""}));
-
-	// THEN: programs get it with semicolons, as they expect it
-	EXPECT_EQ(native_path("/d/px4:C:\\Windows;C:/a b", true), "/d/px4;C:\\Windows;C:/a b");
-	EXPECT_EQ(native_path("a::/b;c:", false), "a::/b;c:");
-
-	// THEN: a path with a drive or a backslash does not depend on the working directory
-	EXPECT_TRUE(is_absolute("C:/a", true));
-	EXPECT_TRUE(is_absolute("\\\\server\\a", true));
-	EXPECT_TRUE(is_absolute("/a", true));
-	EXPECT_FALSE(is_absolute("a/b", true));
-	EXPECT_FALSE(is_absolute("", true));
-	EXPECT_FALSE(is_absolute("C:/a", false));
-
-	// THEN: a carriage return at the end of a line does not belong to the script
-	EXPECT_EQ(script_text("a\r\nb\rc\r\n", true), "a\nb\rc\n");
-	EXPECT_EQ(script_text("a\r\n", false), "a\r\n");
-}
+#endif

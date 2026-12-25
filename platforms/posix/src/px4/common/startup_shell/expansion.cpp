@@ -38,8 +38,9 @@
 #include "expansion.h"
 
 #include <algorithm>
+#include <dirent.h>
 #include <fnmatch.h>
-#include <glob.h>
+#include <sys/stat.h>
 
 namespace px4_shell
 {
@@ -247,7 +248,7 @@ std::string remove_quotes(const Field &field)
 	return result;
 }
 
-/** A pattern for fnmatch() and glob(), in which a backslash protects what was in quotes. */
+/** A pattern for fnmatch(), in which a backslash protects what was in quotes. */
 std::string make_pattern(Interpreter &shell, const Field &field)
 {
 	std::string result;
@@ -271,36 +272,66 @@ std::string make_pattern(Interpreter &shell, const Field &field)
 	return result;
 }
 
+bool is_pattern(const Field &field)
+{
+	for (size_t i = 0; i < field.text.size(); ++i) {
+		if (field.origins[i] != Quoted && is_one_of(field.text[i], "*?[")) { return true; }
+	}
+
+	return false;
+}
+
+/** The files that a pattern matches. Its slashes stay as they are. */
+Words find_files(Interpreter &shell, const Field &pattern)
+{
+	const size_t size = pattern.text.size();
+	Words paths{""};
+
+	for (size_t start = 0, next = 0; start < size; start = next) {
+		// The next name in the pattern and the slashes behind it
+		const size_t end = std::min(pattern.text.find('/', start), size);
+		next = std::min(pattern.text.find_first_not_of('/', end), size);
+		const Field name{pattern.text.substr(start, end - start), pattern.origins.substr(start, end - start)};
+		const std::string slashes = pattern.text.substr(end, next - end);
+		const std::string expression = make_pattern(shell, name);
+		Words longer;
+
+		for (const std::string &path : paths) {
+			if (!is_pattern(name)) {
+				longer.push_back(path + remove_quotes(name) + slashes);
+
+			} else if (DIR *const folder = opendir(shell.path(path.empty() ? "." : path).c_str())) {
+				while (const dirent *const entry = readdir(folder)) {
+					const bool found = fnmatch(expression.c_str(), entry->d_name, FNM_PERIOD) == 0;
+
+					if (found) { longer.push_back(path + entry->d_name + slashes); }
+				}
+
+				closedir(folder);
+			}
+		}
+
+		paths = std::move(longer);
+	}
+
+	Words result;
+	struct stat status {};
+
+	for (const std::string &path : paths) {
+		if (lstat(shell.path(path).c_str(), &status) == 0) { result.push_back(path); }
+	}
+
+	std::sort(result.begin(), result.end());
+	return result;
+}
+
 /** Pathname expansion (XCU 2.6.6) and quote removal. */
 void expand_pathname(Interpreter &shell, const Field &field, Words &result)
 {
-	bool is_pattern = false;
+	const Words files = is_pattern(field) && !shell.option('f') ? find_files(shell, field) : Words();
+	result.insert(result.end(), files.begin(), files.end());
 
-	for (size_t i = 0; i < field.text.size(); ++i) {
-		is_pattern = is_pattern || (field.origins[i] != Quoted && is_one_of(field.text[i], "*?["));
-	}
-
-	if (is_pattern && !shell.option('f')) {
-		// glob() starts at the working directory of the process, a script that has used cd somewhere else
-		const std::string name = remove_quotes(field);
-		const std::string path = shell.path(name);
-		Field folder;
-		folder.add(path.substr(0, path.size() - name.size()), Quoted);
-
-		glob_t found{};
-		const std::string pattern = make_pattern(shell, folder) + make_pattern(shell, field);
-		const size_t count = glob(pattern.c_str(), 0, nullptr, &found) == 0 ? found.gl_pathc : 0;
-		const size_t first = result.size();
-
-		for (size_t i = 0; i < count; ++i) { result.push_back(found.gl_pathv[i] + folder.text.size()); }
-
-		std::sort(result.begin() + std::ptrdiff_t(first), result.end()); // glob() uses the locale of the process
-		globfree(&found);
-
-		if (count > 0) { return; }
-	}
-
-	result.push_back(remove_quotes(field));
+	if (files.empty()) { result.push_back(remove_quotes(field)); }
 }
 
 } // namespace

@@ -255,6 +255,9 @@ constexpr bool on_windows = false;
 /** On Windows, paths can start with a drive ("C:/") and names can be separated by a backslash. */
 bool is_absolute(const std::string &path, bool windows = on_windows);
 
+/** The path of a name in a folder. */
+std::string join_path(const std::string &folder, const std::string &name);
+
 /** The folders in PATH. On Windows, a semicolon separates them too, and a colon can belong to a drive. */
 Words split_path(const std::string &list, bool windows = on_windows);
 

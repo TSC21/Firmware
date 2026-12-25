@@ -117,6 +117,11 @@ bool is_absolute(const std::string &path, bool windows)
 	return path[0] == '/' || (windows && (path[0] == '\\' || (path.size() > 1 && path[1] == ':')));
 }
 
+std::string join_path(const std::string &folder, const std::string &name)
+{
+	return folder + (folder.back() == '/' ? "" : "/") + name;
+}
+
 Words split_path(const std::string &list, bool windows)
 {
 	Words result(1);
@@ -923,9 +928,7 @@ bool Interpreter::assign(const std::string &name, const std::string &value)
 
 std::string Interpreter::path(const std::string &name) const
 {
-	if (name.empty() || is_absolute(name) || !environment.folder_changed) { return name; }
-
-	return environment.folder + (environment.folder.back() == '/' ? "" : "/") + name;
+	return name.empty() || is_absolute(name) || !environment.folder_changed ? name : join_path(environment.folder, name);
 }
 
 int Interpreter::descriptor(int number) const

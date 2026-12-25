@@ -46,10 +46,6 @@ add_library(px4_shell STATIC
 
 target_include_directories(px4_shell INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
 
-# PX4 builds with -fcheck-new for NuttX, where operator new returns null. Here it throws, and with that option GCC 15
-# warns about std::map writing to a null pointer
-target_compile_options(px4_shell PRIVATE $<$<CXX_COMPILER_ID:GNU>:-fno-check-new>)
-
 if(WIN32)
 	target_link_libraries(px4_shell PUBLIC px4_windows_posix)
 else()
@@ -57,6 +53,4 @@ else()
 	target_link_libraries(px4_shell PUBLIC Threads::Threads)
 endif()
 
-if(BUILD_TESTING)
-	add_subdirectory(test)
-endif()
+px4_add_unit_gtest(SRC test/ShellTest.cpp COMPILE_FLAGS -DPX4_SOURCE_DIR="${PX4_SOURCE_DIR}" LINKLIBS px4_shell)
