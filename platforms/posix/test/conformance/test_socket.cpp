@@ -793,6 +793,132 @@ TEST(Stream, TransfersMegabytesUnchanged)
 	}
 }
 
+/** Blocks of numbers, so that a missing or misplaced byte shows. */
+std::vector<uint32_t> numbers(size_t bytes)
+{
+	std::vector<uint32_t> block(bytes / sizeof(uint32_t));
+	std::iota(block.begin(), block.end(), 0x01020304u);
+	return block;
+}
+
+/** Reads to the end. Returns how many bytes of the same block, over and over, have come in order. */
+size_t count_until_the_end(int fd, const std::vector<uint32_t> &block)
+{
+	const char *const expected = reinterpret_cast<const char *>(block.data());
+	const size_t size = block.size() * sizeof(uint32_t);
+	std::vector<char> data(size);
+	size_t count = 0;
+	ssize_t length;
+
+	while ((length = read(fd, data.data(), size - count % size)) > 0) {
+		if (memcmp(data.data(), expected + count % size, length) != 0) {
+			ADD_FAILURE() << "wrong data after " << count << " bytes";
+			break;
+		}
+
+		count += length;
+	}
+
+	EXPECT_GE(length, 0) << strerror(errno);
+	return count;
+}
+
+TEST(Stream, WhatAThreadHasSentArrivesAfterItsEnd)
+{
+	constexpr int kThreads = 100;
+	const std::vector<uint32_t> block = numbers(1024 * 1024);
+	const size_t size = block.size() * sizeof(uint32_t);
+	conformance::TcpPair tcp;
+	conformance::UnixPair local;
+	conformance::Pipe pipe;
+
+	// GIVEN: a stream that has less room than one block, and a thread that reads it. What gets lost shows after 5 s
+	EXPECT_EQ(set_option(tcp.first, SOL_SOCKET, SO_SNDBUF, 256 * 1024), 0);
+
+	for (int fd : {static_cast<int>(tcp.first), static_cast<int>(tcp.second), static_cast<int>(local.first), static_cast<int>(local.second)}) {
+		EXPECT_EQ(set_timeout(fd, SO_SNDTIMEO, 5, 0), 0);
+		EXPECT_EQ(set_timeout(fd, SO_RCVTIMEO, 5, 0), 0);
+	}
+
+	struct {
+		const char *name;
+		Fd writer;
+		Fd reader;
+	} streams[] {{"TCP", std::move(tcp.first), std::move(tcp.second)}, {"AF_UNIX", std::move(local.first), std::move(local.second)},
+		{"pipe", std::move(pipe.writer), std::move(pipe.reader)}
+	};
+
+	for (auto &stream : streams) {
+		size_t received = 0;
+		std::thread reader([&] { received = count_until_the_end(stream.reader, block); });
+
+		// WHEN: each block is written by a thread of its own, which ends as soon as write() has returned
+		for (int i = 0; i < kThreads && !HasFailure(); i++) {
+			std::thread([&] { EXPECT_EQ(write(stream.writer, block.data(), size), static_cast<ssize_t>(size)) << strerror(errno); }).join();
+		}
+
+		stream.writer.reset();
+		reader.join();
+
+		// THEN: everything arrives in order
+		ASSERT_EQ(received, size * kThreads) << stream.name;
+	}
+}
+
+/** Connects to a port or a name, writes until nothing more fits, says how much that was and ends at once. */
+CHILD(sends_and_ends)
+{
+	const bool has_name = args.at(0).find('/') != std::string::npos;
+	const int fd = socket(has_name ? AF_UNIX : AF_INET, SOCK_STREAM, 0);
+	sockaddr_un name{};
+	name.sun_family = AF_UNIX;
+	strncpy(name.sun_path, args.at(0).c_str(), sizeof(name.sun_path) - 1);
+
+	if ((has_name ? connect(fd, reinterpret_cast<const sockaddr *>(&name), sizeof(name))
+	     : connect_to(fd, loopback(static_cast<uint16_t>(atoi(args.at(0).c_str()))))) != 0) {
+		return 1;
+	}
+
+	set_nonblocking(fd);
+	const std::vector<uint32_t> block = numbers(1024 * 1024);
+	const char *const data = reinterpret_cast<const char *>(block.data());
+	const size_t size = block.size() * sizeof(uint32_t);
+	size_t total = 0;
+	ssize_t length;
+
+	while ((length = write(fd, data + total % size, size - total % size)) > 0) {
+		total += length;
+	}
+
+	printf("%zu\n", total);
+	return errno == EAGAIN || errno == EWOULDBLOCK ? 0 : 2;
+}
+
+/** Runs the child above to its end, and only then reads what it has sent. */
+void expect_everything_of_a_child(int listener, const std::string &where)
+{
+	conformance::PipedChild child("sends_and_ends", {where});
+	std::string said;
+
+	while (const char c = child.hear()) {
+		said += c;
+	}
+
+	ASSERT_EQ(exit_code(child.finish()), 0);
+	ASSERT_TRUE(wait_for(listener, POLLIN) & POLLIN);
+	const Fd server{accept(listener, nullptr, nullptr)};
+	ASSERT_GE(server, 0) << strerror(errno);
+	const size_t total = strtoull(said.c_str(), nullptr, 10);
+	EXPECT_GT(total, 0u);
+	EXPECT_EQ(count_until_the_end(server, numbers(1024 * 1024)), total);
+}
+
+TEST(Stream, WhatAProcessHasSentArrivesAfterItsEnd)
+{
+	const Fd listener = listening_socket();
+	expect_everything_of_a_child(listener, std::to_string(ntohs(address_of(listener).sin_port)));
+}
+
 TEST(Stream, EndsWhenThePeerClosesOrShutsDown)
 {
 	conformance::TcpPair pair;
@@ -1534,6 +1660,14 @@ TEST_F(UnixSocket, IsFoundByItsName)
 
 	EXPECT_EQ(shutdown(server, SHUT_RDWR), 0);
 	EXPECT_EQ(receive(client, 1), "");
+}
+
+TEST_F(UnixSocket, WhatAProcessHasSentArrivesAfterItsEnd)
+{
+	const Fd listener{socket(AF_UNIX, SOCK_STREAM, 0)};
+	ASSERT_EQ(bind_name(listener, "server"), 0) << strerror(errno);
+	ASSERT_EQ(listen(listener, 1), 0);
+	expect_everything_of_a_child(listener, named("server").sun_path);
 }
 
 TEST_F(UnixSocket, TheNameStaysUntilItIsRemoved)
