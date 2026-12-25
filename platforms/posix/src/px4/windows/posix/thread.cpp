@@ -453,6 +453,7 @@ int create(pthread_t *id, const pthread_attr_t &attr, void *(*start)(void *), vo
 	created->detached = attr.detach_state == PTHREAD_CREATE_DETACHED;
 	created->is_service = is_service;
 	created->blocked = is_service ? ~static_cast<sigset_t>(0) : self.blocked.load();
+	memcpy(created->name, self.name, sizeof(self.name)); // as on Linux. It stays if PX4's own name is too long
 
 	// The sizes that PX4 asks for are those of NuttX. The libraries of Windows need more. Address space
 	// is only reserved here, memory is used as far as the stack grows
