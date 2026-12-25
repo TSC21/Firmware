@@ -57,6 +57,10 @@
 
 #include <limits>
 
+#if defined(CONFIG_BOARD_EMBED)
+#include <lockstep_host.h>
+#endif // CONFIG_BOARD_EMBED
+
 static int _fd;
 static unsigned char _buf[2048];
 static sockaddr_in _srcaddr;
@@ -1193,6 +1197,15 @@ void SimulatorMavlink::send_mavlink_message(const mavlink_message_t &aMsg)
 
 	bufLen = mavlink_msg_to_send_buffer(buf, &aMsg);
 
+#if defined(CONFIG_BOARD_EMBED)
+
+	if (LockstepHost::instance) {
+		LockstepHost::instance->send(buf, bufLen);
+		return;
+	}
+
+#endif // CONFIG_BOARD_EMBED
+
 	ssize_t len;
 
 	if (_ip == InternetProtocol::UDP) {
@@ -1287,6 +1300,37 @@ void SimulatorMavlink::send_heartbeat()
 	mavlink_msg_heartbeat_encode(_param_mav_sys_id.get(), _param_mav_comp_id.get(), &message, &hb);
 	send_mavlink_message(message);
 }
+
+#if defined(CONFIG_BOARD_EMBED)
+/** The program that PX4 is embedded in is the simulator: function calls take the place of the connection */
+void SimulatorMavlink::run_in_host()
+{
+	_actuator_outputs_sub = orb_subscribe_multi(ORB_ID(actuator_outputs_sim), 0);
+
+	mavlink_message_t msg;
+	mavlink_status_t mavlink_status{};
+	const uint8_t *input = nullptr;
+	size_t input_size = 0;
+
+	while (LockstepHost::instance->next_step(input, input_size)) {
+		for (size_t i = 0; i < input_size; i++) {
+			if (mavlink_parse_char(MAVLINK_COMM_0, input[i], &msg, &mavlink_status)) {
+				handle_message(&msg);
+			}
+		}
+
+		px4_lockstep_wait_for_components();
+
+		parameters_update(false);
+		updateFailureConfig();
+		_vehicle_status_sub.update(&_vehicle_status);
+		_battery_status_sub.update(&_battery_status);
+		send_controls();
+	}
+
+	orb_unsubscribe(_actuator_outputs_sub);
+}
+#endif // CONFIG_BOARD_EMBED
 
 void SimulatorMavlink::run()
 {
@@ -1569,6 +1613,16 @@ int SimulatorMavlink::start(int argc, char *argv[])
 			_instance->set_port(atoi(argv[5]));
 		}
 
+#if defined(CONFIG_BOARD_EMBED)
+
+		if (LockstepHost::instance) {
+			_instance->run_in_host();
+			delete _instance;
+			return 0;
+		}
+
+#endif // CONFIG_BOARD_EMBED
+
 		_instance->run();
 
 		return 0;
@@ -1608,6 +1662,14 @@ int simulator_mavlink_main(int argc, char *argv[])
 						1500,
 						SimulatorMavlink::start,
 						argv);
+
+#if defined(CONFIG_BOARD_EMBED)
+
+		if (LockstepHost::instance) {
+			return 0; // time starts after the startup script
+		}
+
+#endif // CONFIG_BOARD_EMBED
 
 #if defined(ENABLE_LOCKSTEP_SCHEDULER)
 
