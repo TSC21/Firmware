@@ -32,7 +32,7 @@
  ****************************************************************************/
 
 /**
- * @file system.cpp
+ * @file sysconf.cpp
  *
  * What this system is and what its limits are: uname(), sysconf(), pathconf() and their relatives.
  */

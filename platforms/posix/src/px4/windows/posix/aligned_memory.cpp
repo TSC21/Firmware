@@ -32,7 +32,7 @@
  ****************************************************************************/
 
 /**
- * @file memory.cpp
+ * @file aligned_memory.cpp
  *
  * Memory with an alignment.
  *

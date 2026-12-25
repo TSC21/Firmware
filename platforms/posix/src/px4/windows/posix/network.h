@@ -34,7 +34,7 @@
  * @file network.h
  *
  * What Windows knows about names and interfaces, in types that need no header of Winsock. netdb.cpp,
- * database.cpp and interface.cpp make the structures of POSIX from it.
+ * netdb_files.cpp and net_interface.cpp make the structures of POSIX from it.
  */
 
 #pragma once

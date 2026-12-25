@@ -32,7 +32,7 @@
  ****************************************************************************/
 
 /**
- * @file account.cpp
+ * @file pwd.cpp
  *
  * Users and groups, see <pwd.h> for how their numbers come from Windows.
  */
