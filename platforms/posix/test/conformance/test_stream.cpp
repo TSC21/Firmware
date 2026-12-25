@@ -37,10 +37,14 @@
  * Streams of <stdio.h>: on files, pipes, sockets and the standard descriptors, with formats and buffers.
  */
 
+#include "blocking.h"
+#include "clocks.h"
 #include "files.h"
 #include "processes.h"
 #include "reference_gaps.h"
+#include "signals.h"
 #include "sockets.h"
+#include "threads.h"
 
 #include <inttypes.h>
 #include <limits.h>
@@ -49,15 +53,19 @@
 #include <stdarg.h>
 #include <stdlib.h>
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <thread>
 
 using conformance::exists;
 using conformance::Fd;
+using conformance::Handler;
 using conformance::Pipe;
 using conformance::read_file;
 using conformance::size_of;
+using conformance::Stopwatch;
+using conformance::Thread;
 using conformance::write_file;
 
 using Stream = conformance::TempFolder;
@@ -105,6 +113,22 @@ std::string rest_of(int fd)
 
 	return content;
 }
+
+/** A function that waits for input, or for room when the mode is "w". */
+struct Wait {
+	const char *name;
+	const char *mode;
+	bool (*succeeds)(FILE *stream);
+};
+
+const Wait kWaits[] {
+	{"fgetc", "r", [](FILE * stream) { return fgetc(stream) != EOF; }},
+	{"fread", "r", [](FILE * stream) { char c; return fread(&c, 1, 1, stream) == 1; }},
+	{"fgets", "r", [](FILE * stream) { char line[10]; return fgets(line, sizeof(line), stream) != nullptr; }},
+	{"fscanf", "r", [](FILE * stream) { char word[10]; return fscanf(stream, "%9s", word) == 1; }},
+	{"fputc", "w", [](FILE * stream) { return setvbuf(stream, nullptr, _IONBF, 0) == 0 && fputc('x', stream) != EOF; }},
+	{"fflush", "w", [](FILE * stream) { return fputs("text", stream) >= 0 && fflush(stream) == 0; }},
+};
 
 } // namespace
 
@@ -763,6 +787,64 @@ TEST_F(Stream, WritingErrorsAreReported)
 	}
 
 	signal(SIGPIPE, handler);
+}
+
+TEST_F(Stream, ASignalEndsAWaitUnlessTheHandlerRestartsIt)
+{
+	for (const Wait &wait : kWaits) {
+		for (int flags : {0, SA_RESTART}) {
+			SCOPED_TRACE(std::string(wait.name) + (flags ? " with SA_RESTART" : ""));
+
+			// GIVEN: a stream on a pipe with nothing to read, or without room, and a thread that uses it
+			const Handler handler(SIGUSR1, flags);
+			const bool writes = *wait.mode == 'w';
+			Pipe pipe;
+
+			if (writes) {
+				conformance::fill(pipe.writer);
+				EXPECT_EQ(fcntl(pipe.writer, F_SETFL, 0), 0);
+			}
+
+			FILE *const stream = fdopen(writes ? pipe.writer.release() : pipe.reader.release(), wait.mode);
+			ASSERT_NE(stream, nullptr);
+			std::atomic<int> result{-1};
+			Thread waiting([&] {
+				errno = 0;
+				result = wait.succeeds(stream) ? 0 : errno;
+			});
+
+			// WHEN: signals come. The first one may be earlier than the wait
+			const Stopwatch time;
+
+			do {
+				std::this_thread::sleep_for(std::chrono::milliseconds(10));
+				pthread_kill(waiting.id(), SIGUSR1);
+			} while (result == -1 && time.seconds() < 10 && (!flags || Handler::calls < 3));
+
+			// THEN: they end the call, or it goes on until there is something to read or room
+			EXPECT_EQ(result, flags ? -1 : EINTR);
+
+			if (writes) {
+				conformance::drain(pipe.reader);
+
+			} else {
+				EXPECT_EQ(write(pipe.writer, "word\n", 5), 5);
+			}
+
+			waiting.join();
+			EXPECT_EQ(result, flags ? 0 : EINTR);
+			EXPECT_EQ(ferror(stream) != 0, flags == 0);
+			EXPECT_EQ(feof(stream), 0);
+
+			if (!writes && !flags) {
+				// THEN: an interrupted stream has lost nothing
+				clearerr(stream);
+				EXPECT_EQ(fgetc(stream), 'w');
+			}
+
+			fclose(stream);
+		}
+	}
 }
 
 TEST_F(Stream, ReadingErrorsAreReported)
