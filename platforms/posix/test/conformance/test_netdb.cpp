@@ -277,7 +277,7 @@ TEST(Getaddrinfo, SaysWhatIsWrong)
 	std::vector<std::string> texts;
 
 	for (int error : {EAI_AGAIN, EAI_BADFLAGS, EAI_FAIL, EAI_FAMILY, EAI_MEMORY, EAI_NONAME, EAI_OVERFLOW, EAI_SERVICE, EAI_SOCKTYPE, EAI_SYSTEM}) {
-		texts.push_back(gai_strerror(error));
+		texts.emplace_back(gai_strerror(error));
 		EXPECT_NE(texts.back(), "");
 	}
 
@@ -439,6 +439,7 @@ TEST(ServiceDatabase, KnowsHttp)
 TEST(HostDatabase, CanBeUsedByManyThreads)
 {
 	std::vector<std::thread> threads;
+	threads.reserve(8);
 
 	for (int t = 0; t < 8; t++) {
 		threads.emplace_back([t] {

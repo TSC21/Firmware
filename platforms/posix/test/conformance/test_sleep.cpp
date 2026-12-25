@@ -141,6 +141,7 @@ TEST_P(EverySleep, DoesNotDependOnOtherThreads)
 	// GIVEN: many threads that sleep at the same time for different times
 	std::atomic<int> too_short{0}, failed{0};
 	std::vector<Thread> threads;
+	threads.reserve(30);
 
 	for (int t = 0; t < 30; t++) {
 		threads.emplace_back([ &, t] {

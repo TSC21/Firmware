@@ -65,7 +65,6 @@ using conformance::Pipe;
 using conformance::read_file;
 using conformance::size_of;
 using conformance::spawn;
-using conformance::status_of;
 using conformance::status_of_child;
 using conformance::write_file;
 
@@ -284,7 +283,7 @@ TEST_F(FileCorner, VersionsortKnowsFractions)
 	std::vector<std::string> names;
 
 	for (int i = 0; i < count; i++) {
-		names.push_back(list[i]->d_name);
+		names.emplace_back(list[i]->d_name);
 		free(list[i]);
 	}
 
@@ -431,7 +430,7 @@ TEST_F(FileCorner, ThePathHasColonsBetweenItsFolders)
 	const char *const saved = getenv("PATH");
 	const std::string old = saved ? saved : "";
 	std::string name = base, child = "--child", function = "print_only_variable";
-	char *argv[] {&name[0], &child[0], &function[0], nullptr};
+	char *argv[] {name.data(), child.data(), function.data(), nullptr};
 
 	for (const std::string &value : {own_folder + ":" + old, "/nowhere:" + own_folder, folder() + "::" + own_folder + ":/nowhere"}) {
 		EXPECT_EQ(setenv("PATH", value.c_str(), 1), 0);
@@ -478,7 +477,7 @@ TEST_F(FileCorner, AChildCanStartInAnotherFolder)
 	EXPECT_EQ(posix_spawn_file_actions_addchdir(&actions, "missing"), 0);
 	pid_t pid;
 	std::string name = conformance::program();
-	char *argv[] {&name[0], nullptr};
+	char *argv[] {name.data(), nullptr};
 	EXPECT_EQ(posix_spawn(&pid, name.c_str(), &actions, nullptr, argv, environ), ENOENT);
 	EXPECT_EQ(posix_spawn_file_actions_destroy(&actions), 0);
 
@@ -497,7 +496,7 @@ TEST_F(FileCorner, AChildCanStartInAnotherFolder)
 	ASSERT_EQ(posix_spawn_file_actions_init(&actions), 0);
 	EXPECT_EQ(posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, path("missing").c_str(), O_RDONLY, 0), 0);
 	std::string first = conformance::program();
-	char *only[] {&first[0], nullptr};
+	char *only[] {first.data(), nullptr};
 	EXPECT_EQ(posix_spawn(nullptr, first.c_str(), &actions, nullptr, only, environ), ENOENT);
 	EXPECT_EQ(posix_spawn(nullptr, "", nullptr, nullptr, only, environ), ENOENT);
 	EXPECT_EQ(posix_spawn_file_actions_destroy(&actions), 0);
@@ -506,7 +505,7 @@ TEST_F(FileCorner, AChildCanStartInAnotherFolder)
 	ASSERT_EQ(posix_spawn_file_actions_init(&actions), 0);
 	EXPECT_EQ(posix_spawn_file_actions_adddup2(&actions, 200, 1), 0);
 	std::string program = conformance::program();
-	char *arguments[] {&program[0], nullptr};
+	char *arguments[] {program.data(), nullptr};
 	pid_t child;
 	EXPECT_EQ(posix_spawn(&child, program.c_str(), &actions, nullptr, arguments, environ), EBADF);
 	EXPECT_EQ(posix_spawn_file_actions_destroy(&actions), 0);
@@ -516,14 +515,14 @@ TEST_F(FileCorner, TemporaryNamesNeedTheirPattern)
 {
 	std::string wrong = path("name"), right = path("nameXXXXXX");
 #ifndef LACKS_MKSTEMP_EINVAL
-	EXPECT_ERRNO(mkstemp(&wrong[0]), EINVAL);
-	EXPECT_NULL_ERRNO(mkdtemp(&wrong[0]), EINVAL);
+	EXPECT_ERRNO(mkstemp(wrong.data()), EINVAL);
+	EXPECT_NULL_ERRNO(mkdtemp(wrong.data()), EINVAL);
 #endif
 	std::string missing = path("missing/XXXXXX");
-	EXPECT_ERRNO(mkstemp(&missing[0]), ENOENT);
+	EXPECT_ERRNO(mkstemp(missing.data()), ENOENT);
 	missing = path("missing/XXXXXX");
-	EXPECT_NULL_ERRNO(mkdtemp(&missing[0]), ENOENT);
-	const Fd fd{mkstemp(&right[0])};
+	EXPECT_NULL_ERRNO(mkdtemp(missing.data()), ENOENT);
+	const Fd fd{mkstemp(right.data())};
 	EXPECT_GE(fd, 0);
 	EXPECT_EQ(names_in(folder()).size(), 1u);
 }

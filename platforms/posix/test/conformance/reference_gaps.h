@@ -103,6 +103,7 @@
 #define LACKS_EMPTY_NEEDLE          // memmem() does not find a sequence without bytes
 #define LACKS_EPIPE_WITHOUT_READER  // sending succeeds although the peer has shut down its receiving side
 #define LACKS_EXACT_GUARD_SIZE      // pthread_attr_getguardsize() returns the size rounded to pages
+#define LACKS_EMPTY_READS           // read() of 0 bytes takes a datagram
 #define LACKS_FCNTL_EINVAL          // an unknown command for a pipe fails with EBADF
 #define LACKS_FILENO_EBADF          // fileno() leaves errno alone for a stream without a descriptor
 #define LACKS_FOPEN_CLOEXEC         // the letter e in the mode of fopen() is ignored
@@ -118,6 +119,7 @@
 #define LACKS_MKTIME_EOVERFLOW      // mktime() leaves errno when the date does not fit
 #define LACKS_NULL_ENVIRON          // setenv() crashes if environ is a null pointer
 #define LACKS_NULL_RESOLUTION       // clock_getres() crashes without a place for the result
+#define LACKS_ONE_TIME_LIMIT        // SO_RCVTIMEO starts again with each piece that MSG_WAITALL collects
 #define LACKS_OPEN_CREAT_EISDIR     // a folder can be opened with O_CREAT
 #define LACKS_OPTION_LEVELS         // an option of TCP can be asked for on a UNIX socket
 #define LACKS_PENDING_CANCEL        // a request from the time when it was disabled is seen by few functions
@@ -128,6 +130,7 @@
 #define LACKS_PSELECT_EINVAL        // a thousand million nanoseconds are taken as a second
 #define LACKS_PSIGNAL_TEXT          // psignal() and strsignal() use different texts
 #define LACKS_REALPATH_ENOTDIR      // a slash behind the name of a file is ignored
+#define LACKS_RECONNECTING          // a socket is of no use after a connect() that failed
 #define LACKS_RWLOCK_EBUSY          // a writer that tries its own lock gets EDEADLK
 #define LACKS_SAFE_COND_DESTROY     // a woken thread hangs now and then if the condition variable is destroyed at once
 #define LACKS_SCHEDULING_CHECKS     // any number is a policy and a priority
@@ -173,6 +176,7 @@
 #define LACKS_FORMER_POLICY           // sched_setscheduler() returns 0, "BUGS" in sched_setscheduler(2)
 #define LACKS_FULL_BUFFER_ERROR       // a stream of fmemopen() that is full reports no error number
 #define LACKS_GETENTROPY_EINVAL       // too long a request fails with EIO
+#define LACKS_ONE_WAKEUP_PER_SIGNAL   // sigtimedwait() fails with EINTR now and then while several threads wait
 #define LACKS_PWRITE_BESIDE_APPEND    // a file with O_APPEND is written at its end, "BUGS" in pwrite(2)
 #define LACKS_STRFTIME_ERANGE         // strftime() leaves errno when the text does not fit
 #define LACKS_STRFTIME_SIGN           // strftime() does not know the plus sign as a flag

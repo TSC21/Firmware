@@ -79,7 +79,7 @@ const char *const kForeignName = "\xc3\xa9\xe6\x97\xa5\xf0\x9f\x9a\x81.ulg";
 std::string content_of(int fd)
 {
 	std::string content(100, '\0');
-	const ssize_t length = pread(fd, &content[0], content.size(), 0);
+	const ssize_t length = pread(fd, content.data(), content.size(), 0);
 	EXPECT_GE(length, 0);
 	content.resize(length < 0 ? 0 : length);
 	return content;
@@ -1024,7 +1024,7 @@ TEST_F(File, TemporaryNamesAreUniqueAndPrivate)
 
 	for (int i = 0; i < 200; i++) {
 		std::string name = path("log-XXXXXX");
-		const Fd fd{i % 2 ? mkstemp(&name[0]) : mkostemp(&name[0], O_CLOEXEC | O_APPEND)};
+		const Fd fd{i % 2 ? mkstemp(name.data()) : mkostemp(name.data(), O_CLOEXEC | O_APPEND)};
 		ASSERT_GE(fd, 0) << strerror(errno);
 		EXPECT_TRUE(names.insert(name).second);
 		EXPECT_EQ(name.size(), path("log-XXXXXX").size());
@@ -1042,17 +1042,17 @@ TEST_F(File, TemporaryNamesAreUniqueAndPrivate)
 	EXPECT_EQ(conformance::names_in(folder()).size(), names.size());
 
 	std::string folder_name = path("d-XXXXXX");
-	EXPECT_EQ(mkdtemp(&folder_name[0]), &folder_name[0]);
+	EXPECT_EQ(mkdtemp(folder_name.data()), folder_name.data());
 	EXPECT_TRUE(S_ISDIR(status_of(folder_name).st_mode));
 
 	std::string missing = path("missing/XXXXXX");
-	EXPECT_ERRNO(mkstemp(&missing[0]), ENOENT);
+	EXPECT_ERRNO(mkstemp(missing.data()), ENOENT);
 #ifndef LACKS_MKSTEMP_EINVAL
 	// THEN: a template without six signs is refused
 	std::string wrong = path("log-XXXXX");
-	EXPECT_ERRNO(mkstemp(&wrong[0]), EINVAL);
-	EXPECT_ERRNO(mkostemp(&wrong[0], 0), EINVAL);
-	EXPECT_NULL_ERRNO(mkdtemp(&wrong[0]), EINVAL);
+	EXPECT_ERRNO(mkstemp(wrong.data()), EINVAL);
+	EXPECT_ERRNO(mkostemp(wrong.data(), 0), EINVAL);
+	EXPECT_NULL_ERRNO(mkdtemp(wrong.data()), EINVAL);
 #endif
 }
 

@@ -77,7 +77,7 @@ DWORD windows_exit_code(const std::string &child, const std::string &arguments, 
 	startup.cb = sizeof(startup);
 	PROCESS_INFORMATION process{};
 
-	if (!CreateProcessA(nullptr, &line[0], nullptr, nullptr, FALSE, flags, nullptr, nullptr, &startup, &process)) {
+	if (!CreateProcessA(nullptr, line.data(), nullptr, nullptr, FALSE, flags, nullptr, nullptr, &startup, &process)) {
 		ADD_FAILURE() << "error " << GetLastError() << " of " << line;
 		return 0;
 	}
@@ -300,6 +300,7 @@ TEST(WindowsThread, EverybodyHearsThatAMutexIsLost)
 	Thread([] { EXPECT_EQ(pthread_mutex_lock(&mutex), 0); }).join();
 	ASSERT_EQ(pthread_mutex_lock(&mutex), EOWNERDEAD);
 	std::vector<Thread> threads;
+	threads.reserve(4);
 
 	for (int i = 0; i < 4; i++) {
 		threads.emplace_back([] { lost += pthread_mutex_lock(&mutex) == ENOTRECOVERABLE; });
@@ -316,7 +317,6 @@ TEST(WindowsThread, EverybodyHearsThatAMutexIsLost)
 	EXPECT_EQ(pthread_mutex_destroy(&mutex), 0);
 }
 
-#ifndef _MSC_VER // with /EHsc these compilers assume that no function of C lets an exception pass
 TEST(WindowsThread, AnInitialisationThatThrowsIsDoneAgain)
 {
 	static pthread_once_t once = PTHREAD_ONCE_INIT;
@@ -342,7 +342,6 @@ TEST(WindowsThread, AnInitialisationThatThrowsIsDoneAgain)
 	EXPECT_EQ(pthread_once(&once, initialise), 0);
 	EXPECT_EQ(calls, 2);
 }
-#endif
 
 namespace
 {

@@ -211,6 +211,7 @@ TEST(Thread, RunsWhileOthersWait)
 	std::atomic<int> started{0};
 	std::atomic<bool> release{false};
 	std::vector<Thread> threads;
+	threads.reserve(kCount);
 
 	for (int i = 0; i < kCount; i++) {
 		threads.emplace_back([&] {
@@ -289,6 +290,7 @@ TEST(Thread, OnceRunsOnceAndEverybodyWaitsForIt)
 	static std::atomic<int> calls, finished;
 	calls = finished = 0;
 	std::vector<Thread> threads;
+	threads.reserve(16);
 
 	for (int i = 0; i < 16; i++) {
 		threads.emplace_back([] {
@@ -317,12 +319,7 @@ TEST(Thread, CleanupHandlersRunInReverseOrder)
 	// WHEN: a thread leaves handlers behind when it exits
 	pthread_t thread;
 	static void (*const run)(void *) = handler;
-	char a[] = "a", b[] = "b", c[] = "c", d[] = "d";
-	static void *names[4];
-	names[0] = a;
-	names[1] = b;
-	names[2] = c;
-	names[3] = d;
+	static char names[][2] {"a", "b", "c", "d"};
 	ASSERT_EQ(pthread_create(&thread, nullptr, [](void *argument) {
 		pthread_cleanup_push(run, names[0]);
 		pthread_cleanup_push(run, names[1]);

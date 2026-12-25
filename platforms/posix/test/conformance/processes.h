@@ -59,9 +59,10 @@ inline pid_t spawn(const char *name, const std::vector<std::string> &arguments =
 	std::vector<std::string> all{program(), "--child", name};
 	all.insert(all.end(), arguments.begin(), arguments.end());
 	std::vector<char *> argv;
+	argv.reserve(all.size() + 1);
 
 	for (std::string &argument : all) {
-		argv.push_back(&argument[0]);
+		argv.push_back(argument.data());
 	}
 
 	argv.push_back(nullptr);

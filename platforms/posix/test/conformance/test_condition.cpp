@@ -147,6 +147,7 @@ TEST(Condition, SignalWakesOneAndBroadcastWakesAll)
 	constexpr int kWaiters = 20;
 	Monitor monitor;
 	std::vector<Thread> threads;
+	threads.reserve(kWaiters);
 
 	for (int i = 0; i < kWaiters; i++) {
 		threads.emplace_back([&] {
@@ -324,6 +325,7 @@ TEST(Condition, CanBeDestroyedRightAfterABroadcast)
 		bool gone = false;
 		int waiting = 0;
 		std::vector<Thread> threads;
+		threads.reserve(2);
 
 		for (int t = 0; t < 2; t++) {
 			threads.emplace_back([&] {
@@ -356,7 +358,7 @@ TEST(Condition, CanBeDestroyedRightAfterABroadcast)
 		}
 
 		EXPECT_EQ(pthread_cond_destroy(condition), 0);
-		memset(static_cast<void *>(condition), 0xa5, sizeof(*condition));
+		memset(static_cast<void *>(condition), 0xa5, sizeof(pthread_cond_t));
 		delete condition;
 
 		if (i % 2 == 0) {

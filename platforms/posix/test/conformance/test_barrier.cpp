@@ -56,6 +56,7 @@ TEST(Barrier, LetsEverybodyGoWhenTheLastOneArrives)
 	ASSERT_EQ(pthread_barrier_init(&barrier, nullptr, kThreads), 0);
 	std::atomic<int> arrived{0}, serial{0}, early{0}, other{0};
 	std::vector<Thread> threads;
+	threads.reserve(kThreads);
 
 	for (int t = 0; t < kThreads; t++) {
 		threads.emplace_back([&] {
@@ -119,6 +120,7 @@ TEST(SpinLock, KeepsEveryUpdateUnderContention)
 	ASSERT_EQ(pthread_spin_init(&lock, PTHREAD_PROCESS_PRIVATE), 0);
 	long counter = 0;
 	std::vector<Thread> threads;
+	threads.reserve(16);
 
 	for (int t = 0; t < 16; t++) {
 		threads.emplace_back([&] {

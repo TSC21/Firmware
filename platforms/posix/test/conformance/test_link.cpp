@@ -71,7 +71,7 @@ protected:
 	static std::string target_of(const std::string &link)
 	{
 		std::string target(PATH_MAX, '\0');
-		const ssize_t length = readlink(link.c_str(), &target[0], target.size());
+		const ssize_t length = readlink(link.c_str(), target.data(), target.size());
 		EXPECT_GE(length, 0) << link << ": " << strerror(errno);
 		target.resize(length < 0 ? 0 : length);
 		return target;
