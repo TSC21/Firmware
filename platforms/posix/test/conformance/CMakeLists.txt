@@ -196,7 +196,7 @@ if(WIN32)
 	# Stops the build when the layer declares what it is meant to leave out
 	target_sources(unit-test_values PRIVATE absent.cpp)
 
-	# What the layer promises beyond POSIX. Only files with this name include headers of Windows
+	# What the layer promises beyond POSIX. Only tests with this name include headers of Windows
 	file(GLOB windows_topics RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS test_windows_*.cpp)
 
 	foreach(source ${windows_topics})

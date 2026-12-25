@@ -98,20 +98,10 @@ constexpr Limit time_zone_names{
 	"means UTC; rules such as CET-1CEST,M3.5.0,M10.5.0/3 work",
 	"Windows has other names for its time zones"};
 
-constexpr Limit priority_steps{
-	"nice(), getpriority() and setpriority()",
-	"move between six levels, so that a small step may have no effect",
-	"Windows has six priority classes for a process instead of 40 values"};
-
 constexpr Limit set_clock{
 	"clock_settime()",
 	"fails with EPERM for every user",
 	"The clock of the PC is not PX4's to set; in simulation PX4 keeps its own time"};
-
-constexpr Limit process_clock{
-	"clock_getcpuclockid() with the number of another process",
-	"fails with EPERM or ESRCH",
-	"A clock is a number, and Windows reads the time of another process only through a handle that somebody has to close"};
 
 constexpr Limit file_names{
 	"open(), mkdir(), rename() and symlink() with a new name that contains one of \\ : ? * < > | \"",

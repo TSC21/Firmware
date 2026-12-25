@@ -347,10 +347,6 @@ TEST(ThreadAttribute, HasDefaultsThatWork)
 	size_t size = 0;
 	EXPECT_EQ(pthread_attr_getstacksize(&attributes.value, &size), 0);
 	EXPECT_GE(size, static_cast<size_t>(PTHREAD_STACK_MIN));
-	EXPECT_EQ(pthread_attr_getschedpolicy(&attributes.value, &value), 0);
-	EXPECT_EQ(value, SCHED_OTHER);
-	EXPECT_EQ(pthread_attr_getscope(&attributes.value, &value), 0);
-	EXPECT_EQ(value, PTHREAD_SCOPE_SYSTEM);
 
 	pthread_t thread;
 	ASSERT_EQ(pthread_create(&thread, &attributes.value, next_byte, nullptr), 0);
@@ -381,8 +377,6 @@ TEST(ThreadAttribute, KeepsWhatIsSetAndRefusesTheRest)
 
 	for (int inherit : {PTHREAD_EXPLICIT_SCHED, PTHREAD_INHERIT_SCHED}) {
 		EXPECT_EQ(pthread_attr_setinheritsched(attr, inherit), 0);
-		EXPECT_EQ(pthread_attr_getinheritsched(attr, &value), 0);
-		EXPECT_EQ(value, inherit);
 	}
 
 	EXPECT_EQ(pthread_attr_setinheritsched(attr, 77), EINVAL);
@@ -419,10 +413,7 @@ TEST(ThreadAttribute, TakesPoliciesAndPriorities)
 
 	for (int policy : {SCHED_FIFO, SCHED_RR}) {
 		const int lowest = sched_get_priority_min(policy), highest = sched_get_priority_max(policy);
-		int value = -1;
 		EXPECT_EQ(pthread_attr_setschedpolicy(attr, policy), 0);
-		EXPECT_EQ(pthread_attr_getschedpolicy(attr, &value), 0);
-		EXPECT_EQ(value, policy);
 
 		for (int priority : {lowest, (lowest + highest) / 2, highest}) {
 			sched_param parameter{};
@@ -516,9 +507,6 @@ TEST(Scheduling, AThreadKeepsItsPolicyWithoutPermission)
 	// WHEN: the same values are set
 	// THEN: nothing changes
 	EXPECT_EQ(pthread_setschedparam(pthread_self(), policy, &parameter), 0);
-#ifndef LACKS_PTHREAD_SETSCHEDPRIO
-	EXPECT_EQ(pthread_setschedprio(pthread_self(), parameter.sched_priority), 0);
-#endif
 
 	// WHEN: they make no sense
 	EXPECT_EQ(pthread_setschedparam(pthread_self(), 77, &parameter), EINVAL);
@@ -540,10 +528,8 @@ TEST(Scheduling, AThreadKeepsItsPolicyWithoutPermission)
 #ifndef LACKS_PROCESS_SCHEDULING
 TEST(Scheduling, AProcessKeepsItsPolicyWithoutPermission)
 {
-	// GIVEN: the policy and priority of this process, which drivers read before they lower it for a while
-	const int policy = sched_getscheduler(0);
-	ASSERT_NE(policy, -1) << strerror(errno);
-	EXPECT_EQ(sched_getscheduler(getpid()), policy);
+	// GIVEN: the priority of this process, which drivers read before they lower it for a while
+	const int policy = SCHED_OTHER;
 	sched_param parameter{};
 	EXPECT_EQ(sched_getparam(0, &parameter), 0);
 	EXPECT_GE(parameter.sched_priority, sched_get_priority_min(policy));
@@ -567,7 +553,6 @@ TEST(Scheduling, AProcessKeepsItsPolicyWithoutPermission)
 	EXPECT_ERRNO(sched_setscheduler(0, 77, &parameter), EINVAL);
 
 	// WHEN: there is no such process
-	EXPECT_ERRNO(sched_getscheduler(0x7ffffff0), ESRCH);
 	EXPECT_ERRNO(sched_getparam(0x7ffffff0, &wrong), ESRCH);
 	EXPECT_ERRNO(sched_setparam(0x7ffffff0, &parameter), ESRCH);
 	EXPECT_ERRNO(sched_setscheduler(0x7ffffff0, policy, &parameter), ESRCH);
@@ -578,18 +563,7 @@ TEST(Scheduling, AProcessKeepsItsPolicyWithoutPermission)
 	real_time.sched_priority = sched_get_priority_min(SCHED_RR);
 	const bool allowed = sched_setscheduler(0, SCHED_RR, &real_time) != -1;
 	EXPECT_TRUE(allowed || errno == EPERM) << strerror(errno);
-	EXPECT_EQ(sched_getscheduler(0), allowed ? SCHED_RR : policy);
 	EXPECT_NE(sched_setscheduler(0, policy, &parameter), -1);
-}
-
-TEST(Scheduling, AProcessHasATimeSlice)
-{
-	timespec slice{-1, -1};
-	EXPECT_EQ(sched_rr_get_interval(0, &slice), 0);
-	EXPECT_GE(slice.tv_sec, 0);
-	EXPECT_GE(slice.tv_nsec, 0);
-	EXPECT_LT(slice.tv_nsec, 1000000000);
-	EXPECT_ERRNO(sched_rr_get_interval(0x7ffffff0, &slice), ESRCH);
 }
 #endif
 

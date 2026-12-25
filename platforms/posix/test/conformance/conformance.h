@@ -88,6 +88,9 @@
 namespace conformance
 {
 
+/** The largest amount of memory that this process has used at once, in KiB. */
+long memory_kb();
+
 /** What a call returned and left in errno. The braces of the macros above guarantee the order. */
 struct Outcome {
 	long long result;

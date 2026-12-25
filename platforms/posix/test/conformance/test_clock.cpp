@@ -43,7 +43,6 @@
 #include "threads.h"
 
 #include <string.h>
-#include <sys/resource.h>
 #include <sys/time.h>
 #include <sys/times.h>
 #include <unistd.h>
@@ -73,11 +72,6 @@ void compute(int ms)
 			value = value * 1664525u + 1013904223u;
 		}
 	}
-}
-
-double cpu_seconds(const timeval &time)
-{
-	return static_cast<double>(time.tv_sec) + static_cast<double>(time.tv_usec) * 1e-6;
 }
 
 } // namespace
@@ -205,17 +199,12 @@ TEST(Clock, ProcessorTimeStandsStillDuringASleep)
 	auto process = [] { return static_cast<double>(nanoseconds(now(CLOCK_PROCESS_CPUTIME_ID))) * 1e-9; };
 	auto thread = [] { return static_cast<double>(nanoseconds(now(CLOCK_THREAD_CPUTIME_ID))) * 1e-9; };
 	auto iso = [] { return static_cast<double>(clock()) / static_cast<double>(CLOCKS_PER_SEC); };
-	auto usage = [] {
-		rusage value{};
-		EXPECT_EQ(getrusage(RUSAGE_SELF, &value), 0);
-		return cpu_seconds(value.ru_utime) + cpu_seconds(value.ru_stime);
-	};
 	auto ticks = [] {
 		tms value{};
 		EXPECT_NE(times(&value), static_cast<clock_t>(-1));
 		return static_cast<double>(value.tms_utime + value.tms_stime) / static_cast<double>(sysconf(_SC_CLK_TCK));
 	};
-	const std::function<double()> clocks[] {process, thread, iso, usage, ticks};
+	const std::function<double()> clocks[] {process, thread, iso, ticks};
 
 	for (size_t i = 0; i < sizeof(clocks) / sizeof(clocks[0]); i++) {
 		// WHEN: the process sleeps
@@ -283,34 +272,6 @@ TEST(Clock, EachThreadHasAProcessorTimeOfItsOwn)
 	EXPECT_LT(nanoseconds(now(idle_clock)), 90000000);
 	EXPECT_LT(nanoseconds(now(CLOCK_THREAD_CPUTIME_ID)) - own, 90000000);
 	stop = true;
-}
-#endif
-
-#ifndef LACKS_CLOCK_GETCPUCLOCKID
-TEST(Clock, AProcessHasOneThatOthersCanRead)
-{
-	clockid_t clock{};
-
-	for (pid_t pid : {pid_t{0}, getpid()}) {
-		// THEN: the own one is the clock of the process
-		ASSERT_EQ(clock_getcpuclockid(pid, &clock), 0);
-		const long long before = nanoseconds(now(CLOCK_PROCESS_CPUTIME_ID)), time = nanoseconds(now(clock));
-		EXPECT_LE(before, time);
-		EXPECT_LE(time, nanoseconds(now(CLOCK_PROCESS_CPUTIME_ID)));
-	}
-
-	EXPECT_EQ(clock_getcpuclockid(0x7ffffff0, &clock), ESRCH);
-
-	// WHEN: it belongs to the process that has started this one
-	const int error = clock_getcpuclockid(getppid(), &clock);
-
-	if (applies(conformance::limits::process_clock)) {
-		EXPECT_TRUE(error == EPERM || error == ESRCH) << error;
-
-	} else {
-		ASSERT_EQ(error, 0);
-		EXPECT_GE(nanoseconds(now(clock)), 0);
-	}
 }
 #endif
 

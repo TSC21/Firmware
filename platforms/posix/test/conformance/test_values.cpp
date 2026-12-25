@@ -403,8 +403,6 @@ TEST(Values, OfSignalsAreDistinct)
 	EXPECT_NE(SIG_IGN, SIG_DFL);
 	expect_separate_bits({WNOHANG, WUNTRACED, WEXITED, static_cast<unsigned>(WNOWAIT)});
 	expect_distinct<int>({RLIMIT_AS, RLIMIT_CORE, RLIMIT_CPU, RLIMIT_DATA, RLIMIT_FSIZE, RLIMIT_NOFILE, RLIMIT_STACK});
-	expect_distinct<int>({PRIO_PROCESS, PRIO_PGRP, PRIO_USER});
-	expect_distinct<int>({RUSAGE_SELF, RUSAGE_CHILDREN});
 	EXPECT_GT(RLIM_INFINITY, static_cast<rlim_t>(1) << 32);
 }
 

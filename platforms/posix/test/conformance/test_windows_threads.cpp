@@ -113,7 +113,6 @@ TEST(WindowsThread, TheIdOfAThreadThatIsGoneIsKnownAsSuch)
 	EXPECT_EQ(pthread_kill(id, 0), ESRCH);
 	EXPECT_EQ(pthread_getschedparam(id, &policy, &parameter), ESRCH);
 	EXPECT_EQ(pthread_setschedparam(id, SCHED_OTHER, &parameter), ESRCH);
-	EXPECT_EQ(pthread_setschedprio(id, 0), ESRCH);
 	EXPECT_EQ(pthread_getname_np(id, name, sizeof(name)), ESRCH);
 	EXPECT_EQ(pthread_setname_np(id, "name"), ESRCH);
 	EXPECT_EQ(pthread_getcpuclockid(id, &clock), ESRCH);

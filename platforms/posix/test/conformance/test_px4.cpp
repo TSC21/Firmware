@@ -50,7 +50,6 @@
 #include <inttypes.h>
 #include <poll.h>
 #include <stdlib.h>
-#include <sys/resource.h>
 #include <sys/statvfs.h>
 #include <sys/time.h>
 #include <sys/un.h>
@@ -1142,22 +1141,13 @@ TEST(Lockstep, LocksOnTheStackCostNothing)
 		pthread_cond_timedwait(&condition, &lock, &past);
 		pthread_mutex_unlock(&lock);
 	};
-	const auto memory_kb = [] {
-		rusage usage{};
-		EXPECT_EQ(getrusage(RUSAGE_SELF, &usage), 0);
-#ifdef LACKS_MAXRSS_IN_KB
-		return usage.ru_maxrss / 1024;
-#else
-		return usage.ru_maxrss;
-#endif
-	};
 
 	for (int i = 0; i < 1000; i++) {
 		sleep_until_the_past();
 		Px4Semaphore(1).wait();
 	}
 
-	long before = memory_kb(); // with const, cl.exe computes it at compile time and gets 0
+	const long before = conformance::memory_kb();
 
 	// WHEN: a flight of half an hour goes by
 	for (int i = 0; i < 200000; i++) {
@@ -1169,7 +1159,7 @@ TEST(Lockstep, LocksOnTheStackCostNothing)
 	}
 
 	// THEN: the process is not larger. A hundred bytes each would be 30 MB
-	EXPECT_LT(memory_kb() - before, 5000);
+	EXPECT_LT(conformance::memory_kb() - before, 5000);
 }
 
 TEST(Lockstep, WakingAThreadWithSigcontLeavesItAlive)

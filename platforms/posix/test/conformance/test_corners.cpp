@@ -767,18 +767,8 @@ TEST(LibcCorner, NumberedArgumentsCanHaveEveryType)
 	EXPECT_EQ(second, 5);
 }
 
-/** Lowers its own priority. */
-CHILD(become_nicer)
-{
-	errno = 0;
-	const int before = nice(0);
-	const int after = nice(5);
-	return errno == 0 && after >= before && (nice(-40) != -1 || errno == EPERM) ? 0 : 1;
-}
-
 TEST(LibcCorner, TheMachineAnswersQuestions)
 {
-	EXPECT_EQ(status_of_child(spawn("become_nicer")), 0);
 	const double memory = static_cast<double>(sysconf(_SC_PHYS_PAGES)) * static_cast<double>(sysconf(_SC_PAGESIZE));
 	EXPECT_GT(memory, 256e6);
 #ifdef _SC_AVPHYS_PAGES

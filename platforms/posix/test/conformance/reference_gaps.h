@@ -49,7 +49,6 @@
 // Functions, options and flags that are not there
 #define LACKS_ACCEPT4
 #define LACKS_BARRIERS
-#define LACKS_CLOCK_GETCPUCLOCKID
 #define LACKS_CLOCK_NANOSLEEP
 #define LACKS_COND_CLOCKWAIT
 #define LACKS_CONDATTR_CLOCK
@@ -68,7 +67,6 @@
 #define LACKS_PROCESS_SCHEDULING
 #define LACKS_PSIGINFO
 #define LACKS_PTHREAD_GETCPUCLOCKID
-#define LACKS_PTHREAD_SETSCHEDPRIO
 #define LACKS_REALLOCARRAY
 #define LACKS_REALTIME_SIGNALS
 #define LACKS_ROBUST_MUTEX
@@ -114,7 +112,6 @@
 #define LACKS_HOURS_BEFORE_MIDNIGHT // a rule for summer time with a negative hour means UTC
 #define LACKS_LARGE_COUNTS          // read() refuses counts above INT_MAX
 #define LACKS_LETTER_CASE           // names that differ only in case are the same file
-#define LACKS_MAXRSS_IN_KB          // ru_maxrss counts bytes
 #define LACKS_MKSTEMP_EINVAL        // any template is accepted
 #define LACKS_MKTIME_EOVERFLOW      // mktime() leaves errno when the date does not fit
 #define LACKS_NULL_ENVIRON          // setenv() crashes if environ is a null pointer
@@ -147,7 +144,6 @@
 #define LACKS_TCFLOW_CHARACTERS     // tcflow() sends nothing in raw mode
 #define LACKS_UTIMENSAT_FLAGS       // utimensat() accepts any flag
 #define LACKS_UTIMENS_EINVAL        // a thousand million nanoseconds are accepted
-#define LACKS_WEEK_BASED_YEARS      // strptime() does not know %g and %G
 #define LACKS_ZOMBIE_THREADS        // pthread_kill() fails with ESRCH for a thread that has ended
 
 #elif defined(__linux__)
@@ -180,8 +176,6 @@
 #define LACKS_PWRITE_BESIDE_APPEND    // a file with O_APPEND is written at its end, "BUGS" in pwrite(2)
 #define LACKS_STRFTIME_ERANGE         // strftime() leaves errno when the text does not fit
 #define LACKS_STRFTIME_SIGN           // strftime() does not know the plus sign as a flag
-#define LACKS_STRPTIME_SUMMER         // strptime() reads %Z and leaves tm_isdst alone
-#define LACKS_STRPTIME_WIDTHS         // strptime() knows no flags and widths
 #define LACKS_SUMMER_TIME_AT_NEW_YEAR // the rule for the year in UTC decides, not that for the local year
 
 #endif

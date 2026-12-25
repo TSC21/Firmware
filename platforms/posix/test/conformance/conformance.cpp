@@ -51,6 +51,16 @@
 #include <set>
 #include <thread>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <psapi.h>
+#else
+#include <sys/resource.h>
+#endif
+
 namespace conformance
 {
 
@@ -144,6 +154,13 @@ bool is_here(Where where)
 
 } // namespace
 
+long memory_kb()
+{
+	PROCESS_MEMORY_COUNTERS memory{};
+	EXPECT_TRUE(K32GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof(memory)));
+	return static_cast<long>(memory.PeakWorkingSetSize / 1024);
+}
+
 int wine_version()
 {
 	// Wine tells its version with a function that Windows does not have
@@ -170,6 +187,17 @@ bool applies(const Limit &limit)
 }
 
 #else
+
+long memory_kb()
+{
+	rusage usage{};
+	EXPECT_EQ(getrusage(RUSAGE_SELF, &usage), 0);
+#ifdef __APPLE__
+	return usage.ru_maxrss / 1024; // bytes there
+#else
+	return usage.ru_maxrss;
+#endif
+}
 
 int wine_version()
 {

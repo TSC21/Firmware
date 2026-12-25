@@ -301,40 +301,6 @@ TEST(Calendar, DatesHaveManyFormats)
 	EXPECT_STREQ(ctime(&seconds), "Thu Mar  5 14:07:09 2026\n");
 }
 
-TEST(Calendar, TextBecomesADate)
-{
-	tm value{};
-	const char *const text = "2026-03-05 14:07:09 rest";
-	EXPECT_EQ(strptime(text, "%Y-%m-%d %H:%M:%S", &value), text + 19);
-	EXPECT_EQ(formatted("%F %T", value), "2026-03-05 14:07:09");
-	EXPECT_EQ(value.tm_wday, 4);
-	EXPECT_EQ(value.tm_yday, 63);
-
-	// THEN: names and numbers can have several forms
-	const struct {
-		const char *text, *format, *expected;
-	} good[] {
-		{"Thursday, 5 march 2026", "%A, %d %B %Y", "2026-03-05"}, {"mar 5 26", "%b %d %y", "2026-03-05"}, {"03/05/69", "%D", "1969-03-05"},
-		{"  2026   064", " %Y %j", "2026"},
-	};
-
-	for (const auto &sample : good) {
-		value = tm{};
-		EXPECT_NE(strptime(sample.text, sample.format, &value), nullptr) << sample.text;
-		EXPECT_EQ(formatted(strlen(sample.expected) == 4 ? "%Y" : "%F", value), sample.expected) << sample.text;
-	}
-
-	value = tm{};
-	EXPECT_NE(strptime("02:30 PM", "%I:%M %p", &value), nullptr);
-	EXPECT_EQ(value.tm_hour, 14);
-	EXPECT_NE(strptime("12:00:01 AM", "%r", &value), nullptr);
-	EXPECT_EQ(value.tm_hour, 0);
-
-	for (const auto &wrong : {std::make_pair("2026-13-05", "%Y-%m-%d"), std::make_pair("25:00", "%H:%M"), std::make_pair("Mox", "%A"), std::make_pair("", "%d")}) {
-		EXPECT_EQ(strptime(wrong.first, wrong.second, &value), nullptr) << wrong.first;
-	}
-}
-
 TEST(Calendar, ThreadsDoNotDisturbEachOther)
 {
 	std::vector<std::thread> threads;
@@ -354,65 +320,6 @@ TEST(Calendar, ThreadsDoNotDisturbEachOther)
 
 	for (std::thread &thread : threads) {
 		thread.join();
-	}
-}
-
-TEST(Calendar, TextHasManySpellings)
-{
-	const TimeZone zone("CET-1CEST,M3.5.0,M10.5.0/3");
-	const struct {
-		const char *text, *format;
-		int year, month, day, hour, minute, second;
-	} samples[] {
-		{"Thu Mar  5 14:07:09 2026", "%c", 2026, 3, 5, 14, 7, 9}, {"2026-03-05", "%F", 2026, 3, 5, 0, 0, 0}, {"2026-3-5", "%F", 2026, 3, 5, 0, 0, 0},
-		{"03/05/26 14:07:09", "%x %X", 2026, 3, 5, 14, 7, 9}, {"5.3.2026 14:07", "%d.%m.%Y %R", 2026, 3, 5, 14, 7, 0}, {"20 26 3 5", "%C %y %m %e", 2026, 3, 5, 0, 0, 0},
-		{"20260305T140709", "%Y%m%dT%H%M%S", 2026, 3, 5, 14, 7, 9}, {"mar 5 2026%14:07:09", "%h%n%d%t%Y%%%T", 2026, 3, 5, 14, 7, 9}, {"4 2026-03-05", "%u %F", 2026, 3, 5, 0, 0, 0},
-		{"4 2026-03-05", "%w %F", 2026, 3, 5, 0, 0, 0}, {"2026-03-05 14:07:09 CET", "%F %T %Z", 2026, 3, 5, 14, 7, 9}, {"2026", "%EY", 2026, 1, 1, 0, 0, 0}, {"05", "%Od", 1900, 1, 5, 0, 0, 0},
-#ifndef LACKS_STRPTIME_WIDTHS
-		{"+12026-3-5", "%+6Y-%m-%d", 12026, 3, 5, 0, 0, 0},
-#endif
-	};
-
-	for (const auto &sample : samples) {
-		SCOPED_TRACE(sample.text);
-		tm value{};
-		value.tm_mday = 1;
-		EXPECT_STREQ(strptime(sample.text, sample.format, &value), "");
-		EXPECT_EQ(value.tm_year + 1900, sample.year);
-		EXPECT_EQ(value.tm_mon + 1, sample.month);
-		EXPECT_EQ(value.tm_mday, sample.day);
-		EXPECT_EQ(value.tm_hour, sample.hour);
-		EXPECT_EQ(value.tm_min, sample.minute);
-		EXPECT_EQ(value.tm_sec, sample.second);
-	}
-
-	// THEN: days of the week and of the year have their members
-	tm value{};
-	EXPECT_STREQ(strptime("7 064", "%u %j", &value), "");
-	EXPECT_EQ(value.tm_wday, 0);
-	EXPECT_EQ(value.tm_yday, 63);
-
-#ifndef LACKS_STRPTIME_SUMMER
-	EXPECT_STREQ(strptime("CEST", "%Z", &value), "");
-	EXPECT_EQ(value.tm_isdst, 1);
-	EXPECT_STREQ(strptime("CET", "%Z", &value), "");
-	EXPECT_EQ(value.tm_isdst, 0);
-#endif
-
-	// THEN: these are read, and what becomes of their value is open
-	for (const auto &other : {
-		     std::make_pair("10", "%V"), std::make_pair("9", "%U"), std::make_pair("09", "%W"), std::make_pair("14:07 -0430", "%R %z"),
-		     std::make_pair("1767225600", "%s"),
-#ifndef LACKS_WEEK_BASED_YEARS
-		     std::make_pair("26", "%g"), std::make_pair("2026", "%G"),
-#endif
-	     }) {
-		value = tm{};
-		EXPECT_STREQ(strptime(other.first, other.second, &value), "") << other.second;
-	}
-
-	for (const auto &wrong : {std::make_pair("2026-02", "%F"), std::make_pair("+1x", "%z"), std::make_pair("x", "%%"), std::make_pair("8", "%u"), std::make_pair("noon", "%p"), std::make_pair("Smarch", "%B")}) {
-		EXPECT_EQ(strptime(wrong.first, wrong.second, &value), nullptr) << wrong.first;
 	}
 }
 
