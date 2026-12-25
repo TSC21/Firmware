@@ -1,0 +1,36 @@
+name: macOS build
+
+# Fork only. Builds SITL on macOS, where the compiler is Clang, as PX4's own
+# compile_macos.yml does.
+
+on:
+  push:
+    branches: ['ci/macos-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: px4_sitl on macOS
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.10"}
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 0}
+      - run: git checkout -q 63643134be7f69b1c4ab44d0162d59237913ae2d
+      - name: setup
+        env: {HOMEBREW_NO_AUTO_UPDATE: "1"}
+        run: |
+          ./Tools/setup/macos.sh --sim-tools
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> $GITHUB_PATH
+      - run: make px4_sitl 2>&1 | tee build.log
+        shell: bash -o pipefail -e {0}
+      - if: always()
+        run: grep -c 'warning:' build.log; grep 'warning:' build.log | sort | uniq -c | sort -rn | head -20
