@@ -54,6 +54,7 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <regex>
+#include <set>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <thread>
@@ -332,20 +333,23 @@ TEST_F(ShellTest, StartupScriptsNeedNoOtherShell)
 {
 	const std::regex problem("[0-9]: (unsupported|syntax error).*$");
 	const std::regex command("\\(([^ ()]+)");
+	const std::set<std::string> not_on_windows{"px4-rc.gzsim", "px4-rc.rotorpy", "px4-rc.zenoh"}; // free to use any program
 
-	for (const char *const folder : {"ROMFS/px4fmu_common/init.d-posix", "posix-configs"}) {
+	for (const char *const folder : {"ROMFS/px4fmu_common/init.d-posix", "posix-configs/SITL"}) {
 		for (const auto &entry : std::filesystem::recursive_directory_iterator(source(folder))) {
-			// GIVEN: a file with a script
-			if (!entry.is_regular_file() || entry.path().extension() == ".txt") { continue; }
+			// GIVEN: a file with a script that px4.exe runs
+			if (!entry.is_regular_file() || entry.path().extension() == ".txt"
+			    || not_on_windows.count(entry.path().filename().string()) > 0) { continue; }
 
 			// WHEN: the shell reads it, with all the branches that do not run below
-			const std::string tree = parse(read(fopen(entry.path().string().c_str(), "r")));
+			const std::string tree = parse(read(fopen(entry.path().generic_string().c_str(), "r")));
 
 			// THEN: it knows the syntax and the commands
 			EXPECT_FALSE(std::regex_search(tree, problem)) << entry.path() << tree;
 
 			for (std::sregex_iterator name(tree.begin(), tree.end(), command), end; name != end; ++name) {
-				EXPECT_FALSE(is_standard_utility((*name)[1])) << entry.path() << " needs " << (*name)[1];
+				EXPECT_FALSE(is_standard_utility((*name)[1])) << entry.path() << " needs " << (*name)[1]
+						<< ". On Windows px4 runs this script itself, with the commands in builtins.cpp and programs.cpp only";
 			}
 		}
 	}
@@ -358,6 +362,8 @@ TEST_F(ShellTest, StartupScriptsNeedNoOtherShell)
 	for (const auto &entry : std::filesystem::directory_iterator(source("ROMFS/px4fmu_common/init.d-posix/airframes"))) {
 		const std::string name = entry.path().filename().string();
 		const std::string number = name.substr(0, name.find('_'));
+
+		if (name.find("_gz_") != std::string::npos || name.find("_gazebo-classic_") != std::string::npos) { continue; }
 
 		for (const int answer : {0, 1}) {
 			// GIVEN: PX4 with commands that all succeed or all fail, and with the parameter for an airframe
