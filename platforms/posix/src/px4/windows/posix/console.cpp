@@ -125,8 +125,6 @@ private:
 
 	static HANDLE open(const wchar_t *name);
 	static void restore();
-	static BOOL WINAPI on_event(DWORD event);
-	static void listen();
 
 	void set_input_mode();
 	void take_events();
@@ -191,30 +189,6 @@ void ConsoleDevice::restore()
 	}
 }
 
-/** POSIX discards what is typed when Ctrl+C makes a signal. Windows takes that key out of the input itself. */
-// LCOV_EXCL_START -- the pseudo console of Wine, where the coverage is measured, ends at Ctrl+C
-BOOL WINAPI ConsoleDevice::on_event(DWORD event)
-{
-	if (event == CTRL_C_EVENT && !(get().attributes().c_lflag & NOFLSH)) {
-		get().discard_input();
-	}
-
-	return FALSE; // the next handler makes the signal of it
-}
-// LCOV_EXCL_STOP
-
-/**
- * Has Windows call on_event() before the other handlers: it calls the newest one first. It holds a lock
- * meanwhile, so the caller must not have the one for the input, which on_event() needs.
- */
-void ConsoleDevice::listen()
-{
-	if (is_ours()) {
-		SetConsoleCtrlHandler(on_event, FALSE);
-		SetConsoleCtrlHandler(on_event, TRUE);
-	}
-}
-
 int ConsoleDevice::prepare_output()
 {
 	const Lock lock(_output_lock);
@@ -245,30 +219,27 @@ int ConsoleDevice::prepare_output()
 
 int ConsoleDevice::prepare_input()
 {
-	{
-		const Lock lock(_input_lock);
+	const Lock lock(_input_lock);
 
-		if (_input != INVALID_HANDLE_VALUE) {
-			return 0;
-		}
-
-		const HANDLE input = open(L"CONIN$");
-
-		if (input == INVALID_HANDLE_VALUE) {
-			return fail(ENXIO); // LCOV_EXCL_LINE -- the console is gone
-		}
-
-		GetConsoleMode(input, &_first_input_mode);
-
-		_input = input;
-		set_input_mode();
-
-		if (is_ours()) {
-			atexit(restore);
-		}
+	if (_input != INVALID_HANDLE_VALUE) {
+		return 0;
 	}
 
-	listen();
+	const HANDLE input = open(L"CONIN$");
+
+	if (input == INVALID_HANDLE_VALUE) {
+		return fail(ENXIO); // LCOV_EXCL_LINE -- the console is gone
+	}
+
+	GetConsoleMode(input, &_first_input_mode);
+
+	_input = input;
+	set_input_mode();
+
+	if (is_ours()) {
+		atexit(restore);
+	}
+
 	return 0;
 }
 
@@ -301,7 +272,6 @@ int ConsoleDevice::set_attributes(const struct termios &attributes)
 		return -1; // LCOV_EXCL_LINE -- the console is gone
 	}
 
-	listen(); // the program may have asked for SIGINT in the meantime
 	const Lock lock(_input_lock);
 
 	if ((_attributes.c_lflag & ICANON) && !(attributes.c_lflag & ICANON) && !_line.empty()) {
@@ -675,6 +645,15 @@ void ConsoleDevice::discard_input()
 }
 
 } // namespace
+
+void on_interrupt_key()
+{
+	ConsoleDevice &device = ConsoleDevice::get();
+
+	if (!(device.attributes().c_lflag & NOFLSH)) {
+		device.discard_input();
+	}
+}
 
 class Console final : public Terminal
 {
