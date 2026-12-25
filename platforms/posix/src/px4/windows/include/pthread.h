@@ -39,12 +39,14 @@
  * The functions are ordinary C symbols, because libstdc++ of MinGW GCC calls them: there is one
  * implementation of threads in a program, and winpthreads is not linked.
  *
- * Limits, each with a test in the conformance suite:
+ * Limits:
  *  - Cancellation is deferred: a thread ends at its next cancellation point. Windows cannot stop a
  *    running thread without damage, so PTHREAD_CANCEL_ASYNCHRONOUS does not exist.
  *  - A thread always has an inaccessible page below its stack, also with a guard size of 0, and at
  *    least 1 MiB of reserved address space.
  *  - A thread that asks for SCHED_FIFO or SCHED_RR gets EPERM, see sched.h.
+ *  - With Microsoft's C++ library std::thread does not call pthread_create(). Such a thread can use
+ *    every function below, but it does not keep the program alive after pthread_exit() in main().
  *
  * Not declared, because Windows has no counterpart: pthread_atfork() (there is no fork()), the stack
  * of the caller in pthread_attr_setstack(), objects that processes share (WaitOnAddress() works within

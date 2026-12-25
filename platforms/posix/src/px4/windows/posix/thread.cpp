@@ -197,7 +197,7 @@ void finish(Thread &self)
 /** The process ends with its last thread, when the main thread has called pthread_exit(). */
 void leave_process(const Thread &self)
 {
-	const bool counts = (self.start && !self.is_service) || self.system_id == main_thread_id();
+	const bool counts = (self.start && !self.is_service) || is_main(self);
 
 	if (counts && alive.fetch_sub(1) == 1) {
 		exit(0);
@@ -307,7 +307,7 @@ Thread &adopt_calling_thread()
 	}
 
 	self->system_id = GetCurrentThreadId();
-	self->detached = self->system_id != main_thread_id();
+	self->detached = !is_main(*self);
 	DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &self->handle, 0, FALSE, DUPLICATE_SAME_ACCESS);
 	add_to_list(*self);
 	TlsSetValue(record_index(), self);
@@ -367,6 +367,8 @@ Thread &current()
 	Thread *self = static_cast<Thread *>(TlsGetValue(record_index()));
 	return self ? *self : adopt_calling_thread();
 }
+
+bool is_main(const Thread &thread) { return thread.system_id == main_thread_id(); }
 
 Thread *find(pthread_t id)
 {

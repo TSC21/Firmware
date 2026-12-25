@@ -95,6 +95,14 @@ unsigned int sleep(unsigned int seconds);
 int usleep(unsigned int microseconds);
 int pause(void);
 
+// <stdlib.h>
+#ifdef __cplusplus
+[[noreturn]]
+#else
+_Noreturn
+#endif
+void px4_posix_abort(void);
+
 // For px4 as a library, see px4_posix/host.h
 
 /**

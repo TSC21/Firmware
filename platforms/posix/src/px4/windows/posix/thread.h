@@ -220,6 +220,9 @@ Thread &current();
 /** The thread with this id, or null if its lifetime has ended. The caller holds threads_lock. */
 Thread *find(pthread_t id);
 
+/** Whether this is the thread that runs main(). */
+bool is_main(const Thread &thread);
+
 extern SRWLOCK threads_lock; ///< guards the list. Taken before the lock of signal.cpp
 extern Thread *all_threads;
 

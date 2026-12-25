@@ -177,8 +177,13 @@ void discard(PendingSignals &pending, int number)
 	while (take(pending, bit_of(number), info)) {}
 }
 
+/** What a signal does that nobody handles. The caller holds no lock, because a host may end the thread only. */
 [[noreturn]] void end_process(int number)
 {
+	if (const struct px4_posix_host *host = px4_posix_get_host()) {
+		host->exit(host->context, 128 + number); // the status that a shell shows for it
+	}
+
 	TerminateProcess(GetCurrentProcess(), EXIT_BY_SIGNAL | number);
 	abort(); // not reached
 }
@@ -187,8 +192,9 @@ void discard(PendingSignals &pending, int number)
  * Sends a signal to a thread, or to the process if `id` is PTHREAD_NULL.
  *
  * For a signal to the process POSIX leaves the choice among the threads that do not block it or that wait
- * for it in sigwait(). This function prefers those in sigwait(), then the calling thread, whose handler
- * then runs before kill() returns, and otherwise lets the first one take it that comes by.
+ * for it in sigwait(). This function prefers those in sigwait(), and then the main thread, as Linux does:
+ * Ctrl+C has to end the read() of the shell in main(). Then comes the calling thread, whose handler has
+ * then run when kill() returns, and otherwise the first one that comes by.
  *
  * @return 0 or an error number
  */
@@ -197,60 +203,65 @@ int send(pthread_t id, const siginfo_t &info, QueuedSignal *reserved = nullptr)
 	const int number = info.si_signo;
 	const sigset_t bit = bit_of(number);
 	Thread &self = current();
-	Locked threads_guard(threads_lock);
-	Locked guard(signals_lock);
-	Thread *target = id ? find(id) : nullptr;
+	{
+		Locked threads_guard(threads_lock);
+		Locked guard(signals_lock);
+		Thread *target = id ? find(id) : nullptr;
 
-	if (id && (!target || target->ended)) {
-		return target ? 0 : ESRCH; // the id of a thread that has ended is valid until somebody joins it
-	}
+		if (id && (!target || target->ended)) {
+			return target ? 0 : ESRCH; // the id of a thread that has ended is valid until somebody joins it
+		}
 
-	bool blocked = !(NEVER_BLOCKED & bit);
+		bool blocked = !(NEVER_BLOCKED & bit);
+		Thread *main_thread = nullptr;
 
-	for (Thread *thread = id ? target : all_threads; thread; thread = id ? nullptr : thread->next) {
-		if (!thread->ended && !thread->is_service) {
-			blocked &= (thread->blocked & bit) != 0;
+		for (Thread *thread = id ? target : all_threads; thread; thread = id ? nullptr : thread->next) {
+			if (!thread->ended && !thread->is_service) {
+				blocked &= (thread->blocked & bit) != 0;
 
-			if (thread->awaited & bit) {
-				target = thread;
+				if (thread->awaited & bit) {
+					target = thread;
+				}
+
+				if (is_main(*thread) && !(thread->blocked & bit)) {
+					main_thread = thread;
+				}
 			}
 		}
-	}
 
-	if (!target && !(self.blocked & bit)) {
-		target = &self;
-	}
+		if (!target && !px4_posix_get_host()) { // whose main thread may never call the layer again
+			target = main_thread;
+		}
 
-	if (!blocked && !(target && (target->awaited & bit))) {
-		if (is_ignored(number)) {
+		if (!target && !(self.blocked & bit)) {
+			target = &self;
+		}
+
+		const bool acts = !blocked && !(target && (target->awaited & bit));
+
+		if (acts && is_ignored(number)) {
 			return 0;
 		}
 
-		if (actions[number].sa_handler == SIG_DFL) {
-			if (STOP_BY_DEFAULT & bit) {
-				return EINVAL; // Windows cannot stop a process
+		if (!acts || actions[number].sa_handler != SIG_DFL) {
+			if (!add(target ? target->pending : process_pending, info, reserved)) {
+				return EAGAIN;
 			}
 
-			end_process(number);
-		}
-	}
-
-	if (!add(target ? target->pending : process_pending, info, reserved)) {
-		return EAGAIN;
-	}
-
-	if (target) {
-		target->bell.ring();
-
-	} else {
-		for (Thread *thread = all_threads; thread; thread = thread->next) {
-			if (!(thread->blocked & bit)) {
-				thread->bell.ring();
+			for (Thread *thread = target ? target : all_threads; thread; thread = target ? nullptr : thread->next) {
+				if (target || !(thread->blocked & bit)) {
+					thread->bell.ring();
+				}
 			}
+
+			return 0;
+		}
+
+		if (STOP_BY_DEFAULT & bit) {
+			return EINVAL; // Windows cannot stop a process
 		}
 	}
-
-	return 0;
+	end_process(number);
 }
 
 /** Runs a handler with the signals blocked that its action names. */
@@ -287,6 +298,25 @@ siginfo_t make_info(int number, int code, union sigval value = {})
 
 // What Windows reports in its own ways
 
+/**
+ * Takes back a signal that a thread could have taken by now. It may compute or wait in a function of Windows.
+ * A signal that every thread blocks stays pending.
+ */
+bool take_back(int number, siginfo_t &info)
+{
+	Locked threads_guard(threads_lock);
+	Locked guard(signals_lock);
+
+	for (Thread *thread = all_threads; thread; thread = thread->next) {
+		if (!thread->ended && !(thread->blocked & bit_of(number))
+		    && (take(thread->pending, bit_of(number), info) || take(process_pending, bit_of(number), info))) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
 /** Ctrl+C and the end of the console, on a thread that Windows makes for the purpose. */
 BOOL WINAPI on_console_event(DWORD event)
 {
@@ -298,13 +328,17 @@ BOOL WINAPI on_console_event(DWORD event)
 		return FALSE;
 	}
 
-	// The threads of the program come first, but they may all compute or wait in a function of Windows
-	for (int i = 0; i < 100 && (process_pending.set & bit_of(number)); i++) {
-		Sleep(1);
-	}
+	Sleep(100); // the threads of the program come first
+	siginfo_t info;
 
-	self.blocked = ~bit_of(number);
-	run_signal_handlers(self);
+	if (take_back(number, info)) {
+		{
+			Locked guard(signals_lock);
+			add(self.pending, info, nullptr);
+		}
+		self.blocked = ~bit_of(number);
+		run_signal_handlers(self);
+	}
 
 	if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT) {
 		Sleep(INFINITE); // when this function returns, Windows ends the process
@@ -400,15 +434,7 @@ LONG WINAPI on_fault(EXCEPTION_POINTERS *exception)
 	return EXCEPTION_CONTINUE_EXECUTION; // the instruction runs again, as in POSIX
 }
 
-/** Called by abort() of the runtime. The handler runs in any case, and the process ends whatever it does. */
-void on_abort(int)
-{
-	Thread &self = current();
-	self.blocked &= ~bit_of(SIGABRT);
-	send(self.id, make_info(SIGABRT, SI_USER));
-	run_signal_handlers(self);
-	end_process(SIGABRT);
-}
+void on_abort(int) { px4_posix_abort(); } // for calls that go to the runtime, as those of the C++ library
 
 /** Makes Windows and the runtime report what a program that uses signals wants to know, unless they report to a host. */
 void connect_to_windows()
@@ -527,11 +553,12 @@ Handled run_signal_handlers(Thread &self)
 			if (is_ignored(info.si_signo)) {
 				continue;
 			}
-
-			if (action.sa_handler == SIG_DFL) {
-				end_process(info.si_signo);
-			}
 		}
+
+		if (action.sa_handler == SIG_DFL) {
+			end_process(info.si_signo);
+		}
+
 		call_handler(self, action, info);
 
 		if (!(action.sa_flags & SA_RESTART)) {
@@ -592,6 +619,16 @@ void (*px4_posix_signal(int number, void (*handler)(int)))(int)
 }
 
 // Sending
+
+void px4_posix_abort(void)
+{
+	// The handler runs also if the signal is blocked, and the process ends whatever it does
+	Thread &self = current();
+	self.blocked &= ~bit_of(SIGABRT);
+	send(self.id, make_info(SIGABRT, SI_USER));
+	run_signal_handlers(self);
+	end_process(SIGABRT);
+}
 
 int pthread_kill(pthread_t id, int number)
 {
