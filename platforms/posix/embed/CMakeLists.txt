@@ -80,3 +80,33 @@ else()
 	set_target_properties(px4_embed PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/exports.map)
 endif()
 add_dependencies(px4_embed mavlink_c_generate)
+
+# Tests: ctest --test-dir build/px4_sitl_embed/platforms/posix/embed
+enable_testing()
+
+add_executable(px4_embed_host example/host.c)
+add_executable(px4_embed_test test/embed_test.cpp)
+add_executable(px4_embed_border_test test/border_test.cpp)
+
+foreach(program px4_embed_host px4_embed_test)
+	target_include_directories(${program} PRIVATE ${CMAKE_BINARY_DIR}/mavlink/${CONFIG_MAVLINK_DIALECT})
+	target_compile_options(${program} PRIVATE -Wno-address-of-packed-member -Wno-cast-align -Wno-double-promotion)
+	target_link_libraries(${program} PRIVATE px4_embed m)
+	add_dependencies(${program} mavlink_c_generate)
+endforeach()
+
+target_link_libraries(px4_embed_border_test PRIVATE ${CMAKE_DL_LIBS})
+add_library(px4_embed_border_guest MODULE border.cpp test/border_guest.cpp)
+
+if(NOT APPLE)
+	target_link_options(px4_embed_border_guest PRIVATE -static-libstdc++ LINKER:-Bsymbolic)
+endif()
+
+set(work_dir ${CMAKE_CURRENT_BINARY_DIR}/Testing)
+add_test(NAME embed_border COMMAND px4_embed_border_test $<TARGET_FILE:px4_embed_border_guest> ${CMAKE_CURRENT_BINARY_DIR})
+add_test(NAME embed_symbols COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_border.py $<TARGET_FILE:px4_embed> ${PX4_BINARY_DIR})
+add_test(NAME embed_interface COMMAND px4_embed_test ${PX4_BINARY_DIR}/etc ${work_dir}/interface)
+add_test(NAME embed_flights COMMAND px4_embed_host ${PX4_BINARY_DIR}/etc ${work_dir}/flights 10)
+add_test(NAME embed_python COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/example/host.py
+	 $<TARGET_FILE_DIR:px4_embed> ${PX4_BINARY_DIR}/etc ${work_dir}/python)
+set_tests_properties(embed_border embed_symbols embed_interface embed_flights embed_python PROPERTIES TIMEOUT 180)

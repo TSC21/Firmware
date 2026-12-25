@@ -1,0 +1,449 @@
+/****************************************************************************
+ *
+ *   Copyright (c) 2026 PX4 Development Team. All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ *
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in
+ *    the documentation and/or other materials provided with the
+ *    distribution.
+ * 3. Neither the name PX4 nor the names of its contributors may be
+ *    used to endorse or promote products derived from this software
+ *    without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+ * FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+ * COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+ * INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+ * BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
+ * OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
+ * AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ * ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ *
+ ****************************************************************************/
+
+/**
+ * @file embed_test.cpp
+ *
+ * What px4_embed.h promises to a program. ../example/host.c tests whole flights.
+ *
+ *     embed_test ETC_FOLDER WORK_FOLDER
+ */
+
+#include <arpa/inet.h>
+#include <atomic>
+#include <cmath>
+#include <netinet/in.h>
+#include <stdio.h>
+#include <string>
+#include <string.h>
+#include <sys/socket.h>
+#include <thread>
+#include <unistd.h>
+#include <vector>
+
+#include <mavlink.h>
+#include <px4_embed.h>
+
+#if defined(__linux__)
+#include <dirent.h>
+#include <malloc.h>
+#endif
+
+static const char *etc_dir;
+static std::string work_dir;
+static int failures;
+static std::atomic<int> log_lines{0};
+
+static const char *const SIH[] {"PX4_SIM_MODEL=sihsim_quadx", nullptr};
+static const char *const EXTERNAL[] {"PX4_SIM_MODEL=none_iris", nullptr}; // the vehicle model is in the program
+
+static void check(bool is_true, const char *text)
+{
+	printf("  %s %s\n", is_true ? "ok   " : "WRONG", text);
+	failures += !is_true;
+}
+
+static px4_embed_config_t get_config(const char *const *environment)
+{
+	px4_embed_config_t config{};
+	config.struct_size = sizeof(config);
+	config.etc_dir = etc_dir;
+	config.work_dir = work_dir.c_str();
+	config.environment = environment;
+	config.log = [](void *, const char *) { log_lines++; };
+	return config;
+}
+
+static px4_embed_t *start(const px4_embed_config_t &config)
+{
+	px4_embed_t *vehicle = nullptr;
+	char error[200] = "";
+	const int result = px4_embed_start(&config, &vehicle, error, sizeof(error));
+
+	if (result != PX4_EMBED_OK) {
+		printf("  start: %d, %s\n", result, error);
+	}
+
+	check(result == PX4_EMBED_OK, "start");
+	return vehicle;
+}
+
+static int step(px4_embed_t *vehicle, const uint8_t *input = nullptr, size_t input_size = 0)
+{
+	uint8_t output[512];
+	size_t output_size = sizeof(output);
+	return px4_embed_step(vehicle, input, input_size, output, &output_size);
+}
+
+/** @return the first error */
+static int run(px4_embed_t *vehicle, int steps)
+{
+	int result = PX4_EMBED_OK;
+
+	for (int i = 0; i < steps && result == PX4_EMBED_OK; i++) {
+		result = step(vehicle);
+	}
+
+	return result;
+}
+
+static size_t write_sensor(uint8_t *buffer, uint64_t time_us, uint8_t id = 0)
+{
+	mavlink_hil_sensor_t sensor{};
+	sensor.time_usec = time_us;
+	sensor.zacc = -9.81f;
+	sensor.xmag = 0.2f;
+	sensor.zmag = 0.4f;
+	sensor.abs_pressure = 955.f;
+	sensor.fields_updated = 0x1fff;
+	sensor.id = id;
+	mavlink_message_t message;
+	mavlink_msg_hil_sensor_encode(1, 200, &message, &sensor);
+	return mavlink_msg_to_send_buffer(buffer, &message);
+}
+
+static bool is_port_free(uint16_t port)
+{
+	const int fd = socket(AF_INET, SOCK_DGRAM, 0);
+	sockaddr_in address{};
+	address.sin_family = AF_INET;
+	address.sin_port = htons(port);
+	const bool is_free = bind(fd, reinterpret_cast<sockaddr *>(&address), sizeof(address)) == 0;
+	close(fd);
+	return is_free;
+}
+
+#if defined(__linux__)
+static int count_entries(const char *folder)
+{
+	DIR *dir = opendir(folder);
+	int count = 0;
+
+	while (dir && readdir(dir)) {
+		count++;
+	}
+
+	closedir(dir);
+	return count;
+}
+#endif
+
+static void test_arguments()
+{
+	printf("wrong arguments\n");
+	px4_embed_t *vehicle = nullptr;
+	char error[200] = "";
+
+	// GIVEN: configurations that miss something, or name a folder that cannot be used
+	px4_embed_config_t too_small = get_config(SIH);
+	too_small.struct_size = 4;
+	px4_embed_config_t too_new = get_config(SIH);
+	too_new.struct_size = 4000;
+	px4_embed_config_t no_etc = get_config(SIH);
+	no_etc.etc_dir = "/no/such/folder";
+	px4_embed_config_t no_work = get_config(SIH);
+	no_work.work_dir = "/proc/no";
+	const px4_embed_config_t good = get_config(SIH);
+
+	// WHEN: the program starts a vehicle, or uses one that does not exist
+	// THEN: it gets an error, a reason and no vehicle
+	check(px4_embed_start(nullptr, &vehicle, error, sizeof(error)) == PX4_EMBED_ERROR_ARGUMENT, "no configuration");
+	check(px4_embed_start(&good, nullptr, error, sizeof(error)) == PX4_EMBED_ERROR_ARGUMENT, "no place for the vehicle");
+	check(px4_embed_start(&too_small, &vehicle, error, sizeof(error)) == PX4_EMBED_ERROR_ARGUMENT, "struct_size too small");
+	check(px4_embed_start(&too_new, &vehicle, nullptr, 0) == PX4_EMBED_ERROR_ARGUMENT, "struct_size of a newer header");
+	check(px4_embed_start(&no_etc, &vehicle, error, sizeof(error)) == PX4_EMBED_ERROR_ARGUMENT
+	      && strstr(error, "/no/such/folder"), "no etc folder");
+	check(px4_embed_start(&no_work, &vehicle, error, sizeof(error)) == PX4_EMBED_ERROR_SYSTEM
+	      && strstr(error, "/proc/no"), "no work folder");
+	check(vehicle == nullptr, "no vehicle");
+	check(px4_embed_step(nullptr, nullptr, 0, nullptr, nullptr) == PX4_EMBED_ERROR_ARGUMENT, "step without a vehicle");
+	check(px4_embed_command(nullptr, "ver all", 0, nullptr) == PX4_EMBED_ERROR_ARGUMENT, "command without a vehicle");
+	check(px4_embed_stop(nullptr) == PX4_EMBED_ERROR_ARGUMENT, "stop without a vehicle");
+}
+
+static void test_failing_script()
+{
+	printf("a startup script that fails\n");
+	// GIVEN: a model that does not exist
+	const char *const environment[] {"PX4_SIM_MODEL=no_such_model", nullptr};
+	const px4_embed_config_t config = get_config(environment);
+	px4_embed_t *vehicle = nullptr;
+
+	// WHEN: the vehicle starts
+	// THEN: it does not, and the next one does
+	check(px4_embed_start(&config, &vehicle, nullptr, 0) == PX4_EMBED_ERROR_STARTUP && vehicle == nullptr, "no vehicle");
+	vehicle = start(get_config(SIH));
+	check(px4_embed_stop(vehicle) == PX4_EMBED_OK, "stop before the first step");
+}
+
+static void test_commands()
+{
+	printf("commands\n");
+	// GIVEN: a running vehicle
+	px4_embed_t *vehicle = start(get_config(SIH));
+	check(run(vehicle, 500) == PX4_EMBED_OK, "500 steps");
+
+	// WHEN: the program runs a command
+	// THEN: it gets its result, or a timeout if the command needs more simulated time
+	int result = 99;
+	check(px4_embed_command(vehicle, "param set MPC_XY_VEL_MAX 7.5", 5000, &result) == PX4_EMBED_OK && result == 0, "param set");
+	check(px4_embed_command(vehicle, "no_such_command", 5000, &result) == PX4_EMBED_OK && result != 0, "unknown command");
+	check(px4_embed_command(vehicle, "sleep 1", 50, &result) == PX4_EMBED_ERROR_TIMEOUT, "sleep 1 needs simulated time");
+	check(run(vehicle, 300) == PX4_EMBED_OK, "and gets it from the next steps");
+
+	// WHEN: the output of a step does not fit, or a step of SIH has input
+	// THEN: that is an error, and the vehicle goes on
+	uint8_t buffer[300];
+	size_t size = 10;
+	check(px4_embed_step(vehicle, nullptr, 0, buffer, &size) == PX4_EMBED_ERROR_BUFFER, "10 bytes are not enough");
+	check(step(vehicle, buffer, write_sensor(buffer, 9000000)) == PX4_EMBED_ERROR_ARGUMENT, "SIH takes no input");
+	check(px4_embed_step(vehicle, nullptr, 0, nullptr, nullptr) == PX4_EMBED_OK, "a step without output");
+
+	// WHEN: the vehicle stops while a command still waits
+	// THEN: the command gets the time that it needs
+	check(px4_embed_command(vehicle, "sleep 60", 0, nullptr) == PX4_EMBED_ERROR_TIMEOUT, "sleep 60");
+	check(px4_embed_stop(vehicle) == PX4_EMBED_OK, "stop");
+
+	// WHEN: a command shuts PX4 down
+	// THEN: the program goes on
+	vehicle = start(get_config(SIH));
+	check(run(vehicle, 100) == PX4_EMBED_OK, "100 steps");
+	check(px4_embed_command(vehicle, "shutdown", 5000, nullptr) == PX4_EMBED_ERROR_ENDED, "shutdown");
+	check(step(vehicle) == PX4_EMBED_ERROR_ENDED, "no more steps");
+	check(px4_embed_stop(vehicle) == PX4_EMBED_OK, "stop");
+}
+
+static void test_network()
+{
+	printf("network\n");
+	// GIVEN: a vehicle without network
+	px4_embed_config_t config = get_config(SIH);
+	config.instance = 9;
+	px4_embed_t *vehicle = start(config);
+	check(run(vehicle, 100) == PX4_EMBED_OK, "100 steps");
+
+	// THEN: it has no ports
+	check(is_port_free(14589) && is_port_free(18579), "ports closed");
+	check(px4_embed_stop(vehicle) == PX4_EMBED_OK, "stop");
+
+	// GIVEN: the same with network
+	config.network = 1;
+	vehicle = start(config);
+	check(run(vehicle, 2000) == PX4_EMBED_OK, "2000 steps");
+	check(!is_port_free(14589) && !is_port_free(18579), "ports open");
+
+	// WHEN: somebody sends the shutdown command
+	uint8_t buffer[MAVLINK_MAX_PACKET_LEN];
+	mavlink_message_t message;
+	const int fd = socket(AF_INET, SOCK_DGRAM, 0);
+	sockaddr_in address{};
+	address.sin_family = AF_INET;
+	address.sin_port = htons(14589);
+	address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	mavlink_msg_command_long_pack(255, 190, &message, 10, 1, MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN, 0, 2.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f);
+	const size_t size = mavlink_msg_to_send_buffer(buffer, &message);
+	check(sendto(fd, buffer, size, 0, reinterpret_cast<sockaddr *>(&address), sizeof(address)) == static_cast<ssize_t>(size), "shutdown sent");
+	close(fd);
+
+	// THEN: PX4 ends, the program goes on
+	int result = PX4_EMBED_OK;
+
+	for (int i = 0; i < 5000 && result == PX4_EMBED_OK; i++) {
+		result = step(vehicle);
+		usleep(200); // the message needs wall time
+	}
+
+	check(result == PX4_EMBED_ERROR_ENDED, "PX4 has ended");
+	check(px4_embed_stop(vehicle) == PX4_EMBED_OK, "stop");
+}
+
+static void test_exchange()
+{
+	printf("the exchange with a vehicle model\n");
+	uint8_t input[300];
+	px4_embed_t *vehicle = start(get_config(EXTERNAL));
+
+	// WHEN: the input is not one step
+	// THEN: that is an error, and time stands still
+	check(step(vehicle) == PX4_EMBED_ERROR_ARGUMENT, "no message");
+	check(step(vehicle, input, write_sensor(input, 5000000, 1)) == PX4_EMBED_ERROR_ARGUMENT, "only sensor 1");
+	check(step(vehicle, input, write_sensor(input, 5000000)) == PX4_EMBED_OK, "the first step, at 5 s");
+	check(step(vehicle, input, write_sensor(input, 5000000)) == PX4_EMBED_ERROR_ARGUMENT, "5 s again");
+	check(step(vehicle, input, write_sensor(input, 4000000)) == PX4_EMBED_ERROR_ARGUMENT, "back to 4 s");
+	size_t size = write_sensor(input, 5004000);
+	size += write_sensor(input + size, 5008000);
+	check(step(vehicle, input, size) == PX4_EMBED_ERROR_ARGUMENT, "two steps in one call");
+	memset(input, 0xfd, sizeof(input));
+	check(step(vehicle, input, sizeof(input)) == PX4_EMBED_ERROR_ARGUMENT, "no MAVLink");
+
+	// WHEN: steps follow
+	// THEN: the vehicle goes on
+	int result = PX4_EMBED_OK;
+
+	for (int i = 1; i <= 500 && result == PX4_EMBED_OK; i++) {
+		result = step(vehicle, input, write_sensor(input, 6000000 + i * 4000));
+	}
+
+	check(result == PX4_EMBED_OK, "500 steps");
+	check(px4_embed_stop(vehicle) == PX4_EMBED_OK, "stop");
+}
+
+static void test_log_file()
+{
+	printf("the log\n");
+	// GIVEN: the vehicles so far had a log function
+	check(log_lines > 100, "lines came to the log function");
+
+	// WHEN: there is none
+	px4_embed_config_t config = get_config(SIH);
+	config.log = nullptr;
+	const std::string file = work_dir + "/px4.log";
+	unlink(file.c_str());
+	px4_embed_t *vehicle = start(config);
+
+	// THEN: the lines are in a file
+	check(px4_embed_stop(vehicle) == PX4_EMBED_OK, "stop");
+	check(access(file.c_str(), R_OK) == 0, "px4.log");
+}
+
+static void fly(int id, bool &is_good)
+{
+	// GIVEN: a vehicle that climbs to a height of its own
+	const std::string height = "PX4_PARAM_MIS_TAKEOFF_ALT=" + std::to_string(3 + id);
+	const char *const environment[] {SIH[0], height.c_str(), nullptr};
+	const std::string folder = work_dir + "/" + std::to_string(id);
+	px4_embed_config_t config = get_config(environment);
+	config.instance = static_cast<uint32_t>(id);
+	config.work_dir = folder.c_str();
+	px4_embed_t *vehicle = nullptr;
+	int result = px4_embed_start(&config, &vehicle, nullptr, 0);
+
+	mavlink_message_t buffer{};
+	mavlink_status_t status{};
+	double ground = NAN;
+	double top = 0.;
+
+	// WHEN: it takes off
+	for (int i = 0; i < 8000 && result == PX4_EMBED_OK; i++) {
+		uint8_t output[512];
+		size_t size = sizeof(output);
+		result = px4_embed_step(vehicle, nullptr, 0, output, &size);
+
+		for (size_t k = 0; k < size && result == PX4_EMBED_OK; k++) {
+			mavlink_message_t message;
+			mavlink_status_t unused;
+
+			if (mavlink_frame_char_buffer(&buffer, &status, output[k], &message, &unused) == MAVLINK_FRAMING_OK
+			    && message.msgid == MAVLINK_MSG_ID_HIL_STATE_QUATERNION) {
+				const double altitude = mavlink_msg_hil_state_quaternion_get_alt(&message) * 1e-3;
+				ground = std::isnan(ground) ? altitude : ground;
+				top = std::fmax(top, altitude - ground);
+			}
+		}
+
+		if (i == 3500) {
+			px4_embed_command(vehicle, "commander takeoff", 0, nullptr);
+		}
+	}
+
+	// THEN: it reaches its height
+	is_good = result == PX4_EMBED_OK && std::fabs(top - (3 + id)) < 0.4 && px4_embed_stop(vehicle) == PX4_EMBED_OK;
+}
+
+static void test_several_vehicles()
+{
+	printf("three vehicles side by side\n");
+	bool is_good[3] {};
+	std::vector<std::thread> threads;
+
+	for (int i = 0; i < 3; i++) {
+		threads.emplace_back(fly, i, std::ref(is_good[i]));
+	}
+
+	for (std::thread &thread : threads) {
+		thread.join();
+	}
+
+	check(is_good[0] && is_good[1] && is_good[2], "each one flies to its own height");
+}
+
+#if defined(__linux__)
+static void test_nothing_is_left()
+{
+	printf("start and stop, ten times\n");
+	// GIVEN: a program that has started and stopped vehicles before
+	const int threads = count_entries("/proc/self/task");
+	const int files = count_entries("/proc/self/fd");
+	const size_t memory = mallinfo2().uordblks;
+	bool is_good = true;
+
+	// WHEN: it does so ten times more
+	for (int i = 0; i < 10; i++) {
+		px4_embed_t *vehicle = nullptr;
+		const px4_embed_config_t config = get_config(i % 2 ? SIH : EXTERNAL);
+		is_good &= px4_embed_start(&config, &vehicle, nullptr, 0) == PX4_EMBED_OK;
+		is_good &= i % 2 == 0 || run(vehicle, 40 * i) == PX4_EMBED_OK;
+		is_good &= px4_embed_stop(vehicle) == PX4_EMBED_OK;
+	}
+
+	// THEN: nothing is left of them
+	check(is_good, "all of them");
+	check(count_entries("/proc/self/task") == threads, "no thread");
+	check(count_entries("/proc/self/fd") == files, "no open file");
+	check(mallinfo2().uordblks < memory + 64 * 1024, "no memory");
+}
+#endif
+
+int main(int argc, char **argv)
+{
+	setvbuf(stdout, nullptr, _IOLBF, BUFSIZ);
+
+	if (argc < 3 || px4_embed_abi() != PX4_EMBED_ABI) {
+		return 1;
+	}
+
+	etc_dir = argv[1];
+	work_dir = argv[2];
+	test_arguments();
+	test_failing_script();
+	test_commands();
+	test_network();
+	test_exchange();
+	test_log_file();
+	test_several_vehicles();
+#if defined(__linux__)
+	test_nothing_is_left();
+#endif
+	printf("%d failures\n", failures);
+	return failures != 0;
+}
