@@ -157,7 +157,7 @@ protected:
 		signal(SIGPIPE, SIG_IGN); // as in PX4
 	}
 
-	void TearDown() override { EXPECT_EQ(system(("rm -r " + _folder).c_str()), 0); }
+	void TearDown() override { EXPECT_EQ(system(("rm -r '" + _folder + "'").c_str()), 0); }
 
 	std::string file(const std::string &name) const { return _folder + "/" + name; }
 
