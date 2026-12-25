@@ -173,6 +173,9 @@ if(WIN32)
 	# Stops the build when the layer declares what it is meant to leave out
 	target_sources(unit-test_values PRIVATE absent.cpp)
 
+	# What the layer promises beyond POSIX. Only files with this name include headers of Windows
+	px4_add_unit_gtest(SRC test_windows_threads.cpp LINKLIBS posix_conformance)
+
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND PROJECT_NAME STREQUAL "px4_posix_conformance")
 	# The same file has to fail where those functions exist, or it would prove nothing
 	try_compile(absent_compiles ${CMAKE_CURRENT_BINARY_DIR}/absent ${CMAKE_CURRENT_SOURCE_DIR}/absent.cpp)
