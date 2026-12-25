@@ -35,7 +35,7 @@
  * @file libgen.h
  *
  * <libgen.h>: the parts of a path. Both functions may change the text that they get. "C:/" is a root
- * folder like "/", and in a path that starts with C:\ or \\server a backslash is a separator too.
+ * directory like "/", and in a path that starts with C:\ or \\server a backslash is a separator too.
  */
 
 #pragma once

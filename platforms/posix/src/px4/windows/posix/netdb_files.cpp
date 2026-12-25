@@ -136,9 +136,9 @@ class List
 public:
 	explicit List(int list) : _parse(FORMATS[list].parse)
 	{
-		wchar_t folder[MAX_PATH];
-		const UINT length = GetSystemDirectoryW(folder, MAX_PATH);
-		const std::wstring path = std::wstring(folder, length) + L"\\drivers\\etc\\" + FORMATS[list].file;
+		wchar_t directory[MAX_PATH];
+		const UINT length = GetSystemDirectoryW(directory, MAX_PATH);
+		const std::wstring path = std::wstring(directory, length) + L"\\drivers\\etc\\" + FORMATS[list].file;
 		const Handle file(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
 					      OPEN_EXISTING, 0, nullptr));
 		char block[4096];

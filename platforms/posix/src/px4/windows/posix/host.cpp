@@ -88,7 +88,7 @@ void px4_posix_set_host(const struct px4_posix_host *host)
 		px4_posix::replace_standard_descriptor(fd, new HostStream(fd));
 	}
 
-	px4_posix_chdir("."); // from now on the layer remembers the folder itself
+	px4_posix_chdir("."); // from now on the layer remembers the directory itself
 }
 
 void px4_posix_exit(int status)

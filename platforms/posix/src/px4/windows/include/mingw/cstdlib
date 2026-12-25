@@ -31,7 +31,7 @@
  *
  ****************************************************************************/
 
-// The <cstdlib> of GCC looks for <stdlib.h> behind its own folder. That skips the POSIX layer and
+// The <cstdlib> of GCC looks for <stdlib.h> behind its own directory. That skips the POSIX layer and
 // declares getenv() and system() of the C runtime, which clash with those of the layer. So this file
 // comes first and includes the right one. <bits/std_abs.h> has the same reason.
 

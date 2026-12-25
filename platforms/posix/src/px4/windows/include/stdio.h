@@ -281,7 +281,7 @@ void px4_posix_perror(const char *text);
 FILE *px4_posix_popen(const char *command, const char *mode);
 int px4_posix_puts(const char *text);
 int px4_posix_remove(const char *path);
-int px4_posix_rename(int folder, const char *path, int new_folder, const char *new_path);
+int px4_posix_rename(int directory, const char *path, int new_directory, const char *new_path);
 int px4_posix_setvbuf(FILE *stream, char *buffer, int mode, size_t size);
 FILE *px4_posix_tmpfile(void);
 char *px4_posix_tmpnam(char *name);
@@ -375,9 +375,9 @@ PX4_POSIX_INLINE int rename(const char *path, const char *new_path)
 	return px4_posix_rename(PX4_POSIX_AT_FDCWD, path, PX4_POSIX_AT_FDCWD, new_path);
 }
 
-PX4_POSIX_INLINE int renameat(int folder, const char *path, int new_folder, const char *new_path)
+PX4_POSIX_INLINE int renameat(int directory, const char *path, int new_directory, const char *new_path)
 {
-	return px4_posix_rename(folder, path, new_folder, new_path);
+	return px4_posix_rename(directory, path, new_directory, new_path);
 }
 
 PX4_POSIX_INLINE void setbuf(FILE *stream, char *buffer)

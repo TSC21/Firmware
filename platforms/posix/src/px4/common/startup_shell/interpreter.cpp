@@ -117,9 +117,9 @@ bool is_absolute(const std::string &path, bool windows)
 	return path[0] == '/' || (windows && (path[0] == '\\' || (path.size() > 1 && path[1] == ':')));
 }
 
-std::string join_path(const std::string &folder, const std::string &name)
+std::string join_path(const std::string &directory, const std::string &name)
 {
-	return folder + (folder.back() == '/' ? "" : "/") + name;
+	return directory + (directory.back() == '/' ? "" : "/") + name;
 }
 
 Words split_path(const std::string &list, bool windows)
@@ -144,7 +144,7 @@ std::string native_path(const std::string &list, bool windows)
 {
 	std::string result;
 
-	for (const std::string &folder : split_path(list, windows)) { result += folder + (windows ? ";" : ":"); }
+	for (const std::string &directory : split_path(list, windows)) { result += directory + (windows ? ";" : ":"); }
 
 	return result.substr(0, result.size() - 1);
 }
@@ -636,11 +636,11 @@ std::string Interpreter::find_program(const std::string &name)
 /** The path of a file from PATH that can be used in this way (R_OK, X_OK), or an empty one if there is none. */
 std::string Interpreter::find_in_path(const std::string &name, int mode)
 {
-	std::string folders;
-	get("PATH", folders);
+	std::string directories;
+	get("PATH", directories);
 
-	for (const std::string &folder : split_path(folders)) {
-		const std::string candidate = path(folder.empty() ? name : folder + "/" + name);
+	for (const std::string &directory : split_path(directories)) {
+		const std::string candidate = path(directory.empty() ? name : directory + "/" + name);
 		struct stat status {};
 
 		if (stat(candidate.c_str(), &status) == 0 && S_ISREG(status.st_mode) && access(candidate.c_str(), mode) == 0) {
@@ -683,11 +683,11 @@ int Interpreter::start_program(const std::string &program, const Words &words, J
 		}
 	}
 
-	if (environment.folder_changed) {
+	if (environment.directory_changed) {
 #ifdef _WIN32
-		posix_spawn_file_actions_addchdir(&actions, environment.folder.c_str());
+		posix_spawn_file_actions_addchdir(&actions, environment.directory.c_str());
 #else // glibc and macOS have the function of POSIX.1-2024 under its older name
-		posix_spawn_file_actions_addchdir_np(&actions, environment.folder.c_str());
+		posix_spawn_file_actions_addchdir_np(&actions, environment.directory.c_str());
 #endif
 	}
 
@@ -924,7 +924,7 @@ bool Interpreter::assign(const std::string &name, const std::string &value)
 
 std::string Interpreter::path(const std::string &name) const
 {
-	return name.empty() || is_absolute(name) || !environment.folder_changed ? name : join_path(environment.folder, name);
+	return name.empty() || is_absolute(name) || !environment.directory_changed ? name : join_path(environment.directory, name);
 }
 
 int Interpreter::descriptor(int number) const

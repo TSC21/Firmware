@@ -49,7 +49,7 @@
 PX4_POSIX_C_BEGIN
 
 int px4_posix_gettimeofday(struct timeval *now);
-int px4_posix_utimensat(int folder, const char *path, const struct timespec times[2], int flags); // of <sys/stat.h>
+int px4_posix_utimensat(int directory, const char *path, const struct timespec times[2], int flags); // of <sys/stat.h>
 
 PX4_POSIX_C_END
 

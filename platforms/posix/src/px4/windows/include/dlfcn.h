@@ -42,7 +42,7 @@
  *    RTLD_LAZY and RTLD_NOW are the same, and so are RTLD_LOCAL and RTLD_GLOBAL.
  *  - A program or library has only the symbols that it exports. dladdr() finds no others.
  *  - No library stands in front of another one with the same symbol, so RTLD_NEXT is not declared.
- *  - A name without a slash is looked for in the folder of the program and in that of Windows.
+ *  - A name without a slash is looked for in the directory of the program and in that of Windows.
  */
 
 #pragma once

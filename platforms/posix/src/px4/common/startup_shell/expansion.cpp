@@ -300,14 +300,14 @@ Words find_files(Interpreter &shell, const Field &pattern)
 			if (!is_pattern(name)) {
 				longer.push_back(path + remove_quotes(name) + slashes);
 
-			} else if (DIR *const folder = opendir(shell.path(path.empty() ? "." : path).c_str())) {
-				while (const dirent *const entry = readdir(folder)) {
+			} else if (DIR *const directory = opendir(shell.path(path.empty() ? "." : path).c_str())) {
+				while (const dirent *const entry = readdir(directory)) {
 					const bool found = fnmatch(expression.c_str(), entry->d_name, FNM_PERIOD) == 0;
 
 					if (found) { longer.push_back(path + entry->d_name + slashes); }
 				}
 
-				closedir(folder);
+				closedir(directory);
 			}
 		}
 

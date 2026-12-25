@@ -128,7 +128,7 @@ void *px4_posix_dlopen(const char *path, int flags)
 	}
 
 	std::wstring name;
-	DWORD how = LOAD_LIBRARY_SEARCH_DEFAULT_DIRS; // a name alone: the folder of the program and that of Windows
+	DWORD how = LOAD_LIBRARY_SEARCH_DEFAULT_DIRS; // a name alone: the directory of the program and that of Windows
 
 	if (strpbrk(path, "/\\") != nullptr) {
 		Path file;
@@ -141,7 +141,7 @@ void *px4_posix_dlopen(const char *path, int flags)
 
 		name = without_prefix(file.name);
 		name = name.size() < MAX_PATH ? name : file.name;
-		how = LOAD_WITH_ALTERED_SEARCH_PATH; // its folder comes first for the libraries that it needs
+		how = LOAD_WITH_ALTERED_SEARCH_PATH; // its directory comes first for the libraries that it needs
 
 	} else if (!to_wide(path, name)) {
 		SetLastError(ERROR_INVALID_NAME);

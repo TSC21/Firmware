@@ -31,7 +31,7 @@
  *
  ****************************************************************************/
 
-// See <cstdlib> in this folder
+// See <cstdlib> in this directory
 
 #pragma once
 

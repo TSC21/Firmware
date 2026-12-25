@@ -32,7 +32,7 @@
 ############################################################################
 
 # The POSIX layer for Windows. A program that links px4_windows_posix finds the
-# POSIX headers of include/ in front of those of the C runtime. The folder has
+# POSIX headers of include/ in front of those of the C runtime. The directory has
 # no other dependency, so it also builds outside PX4:
 #
 #   add_subdirectory(platforms/posix/src/px4/windows)
@@ -84,7 +84,7 @@ target_link_libraries(px4_windows_posix
 		iphlpapi        # network interfaces
 		ntdll           # the state of a pipe and the access rights of a handle
 		synchronization # WaitOnAddress
-		userenv         # the folder of the user
+		userenv         # the directory of the user
 		ws2_32          # sockets
 )
 

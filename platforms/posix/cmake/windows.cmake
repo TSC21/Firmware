@@ -90,8 +90,9 @@ function(px4_windows_add_flags)
 		px4_msvc_add_options()
 	endif()
 
-	# The POSIX layer. Every source file sees its headers in front of those of the compiler. The folders are
-	# written out, because the build of Micro-XRCE-DDS-Client gets the include folders of PX4 as options
+	# The POSIX layer. Every source file sees its headers in front of those of the compiler. The directories
+	# are written out, because the build of Micro-XRCE-DDS-Client gets the include directories of PX4 as
+	# options
 	add_subdirectory(${PX4_SOURCE_DIR}/platforms/posix/src/px4/windows ${PX4_BINARY_DIR}/platforms/posix/src/px4/windows)
 	get_target_property(include_dirs px4_windows_posix INTERFACE_INCLUDE_DIRECTORIES)
 	get_target_property(definitions px4_windows_posix INTERFACE_COMPILE_DEFINITIONS)

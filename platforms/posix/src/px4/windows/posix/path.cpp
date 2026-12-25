@@ -136,17 +136,17 @@ bool take_root(const wchar_t *&rest, std::wstring &root)
 }
 
 // The working directory in the form of Path::name, if it is not the one of the process
-SRWLOCK own_folder_lock = SRWLOCK_INIT;
-std::wstring own_folder;
+SRWLOCK own_directory_lock = SRWLOCK_INIT;
+std::wstring own_directory;
 
 /** The working directory in the form of Path::name. */
-std::wstring working_folder()
+std::wstring working_directory()
 {
 	{
-		const SharedLockGuard guard(own_folder_lock);
+		const SharedLockGuard guard(own_directory_lock);
 
-		if (!own_folder.empty()) {
-			return own_folder;
+		if (!own_directory.empty()) {
+			return own_directory;
 		}
 	}
 
@@ -155,7 +155,7 @@ std::wstring working_folder()
 	std::wstring name;
 
 	if (current.compare(0, 4, L"\\\\?\\") == 0 || !take_root(rest, name)) {
-		return current; // the program that started this one gave it a folder in the form of Path::name
+		return current; // the program that started this one gave it a directory in the form of Path::name
 	}
 
 	while (is_separator(*rest)) { rest++; }
@@ -164,9 +164,9 @@ std::wstring working_folder()
 }
 
 /** What /tmp stands for, see path.h. */
-const std::wstring &temporary_folder()
+const std::wstring &temporary_directory()
 {
-	static const std::wstring folder = [] {
+	static const std::wstring directory = [] {
 		wchar_t profile[MAX_PATH] {};
 		DWORD size = MAX_PATH;
 		HANDLE token = nullptr;
@@ -187,12 +187,12 @@ const std::wstring &temporary_folder()
 
 		return name;
 	}();
-	return folder;
+	return directory;
 }
 
 /**
- * The name of an open file without links. A folder of a server that has a drive letter keeps that, because
- * cmd.exe does not start in //server/share.
+ * The name of an open file without links. A directory of a server that has a drive letter keeps that,
+ * because cmd.exe does not start in //server/share.
  *
  * @param name the path that led to it
  */
@@ -213,18 +213,18 @@ std::wstring real_name(const std::wstring &name, HANDLE handle)
 	return result.empty() ? name : result;
 }
 
-/** Goes to the parent folder. A link is left through the real parent of the folder it leads to. */
-bool leave_folder(std::wstring &name)
+/** Goes to the parent directory. A link is left through the real parent of the directory it leads to. */
+bool leave_directory(std::wstring &name)
 {
 	if (name.size() <= root_length(name)) {
-		return true; // the root folder is its own parent
+		return true; // the root directory is its own parent
 	}
 
 	DWORD attributes = GetFileAttributesW(name.c_str());
 	std::string text;
 
 	if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT)
-	    && link_target(open_existing(name, 0, false).get(), text)) { // and not a volume that is mounted in this folder
+	    && link_target(open_existing(name, 0, false).get(), text)) { // and not a volume that is mounted in this directory
 		const Handle target = open_existing(name, 0);
 
 		if (!target) {
@@ -248,15 +248,15 @@ bool leave_folder(std::wstring &name)
 	return true;
 }
 
-/** The folder that a relative path starts from, in the form of Path::name. */
-bool start_folder(int descriptor, std::wstring &name)
+/** The directory that a relative path starts from, in the form of Path::name. */
+bool start_directory(int descriptor, std::wstring &name)
 {
 	if (descriptor == AT_FDCWD) {
-		name = working_folder();
+		name = working_directory();
 		return true;
 	}
 
-	const Reference<Folder> start = find<Folder>(descriptor, ENOTDIR);
+	const Reference<Directory> start = find<Directory>(descriptor, ENOTDIR);
 	FILE_STANDARD_INFO information{};
 
 	if (!start) {
@@ -330,7 +330,7 @@ bool is_windows_path(const char *path)
 	return has_drive || strncmp(path, "\\\\", 2) == 0;
 }
 
-bool translate(int folder, const char *path, Path &result, Purpose purpose)
+bool translate(int directory, const char *path, Path &result, Purpose purpose)
 {
 	if (path == nullptr || *path == '\0') {
 		errno = path ? ENOENT : EFAULT;
@@ -342,7 +342,7 @@ bool translate(int folder, const char *path, Path &result, Purpose purpose)
 		return false;
 	}
 
-	result.is_folder = false;
+	result.is_directory = false;
 
 	if (strcmp(path, "/dev/null") == 0) {
 		result.name = L"\\\\.\\NUL";
@@ -367,16 +367,16 @@ bool translate(int folder, const char *path, Path &result, Purpose purpose)
 	}
 
 	if (wide.compare(0, 4, L"/tmp") == 0 && (wide.size() == 4 || is_separator(wide[4]))) {
-		wide.replace(0, 4, temporary_folder());
+		wide.replace(0, 4, temporary_directory());
 		rest = wide.c_str();
 	}
 
 	if (!take_root(rest, result.name)) {
 		if (is_separator(*rest)) {
-			result.name = working_folder();
+			result.name = working_directory();
 			result.name.resize(root_length(result.name));
 
-		} else if (!start_folder(folder, result.name)) {
+		} else if (!start_directory(directory, result.name)) {
 			return false;
 		}
 	}
@@ -393,14 +393,14 @@ bool translate(int folder, const char *path, Path &result, Purpose purpose)
 
 		const std::wstring_view name(rest, length);
 		rest += length;
-		result.is_folder = *rest != L'\0' || name == L"." || name == L"..";
+		result.is_directory = *rest != L'\0' || name == L"." || name == L"..";
 
 		if (name == L".") {
 			continue;
 		}
 
 		if (name == L"..") {
-			if (!leave_folder(result.name)) {
+			if (!leave_directory(result.name)) {
 				return false;
 			}
 
@@ -433,7 +433,7 @@ int fail_path(const std::wstring &name, DWORD error)
 		return fail_windows(error);
 	}
 
-	// The first folder that exists above the file, if it is one
+	// The first directory that exists above the file, if it is one
 	for (size_t end = name.rfind(L'\\'); end != std::wstring::npos && end >= root_length(name); end = name.rfind(L'\\', end - 1)) {
 		const DWORD attributes = GetFileAttributesW(name.substr(0, end).c_str());
 
@@ -480,7 +480,7 @@ Handle open_existing(const std::wstring &name, DWORD access, bool follow_link)
 Handle reopen(HANDLE handle, DWORD access)
 {
 	if (is_wine()) {
-		// Its ReOpenFile() keeps what the first handle has seen of a folder
+		// Its ReOpenFile() keeps what the first handle has seen of a directory
 		return open_existing(final_name(handle), access, false);
 	}
 
@@ -493,7 +493,7 @@ std::wstring final_name(HANDLE handle)
 		return GetFinalPathNameByHandleW(handle, text, size, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
 	});
 
-	if (name.size() > root_length(name) && name.back() == L'\\') { // a volume that is mounted in a folder
+	if (name.size() > root_length(name) && name.back() == L'\\') { // a volume that is mounted in a directory
 		name.pop_back();
 	}
 
@@ -504,12 +504,12 @@ std::wstring final_name(HANDLE handle)
 
 using namespace px4_posix;
 
-/** Makes a folder the working directory. @param name the path that led to it */
-static int change_folder(const std::wstring &name, HANDLE folder)
+/** Makes a directory the working directory. @param name the path that led to it */
+static int change_directory(const std::wstring &name, HANDLE directory)
 {
 	BY_HANDLE_FILE_INFORMATION information;
 
-	if (!GetFileInformationByHandle(folder, &information)) {
+	if (!GetFileInformationByHandle(directory, &information)) {
 		return fail_windows();
 	}
 
@@ -517,11 +517,11 @@ static int change_folder(const std::wstring &name, HANDLE folder)
 		return fail(ENOTDIR);
 	}
 
-	const std::wstring real = real_name(name, folder); // so that getcwd() has no links and ".." leads to the real parent
+	const std::wstring real = real_name(name, directory); // so that getcwd() has no links and ".." leads to the real parent
 
 	if (px4_posix_get_host() != nullptr) {
-		const LockGuard guard(own_folder_lock);
-		own_folder = real;
+		const LockGuard guard(own_directory_lock);
+		own_directory = real;
 		return 0;
 	}
 
@@ -531,20 +531,20 @@ static int change_folder(const std::wstring &name, HANDLE folder)
 
 int px4_posix_chdir(const char *path)
 {
-	Path folder;
+	Path directory;
 
-	if (!translate(AT_FDCWD, path, folder)) {
+	if (!translate(AT_FDCWD, path, directory)) {
 		return -1;
 	}
 
-	const Handle handle = open_existing(folder.name, 0);
-	return handle ? change_folder(folder.name, handle.get()) : fail_path(folder);
+	const Handle handle = open_existing(directory.name, 0);
+	return handle ? change_directory(directory.name, handle.get()) : fail_path(directory);
 }
 
 int px4_posix_fchdir(int fd)
 {
-	const Reference<Folder> folder = find<Folder>(fd, ENOTDIR);
-	return folder ? change_folder(folder->path(), folder->handle()) : -1;
+	const Reference<Directory> directory = find<Directory>(fd, ENOTDIR);
+	return directory ? change_directory(directory->path(), directory->handle()) : -1;
 }
 
 /** Copies a result to the caller's buffer, or to a new one if there is none. */
@@ -570,7 +570,7 @@ static char *give_text(const std::string &text, char *buffer, size_t size, int t
 
 char *px4_posix_getcwd(char *buffer, size_t size)
 {
-	const std::string path = to_posix(working_folder());
+	const std::string path = to_posix(working_directory());
 
 	if (size == 0) {
 		if (buffer != nullptr) {
@@ -609,7 +609,7 @@ char *px4_posix_realpath(const char *path, char *resolved)
 		return nullptr;
 	}
 
-	if (file.is_folder && !(information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+	if (file.is_directory && !(information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
 		errno = ENOTDIR;
 		return nullptr;
 	}
