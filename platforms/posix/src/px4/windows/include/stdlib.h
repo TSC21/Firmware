@@ -133,12 +133,6 @@
 #include <stddef.h>
 #include <stdint.h> // SIZE_MAX
 
-#ifdef _MSC_VER
-#define PX4_POSIX_NO_RETURN __declspec(noreturn)
-#else
-#define PX4_POSIX_NO_RETURN __attribute__((noreturn))
-#endif
-
 PX4_POSIX_C_BEGIN
 
 void *px4_posix_aligned_alloc(size_t alignment, size_t size);

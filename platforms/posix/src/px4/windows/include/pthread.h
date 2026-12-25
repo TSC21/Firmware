@@ -105,12 +105,7 @@ PX4_POSIX_C_BEGIN
 int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)(void *), void *argument);
 int pthread_detach(pthread_t thread);
 int pthread_equal(pthread_t a, pthread_t b);
-#ifdef __cplusplus
-[[noreturn]]
-#else
-_Noreturn
-#endif
-void pthread_exit(void *result);
+PX4_POSIX_NO_RETURN void pthread_exit(void *result);
 int pthread_getcpuclockid(pthread_t thread, clockid_t *clock);
 int pthread_getschedparam(pthread_t thread, int *policy, struct sched_param *param);
 int pthread_join(pthread_t thread, void **result);
