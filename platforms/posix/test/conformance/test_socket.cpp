@@ -1308,6 +1308,133 @@ TEST(Message, WritevMakesOneDatagram)
 	EXPECT_EQ(std::string(second, 4), "bcde");
 }
 
+/**
+ * POSIX does not say where 0.0.0.0 and :: lead to. Linux takes them for this computer, macOS too for connections, and PX4
+ * connects to a simulator with 0.0.0.0 unless it is told an address (SimulatorMavlink.cpp).
+ */
+class ZeroAddress : public testing::Test
+{
+protected:
+	static sockaddr_in with_zeros(sockaddr_in address)
+	{
+		address.sin_addr.s_addr = htonl(INADDR_ANY);
+		return address;
+	}
+
+	/** The address of the peer as text, without the port. */
+	static std::string peer_of(int fd)
+	{
+		sockaddr_storage address{};
+		socklen_t length = sizeof(address);
+		EXPECT_EQ(getpeername(fd, reinterpret_cast<sockaddr *>(&address), &length), 0) << strerror(errno);
+		char text[INET6_ADDRSTRLEN] {};
+		const void *const number = address.ss_family == AF_INET6 ? static_cast<void *>(&reinterpret_cast<sockaddr_in6 &>(address).sin6_addr)
+					   : &reinterpret_cast<sockaddr_in &>(address).sin_addr;
+		EXPECT_NE(inet_ntop(address.ss_family, number, text, sizeof(text)), nullptr);
+		return text;
+	}
+};
+
+TEST_F(ZeroAddress, LeadsToAServerOnThisComputer)
+{
+	const Fd listener = listening_socket();
+	const Fd client{socket(AF_INET, SOCK_STREAM, 0)};
+	ASSERT_EQ(connect_to(client, with_zeros(address_of(listener))), 0) << strerror(errno);
+	EXPECT_EQ(peer_of(client), "127.0.0.1");
+	const Fd server{accept(listener, nullptr, nullptr)};
+	EXPECT_EQ(write(server, "x", 1), 1);
+	EXPECT_EQ(receive(client, 1), "x");
+
+	// WHEN: no simulator is there yet
+	const Fd early{socket(AF_INET, SOCK_STREAM, 0)};
+	EXPECT_ERRNO(connect_to(early, with_zeros(closed_port(SOCK_STREAM))), ECONNREFUSED);
+
+	// THEN: a socket that does not block can connect to it as well
+	const Fd nonblocking{socket(AF_INET, SOCK_STREAM, 0)};
+	set_nonblocking(nonblocking);
+	EXPECT_TRUE(connect_to(nonblocking, with_zeros(address_of(listener))) == 0 || errno == EINPROGRESS) << strerror(errno);
+	EXPECT_TRUE(wait_for(nonblocking, POLLOUT) & POLLOUT);
+	EXPECT_EQ(option(nonblocking, SOL_SOCKET, SO_ERROR), 0);
+}
+
+#ifndef __APPLE__ // refuses datagrams to it, and has one address on the loopback interface
+TEST_F(ZeroAddress, LeadsDatagramsToThisComputer)
+{
+	const Fd receiver = bound_socket(SOCK_DGRAM);
+	sockaddr_in zeros = with_zeros(address_of(receiver));
+
+	// WHEN: each datagram has the address
+	const Fd sender{socket(AF_INET, SOCK_DGRAM, 0)};
+	ASSERT_EQ(send_to(sender, "sendto", zeros), 6) << strerror(errno);
+	EXPECT_EQ(receive(receiver, 16), "sendto");
+	char text[] = "sendmsg";
+	iovec part{text, 7};
+	msghdr message{};
+	message.msg_name = &zeros;
+	message.msg_namelen = sizeof(zeros);
+	message.msg_iov = &part;
+	message.msg_iovlen = 1;
+	ASSERT_EQ(sendmsg(sender, &message, 0), 7) << strerror(errno);
+	EXPECT_EQ(receive(receiver, 16), "sendmsg");
+
+	// WHEN: the socket is connected to it
+	ASSERT_EQ(connect_to(sender, zeros), 0) << strerror(errno);
+	EXPECT_EQ(peer_of(sender), "127.0.0.1");
+	EXPECT_EQ(write(sender, "write", 5), 5);
+	EXPECT_EQ(receive(receiver, 16), "write");
+}
+
+TEST_F(ZeroAddress, IsThatOfTheSocketItselfIfItHasOne)
+{
+	// GIVEN: a client that is bound to another address of this computer than the usual one
+	const Fd listener{socket(AF_INET, SOCK_STREAM, 0)};
+	sockaddr_in everywhere{};
+	everywhere.sin_family = AF_INET;
+	ASSERT_EQ(bind_to(listener, everywhere), 0);
+	ASSERT_EQ(listen(listener, 1), 0);
+	sockaddr_in second = loopback();
+	second.sin_addr.s_addr = htonl(INADDR_LOOPBACK + 1);
+	const Fd client{socket(AF_INET, SOCK_STREAM, 0)};
+	ASSERT_EQ(bind_to(client, second), 0) << strerror(errno);
+
+	// WHEN: it connects to 0.0.0.0
+	ASSERT_EQ(connect_to(client, with_zeros(address_of(listener))), 0) << strerror(errno);
+
+	// THEN: that is its own address
+	EXPECT_EQ(peer_of(client), "127.0.0.2");
+}
+
+TEST_F(ZeroAddress, OfIpv6IsThisComputerToo)
+{
+	const Fd receiver{socket(AF_INET6, SOCK_DGRAM, 0)};
+	sockaddr_in6 address{};
+	address.sin6_family = AF_INET6;
+	address.sin6_addr = in6addr_loopback;
+	sockaddr *const generic_address = reinterpret_cast<sockaddr *>(&address);
+
+	if (receiver < 0 || bind(receiver, generic_address, sizeof(address)) != 0) {
+		GTEST_SKIP() << "no IPv6 here";
+	}
+
+	socklen_t length = sizeof(address);
+	ASSERT_EQ(getsockname(receiver, generic_address, &length), 0);
+	address.sin6_addr = in6addr_any;
+	const Fd sender{socket(AF_INET6, SOCK_DGRAM, 0)};
+	ASSERT_EQ(sendto(sender, "sendto", 6, 0, generic_address, sizeof(address)), 6) << strerror(errno);
+	EXPECT_EQ(receive(receiver, 16), "sendto");
+	ASSERT_EQ(connect(sender, generic_address, sizeof(address)), 0) << strerror(errno);
+	EXPECT_EQ(peer_of(sender), "::1");
+
+	// WHEN: a socket for both families has zeros of IPv4
+	const Fd both{socket(AF_INET6, SOCK_DGRAM, 0)};
+	const int off = 0;
+	EXPECT_EQ(setsockopt(both, IPPROTO_IPV6, IPV6_V6ONLY, &off, sizeof(off)), 0);
+	ASSERT_EQ(inet_pton(AF_INET6, "::ffff:0.0.0.0", &address.sin6_addr), 1);
+	ASSERT_EQ(connect(both, generic_address, sizeof(address)), 0) << strerror(errno);
+	EXPECT_EQ(peer_of(both), "::ffff:127.0.0.1");
+}
+#endif
+
 TEST(SocketPair, ConnectsBothDirections)
 {
 	for (int type : {SOCK_STREAM, SOCK_DGRAM}) {
