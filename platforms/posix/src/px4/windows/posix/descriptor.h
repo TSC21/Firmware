@@ -340,10 +340,12 @@ constexpr int INTERRUPTED = -2;
  *
  * @param events what the operation needs, READABLE or WRITABLE
  * @param blocking false returns the EAGAIN of the first attempt
- * @return the result of the last attempt, -1 with errno EAGAIN after object.patience(), or INTERRUPTED
+ * @param deadline of a call that needs several operations. The first one that waits sets it to the end of
+ *        object.patience(), which is one time for all of them
+ * @return the result of the last attempt, -1 with errno EAGAIN after the deadline, or INTERRUPTED
  */
 template<class Attempt>
-ssize_t retry(Object &object, short events, bool blocking, Attempt attempt)
+ssize_t retry(Object &object, short events, bool blocking, Attempt attempt, Deadline &deadline)
 {
 	ssize_t result = attempt();
 
@@ -352,8 +354,11 @@ ssize_t retry(Object &object, short events, bool blocking, Attempt attempt)
 	}
 
 	const int64_t patience = object.patience(events);
-	const Deadline deadline = patience < 0 ? NEVER : deadline_after(patience);
 	const Restart restart = patience < 0 ? Restart::allowed : Restart::never;
+
+	if (patience >= 0 && deadline.ns == NEVER.ns) {
+		deadline = deadline_after(patience);
+	}
 
 	do {
 		const int ready = wait_until_ready(object, events, deadline, restart);
@@ -368,6 +373,13 @@ ssize_t retry(Object &object, short events, bool blocking, Attempt attempt)
 	return result;
 }
 
+template<class Attempt>
+ssize_t retry(Object &object, short events, bool blocking, Attempt attempt)
+{
+	Deadline deadline = NEVER;
+	return retry(object, events, blocking, attempt, deadline);
+}
+
 /**
  * Writes with an operation that takes a part of the data at a time. A blocking call returns when all of
  * it is written, another one after the first part.
@@ -379,9 +391,10 @@ template<class Attempt>
 ssize_t retry_until_written(Object &object, size_t count, bool blocking, Attempt attempt)
 {
 	size_t written = 0;
+	Deadline deadline = NEVER;
 
 	do {
-		const ssize_t result = retry(object, WRITABLE, blocking, [&] { return attempt(written); });
+		const ssize_t result = retry(object, WRITABLE, blocking, [&] { return attempt(written); }, deadline);
 
 		if (result < 0) {
 			return written ? static_cast<ssize_t>(written) : result;
