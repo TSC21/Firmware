@@ -6,6 +6,7 @@ import subprocess
 import shutil
 import threading
 import errno
+import stat
 import sys
 from typing import Any, Dict, List, TextIO, Optional
 from .logger_helper import colorize, color
@@ -31,6 +32,12 @@ def with_nice(adjustment: str, command: List[str]) -> List[str]:
     if sys.platform == "win32":
         return command
     return ["nice", adjustment] + command
+
+
+def is_junction(path: str) -> bool:
+    """Whether path is a junction, which px4 creates on Windows if symbolic links are not allowed."""
+    return sys.platform == "win32" and \
+        os.lstat(path).st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
 
 
 class Runner:
@@ -219,7 +226,7 @@ class Px4Runner(Runner):
                 if item == 'log':
                     continue
                 path = os.path.join(rootfs_path, item)
-                if os.path.isfile(path) or os.path.islink(path):
+                if os.path.isfile(path) or os.path.islink(path) or is_junction(path):
                     os.remove(path)
                 else:
                     shutil.rmtree(path)
