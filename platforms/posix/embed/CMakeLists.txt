@@ -86,6 +86,9 @@ elseif(WIN32)
 	set_target_properties(px4_embed PROPERTIES PREFIX "") # px4_embed.dll with every compiler
 
 	if(NOT MSVC)
+		# Visual C++ makes its import library from this: lib /def:px4_embed.def /machine:x64
+		target_link_options(px4_embed PRIVATE LINKER:--output-def,${CMAKE_BINARY_DIR}/bin/px4_embed.def)
+
 		# ld reads every static library once, and those of PX4 need each other
 		string(REPLACE "<LINK_LIBRARIES>" "-Wl,--start-group <LINK_LIBRARIES> -Wl,--end-group"
 			CMAKE_CXX_CREATE_SHARED_LIBRARY "${CMAKE_CXX_CREATE_SHARED_LIBRARY}")
