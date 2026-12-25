@@ -133,8 +133,8 @@ bool to_wide(const char *text, std::wstring &wide);
 std::string to_utf8(const wchar_t *wide, size_t length);
 inline std::string to_utf8(const std::wstring &wide) { return to_utf8(wide.data(), wide.size()); }
 
-/** Makes slashes of the backslashes in a path that starts like one of Windows. False if any other path has one, see above. */
-bool take_backslashes(std::wstring &path);
+/** True for a path that starts like one of Windows. In that a backslash separates names, and in no other, see above. */
+bool is_windows_path(const char *path);
 
 struct Path {
 	std::wstring name;     ///< for the functions of Windows

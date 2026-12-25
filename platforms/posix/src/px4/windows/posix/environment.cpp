@@ -241,7 +241,8 @@ std::vector<std::string> search_path()
 	const char *const variable = px4_posix_getenv("PATH");
 	char usual[MAX_PATH] {}; // where the programs of the system are, if there is no such variable
 	px4_posix_confstr(_CS_PATH, usual, sizeof(usual));
-	const std::string list = to_windows_list(variable != nullptr ? variable : usual);
+	std::string list = to_windows_list(variable != nullptr ? variable : usual);
+	std::replace(list.begin(), list.end(), '\\', '/'); // see path.h: a relative path has no backslashes
 	std::vector<std::string> folders;
 
 	for (size_t start = 0, end; start <= list.size(); start = end + 1) {

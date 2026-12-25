@@ -758,20 +758,24 @@ int px4_posix_symlink(const char *target, int folder, const char *path)
 		return fail(ENOENT);
 	}
 
+	if (strchr(target, '\\') != nullptr && !is_windows_path(target)) {
+		return fail(EILSEQ); // the link would separate names there
+	}
+
 	const bool is_rooted = target[0] == '/' || target[0] == '\\';
 	const bool is_relative = !is_rooted && target[1] != ':';
 	const std::string start = to_posix(link.name.substr(0, link.name.rfind(L'\\') + 1));
 	Path to;
 
-	if (!translate(AT_FDCWD, ((is_relative ? start : "") + target).c_str(), to) && errno != ENOENT) {
-		return -1;
+	if (!translate(AT_FDCWD, ((is_relative ? start : "") + target).c_str(), to) && (is_rooted || errno != ENOENT)) {
+		return -1; // a rooted target gets its text from there
 	}
 
 	// The text of the link. "/tmp" and the like mean something to this layer only
 	std::wstring text;
 
-	if (!to_wide(is_rooted ? to_posix(to.name).c_str() : target, text) || !take_backslashes(text)) {
-		return fail(EILSEQ);
+	if (!to_wide(is_rooted ? to_posix(to.name).c_str() : target, text)) {
+		return -1;
 	}
 
 	std::replace(text.begin(), text.end(), L'/', L'\\');

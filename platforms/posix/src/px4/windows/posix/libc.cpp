@@ -267,12 +267,14 @@ char *px4_posix_strsignal(int signal)
 namespace
 {
 
+bool is_separator(const char *path, size_t index) { return path[index] == '/' || (path[index] == '\\' && is_windows_path(path)); }
+
 /** The length of "/" or "C:/" at the start of a path. */
 size_t root_length(const char *path)
 {
 	const bool has_drive = isalpha(static_cast<unsigned char>(path[0])) && path[1] == ':';
 	const size_t length = has_drive ? 2 : 0;
-	return path[length] == '/' || path[length] == '\\' ? length + 1 : length;
+	return is_separator(path, length) ? length + 1 : length;
 }
 
 /** The end of a path without the slashes at its end. */
@@ -280,7 +282,7 @@ size_t end_of(const char *path, size_t end)
 {
 	const size_t root = root_length(path);
 
-	while (end > root && (path[end - 1] == '/' || path[end - 1] == '\\')) { end--; }
+	while (end > root && is_separator(path, end - 1)) { end--; }
 
 	return end;
 }
@@ -290,7 +292,7 @@ size_t start_of_name(const char *path, size_t end)
 {
 	const size_t root = root_length(path);
 
-	while (end > root && path[end - 1] != '/' && path[end - 1] != '\\') { end--; }
+	while (end > root && !is_separator(path, end - 1)) { end--; }
 
 	return end;
 }
