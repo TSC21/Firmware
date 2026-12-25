@@ -173,7 +173,8 @@ TEST(Calendar, SummerTimeFollowsTheRule)
 	// GIVEN: rules with weeks, with days counted in two ways, for the south, for the whole year and before midnight
 	const char *const europe = "CET-1CEST,M3.5.0,M10.5.0/3", *const australia = "AEST-10AEDT,M10.1.0,M4.1.0/3";
 	const char *const without_leap_day = "EST5EDT,J60/2,J300/2", *const with_leap_day = "EST5EDT,59/2,299/2";
-	const char *const greenland = "<-02>2<-01>,M3.5.0/-1,M10.5.0/0", *const whole_year = "EST5EDT,0/0,J365/25";
+	const char *const whole_year = "EST5EDT,0/0,J365/25";
+	[[maybe_unused]] const char *const greenland = "<-02>2<-01>,M3.5.0/-1,M10.5.0/0";
 	const struct {
 		const char *rule;
 		time_t time;
