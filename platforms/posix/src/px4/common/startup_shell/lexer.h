@@ -111,8 +111,8 @@ protected:
 	int _depth{0};
 
 private:
-	static constexpr int end_of_text{-1};
-	static constexpr int end_of_word{-2};
+	static constexpr int END_OF_TEXT{-1};
+	static constexpr int END_OF_WORD{-2};
 
 	/** The script, the value of an alias, the text of ` ` or of a here-document. The last one is read first. */
 	struct Source {

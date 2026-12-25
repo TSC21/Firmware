@@ -61,13 +61,13 @@ namespace
 {
 
 // Values and types that the headers of mingw-w64 11 do not have
-constexpr auto kDispositionInfoEx = static_cast<FILE_INFO_BY_HANDLE_CLASS>(21); // FileDispositionInfoEx
-constexpr auto kRenameInfoEx = static_cast<FILE_INFO_BY_HANDLE_CLASS>(22);      // FileRenameInfoEx
-constexpr DWORD kTagSymlink = 0xa000000c;    // IO_REPARSE_TAG_SYMLINK
-constexpr DWORD kTagJunction = 0xa0000003;   // IO_REPARSE_TAG_MOUNT_POINT
-constexpr DWORD kTagWslSymlink = 0xa000001d; // IO_REPARSE_TAG_LX_SYMLINK
-constexpr DWORD kTagWslFifo = 0x80000024;    // IO_REPARSE_TAG_LX_FIFO
-constexpr DWORD kTagSocket = 0x80000023;     // IO_REPARSE_TAG_AF_UNIX
+constexpr auto DISPOSITION_INFO_EX = static_cast<FILE_INFO_BY_HANDLE_CLASS>(21); // FileDispositionInfoEx
+constexpr auto RENAME_INFO_EX = static_cast<FILE_INFO_BY_HANDLE_CLASS>(22);      // FileRenameInfoEx
+constexpr DWORD TAG_SYMLINK = 0xa000000c;    // IO_REPARSE_TAG_SYMLINK
+constexpr DWORD TAG_JUNCTION = 0xa0000003;   // IO_REPARSE_TAG_MOUNT_POINT
+constexpr DWORD TAG_WSL_SYMLINK = 0xa000001d; // IO_REPARSE_TAG_LX_SYMLINK
+constexpr DWORD TAG_WSL_FIFO = 0x80000024;    // IO_REPARSE_TAG_LX_FIFO
+constexpr DWORD TAG_SOCKET = 0x80000023;     // IO_REPARSE_TAG_AF_UNIX
 
 /** REPARSE_DATA_BUFFER, which is only in the headers for drivers. */
 struct ReparsePoint {
@@ -81,16 +81,16 @@ struct ReparsePoint {
 	wchar_t names[MAXIMUM_REPARSE_DATA_BUFFER_SIZE / sizeof(wchar_t)]; ///< after 4 bytes of flags in a symbolic link
 };
 
-constexpr size_t kReparseHeader = offsetof(ReparsePoint, substitute_offset);
+constexpr size_t REPARSE_HEADER = offsetof(ReparsePoint, substitute_offset);
 
 std::atomic<mode_t> creation_mask{022};
 
 /** FILETIME counts 100 ns since 1601. */
-constexpr int64_t kUnixEpoch = 116444736000000000;
+constexpr int64_t UNIX_EPOCH = 116444736000000000;
 
 struct timespec to_timespec(int64_t filetime)
 {
-	const int64_t ticks = filetime - kUnixEpoch;
+	const int64_t ticks = filetime - UNIX_EPOCH;
 	const int64_t seconds = ticks / 10000000 - (ticks % 10000000 < 0 ? 1 : 0);
 	struct timespec time;
 	time.tv_sec = static_cast<time_t>(seconds);
@@ -100,7 +100,7 @@ struct timespec to_timespec(int64_t filetime)
 
 int64_t to_filetime(const struct timespec &time)
 {
-	return static_cast<int64_t>(time.tv_sec) * 10000000 + time.tv_nsec / 100 + kUnixEpoch;
+	return static_cast<int64_t>(time.tv_sec) * 10000000 + time.tv_nsec / 100 + UNIX_EPOCH;
 }
 
 /** True if a file system does not know a request. FAT and most network shares lack the newer ones. */
@@ -191,7 +191,7 @@ bool rename_to(HANDLE handle, const std::wstring &name)
 	memcpy(information->name, name.data(), information->length);
 	const DWORD size = static_cast<DWORD>(buffer.size());
 
-	for (int attempt = 0; !SetFileInformationByHandle(handle, kRenameInfoEx, information, size); attempt++) {
+	for (int attempt = 0; !SetFileInformationByHandle(handle, RENAME_INFO_EX, information, size); attempt++) {
 		if (is_unsupported(GetLastError())) {
 			information->flags = TRUE; // ReplaceIfExists of the older request
 			return SetFileInformationByHandle(handle, FileRenameInfo, information, size);
@@ -245,7 +245,7 @@ bool make_junction(const std::wstring &link, const std::wstring &folder, const s
 		return false;
 	}
 
-	point.tag = kTagJunction;
+	point.tag = TAG_JUNCTION;
 	point.substitute_length = static_cast<WORD>(substitute.size() * sizeof(wchar_t));
 	point.print_offset = static_cast<WORD>(point.substitute_length + sizeof(wchar_t));
 	point.print_length = static_cast<WORD>(text.size() * sizeof(wchar_t));
@@ -255,7 +255,7 @@ bool make_junction(const std::wstring &link, const std::wstring &folder, const s
 
 	const Handle handle = open_existing(link, GENERIC_WRITE, false);
 	DWORD unused;
-	return handle && DeviceIoControl(handle.get(), FSCTL_SET_REPARSE_POINT, &point, static_cast<DWORD>(kReparseHeader + point.length),
+	return handle && DeviceIoControl(handle.get(), FSCTL_SET_REPARSE_POINT, &point, static_cast<DWORD>(REPARSE_HEADER + point.length),
 					 nullptr, 0, &unused, nullptr);
 }
 
@@ -265,15 +265,15 @@ mode_t file_type(DWORD attributes, DWORD reparse_tag)
 {
 	if (attributes & FILE_ATTRIBUTE_REPARSE_POINT) {
 		switch (reparse_tag) {
-		case kTagSymlink:
-		case kTagJunction:
-		case kTagWslSymlink:
+		case TAG_SYMLINK:
+		case TAG_JUNCTION:
+		case TAG_WSL_SYMLINK:
 			return S_IFLNK;
 
-		case kTagWslFifo:
+		case TAG_WSL_FIFO:
 			return S_IFIFO;
 
-		case kTagSocket:
+		case TAG_SOCKET:
 			return S_IFSOCK;
 
 		default:
@@ -293,21 +293,21 @@ bool link_target(HANDLE link, std::string &target)
 		return false;
 	}
 
-	if (point.tag == kTagWslSymlink) {
+	if (point.tag == TAG_WSL_SYMLINK) {
 		// A version of 4 bytes, then UTF-8 without a terminator
-		target.assign(reinterpret_cast<const char *>(&point) + kReparseHeader + 4, point.length - 4u);
+		target.assign(reinterpret_cast<const char *>(&point) + REPARSE_HEADER + 4, point.length - 4u);
 		return true;
 	}
 
-	if (point.tag != kTagSymlink && point.tag != kTagJunction) {
+	if (point.tag != TAG_SYMLINK && point.tag != TAG_JUNCTION) {
 		return false;
 	}
 
-	const wchar_t *names = point.names + (point.tag == kTagSymlink ? 2 : 0);
+	const wchar_t *names = point.names + (point.tag == TAG_SYMLINK ? 2 : 0);
 	const std::wstring substitute(names + point.substitute_offset / 2, point.substitute_length / 2u);
 	const std::wstring print(names + point.print_offset / 2, point.print_length / 2u);
 
-	if (point.tag == kTagJunction && substitute.compare(0, 10, L"\\??\\Volume") == 0) {
+	if (point.tag == TAG_JUNCTION && substitute.compare(0, 10, L"\\??\\Volume") == 0) {
 		return false; // a volume that is mounted in a folder
 	}
 
@@ -374,7 +374,7 @@ bool remove_name(HANDLE handle)
 {
 	DWORD flags = 0x1 | 0x2 | 0x10; // DELETE, POSIX_SEMANTICS, IGNORE_READONLY_ATTRIBUTE
 
-	if (SetFileInformationByHandle(handle, kDispositionInfoEx, &flags, sizeof(flags))) {
+	if (SetFileInformationByHandle(handle, DISPOSITION_INFO_EX, &flags, sizeof(flags))) {
 		return true;
 	}
 

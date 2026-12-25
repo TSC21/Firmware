@@ -224,9 +224,9 @@ ssize_t px4_posix_getdents(int fd, void *buffer, size_t size, int flags)
 	}
 
 	const bool is_read = folder->for_next([&](const Entry & next) {
-		constexpr size_t kAlignment = alignof(struct posix_dent);
+		constexpr size_t ALIGNMENT = alignof(struct posix_dent);
 		const size_t length = offsetof(struct posix_dent, d_name) + next.name.size() + 1;
-		const size_t padded = (length + kAlignment - 1) / kAlignment * kAlignment;
+		const size_t padded = (length + ALIGNMENT - 1) / ALIGNMENT * ALIGNMENT;
 
 		if (padded > size - used) {
 			is_too_small = used == 0;

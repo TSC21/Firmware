@@ -60,10 +60,10 @@ namespace px4_posix
 namespace
 {
 
-constexpr size_t kPage = 4096; ///< on x86 and on Arm
+constexpr size_t PAGE = 4096; ///< on x86 and on Arm
 
 struct Mapping {
-	size_t size;             ///< a multiple of kPage
+	size_t size;             ///< a multiple of PAGE
 	bool is_view;            ///< of a file. Otherwise it is anonymous memory
 	bool is_copy;            ///< MAP_PRIVATE
 	Handle file;             ///< of a shared view, for msync()
@@ -73,7 +73,7 @@ struct Mapping {
 SRWLOCK lock = SRWLOCK_INIT;
 std::map<char *, Mapping> mappings;
 
-size_t round_up(size_t size) { return (size + kPage - 1) / kPage * kPage; }
+size_t round_up(size_t size) { return (size + PAGE - 1) / PAGE * PAGE; }
 
 DWORD page_protection(int protection, bool is_copy)
 {
@@ -92,7 +92,7 @@ DWORD page_protection(int protection, bool is_copy)
 
 bool is_range(const void *address, size_t length)
 {
-	return reinterpret_cast<uintptr_t>(address) % kPage == 0 && length != 0 && length <= SIZE_MAX - kPage;
+	return reinterpret_cast<uintptr_t>(address) % PAGE == 0 && length != 0 && length <= SIZE_MAX - PAGE;
 }
 
 /** Calls a function for every part of a range that a mapping has: function(base, mapping, first page, page behind the last). */
@@ -112,7 +112,7 @@ void for_each_part(char *begin, char *end, Function function)
 		char *const to = std::min(base + present->second.size, end);
 
 		if (from < to) {
-			function(base, present->second, static_cast<size_t>(from - base) / kPage, static_cast<size_t>(to - base) / kPage);
+			function(base, present->second, static_cast<size_t>(from - base) / PAGE, static_cast<size_t>(to - base) / PAGE);
 		}
 	}
 }
@@ -166,7 +166,7 @@ bool renew(char *begin, char *end)
 	size_t found = 0;
 	bool is_anonymous = true;
 	for_each_part(begin, end, [&](char *, const Mapping & mapping, size_t first, size_t last) {
-		found += (last - first) * kPage;
+		found += (last - first) * PAGE;
 		is_anonymous &= !mapping.is_view;
 	});
 
@@ -176,8 +176,8 @@ bool renew(char *begin, char *end)
 
 	for_each_part(begin, end, [&](char *base, Mapping & mapping, size_t first, size_t last) {
 		// Memory that is given back and taken again is empty
-		VirtualFree(base + first * kPage, (last - first) * kPage, MEM_DECOMMIT);
-		VirtualAlloc(base + first * kPage, (last - first) * kPage, MEM_COMMIT, PAGE_READWRITE);
+		VirtualFree(base + first * PAGE, (last - first) * PAGE, MEM_DECOMMIT);
+		VirtualAlloc(base + first * PAGE, (last - first) * PAGE, MEM_COMMIT, PAGE_READWRITE);
 		std::fill(mapping.pages.begin() + first, mapping.pages.begin() + last, true);
 	});
 	return true;
@@ -203,7 +203,7 @@ void *map_memory(char *address, size_t size, int protection, int flags)
 		return fail_to_map(ENOMEM);
 	}
 
-	mappings.insert({base, Mapping{size, false, true, Handle(), std::vector<bool>(size / kPage, true)}});
+	mappings.insert({base, Mapping{size, false, true, Handle(), std::vector<bool>(size / PAGE, true)}});
 	return base;
 }
 
@@ -258,8 +258,8 @@ void *map_file(size_t size, int protection, bool is_copy, File &file, off_t offs
 	}
 
 	const size_t whole = static_cast<size_t>(skipped) + size;
-	std::vector<bool> pages(whole / kPage, true);
-	std::fill_n(pages.begin(), static_cast<size_t>(skipped) / kPage, false);
+	std::vector<bool> pages(whole / PAGE, true);
+	std::fill_n(pages.begin(), static_cast<size_t>(skipped) / PAGE, false);
 	mappings.insert({base, Mapping{whole, true, is_copy, Handle(own), std::move(pages)}});
 	protect(base + skipped, base + whole, protection);
 	return base + skipped;
@@ -276,7 +276,7 @@ void *px4_posix_mmap(void *address, size_t length, int protection, int flags, in
 	const int sharing = flags & (MAP_SHARED | MAP_PRIVATE);
 	const size_t size = round_up(length);
 
-	if (!is_range(flags & MAP_FIXED ? address : nullptr, length) || offset < 0 || offset % kPage != 0
+	if (!is_range(flags & MAP_FIXED ? address : nullptr, length) || offset < 0 || offset % PAGE != 0
 	    || (sharing != MAP_SHARED && sharing != MAP_PRIVATE)) {
 		return fail_to_map(EINVAL);
 	}
@@ -332,10 +332,10 @@ int px4_posix_munmap(void *address, size_t length)
 
 		} else if (mapping.is_view) {
 			DWORD previous;
-			VirtualProtect(base + first * kPage, (last - first) * kPage, PAGE_NOACCESS, &previous);
+			VirtualProtect(base + first * PAGE, (last - first) * PAGE, PAGE_NOACCESS, &previous);
 
 		} else {
-			VirtualFree(base + first * kPage, (last - first) * kPage, MEM_DECOMMIT);
+			VirtualFree(base + first * PAGE, (last - first) * PAGE, MEM_DECOMMIT);
 		}
 	});
 	return 0;
@@ -370,7 +370,7 @@ int px4_posix_msync(void *address, size_t length, int flags)
 
 	for_each_part(begin, end, [&](char *base, const Mapping & mapping, size_t first, size_t last) {
 		if (mapping.file) { // others are not written anywhere
-			is_done = is_done && FlushViewOfFile(base + first * kPage, (last - first) * kPage)
+			is_done = is_done && FlushViewOfFile(base + first * PAGE, (last - first) * PAGE)
 				  && (!(flags & MS_SYNC) || FlushFileBuffers(mapping.file.get()));
 		}
 	});
@@ -390,14 +390,14 @@ int px4_posix_mlock(const void *address, size_t length)
 	}
 
 	// A process may lock a little less than the memory it is guaranteed to have. So it needs more of that
-	const SIZE_T more = round_up(length) + 2 * kPage;
+	const SIZE_T more = round_up(length) + 2 * PAGE;
 	return SetProcessWorkingSetSize(GetCurrentProcess(), least + more, std::max(most, least) + more)
 	       && VirtualLock(const_cast<void *>(address), length) ? 0 : fail(ENOMEM);
 }
 
 int px4_posix_munlock(const void *address, size_t length)
 {
-	const uintptr_t first = reinterpret_cast<uintptr_t>(address) / kPage * kPage;
+	const uintptr_t first = reinterpret_cast<uintptr_t>(address) / PAGE * PAGE;
 	const uintptr_t last = round_up(reinterpret_cast<uintptr_t>(address) + length);
 	const LockGuard guard(lock);
 

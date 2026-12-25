@@ -62,7 +62,7 @@
 
 using namespace px4_posix;
 
-// ---------------------------------------------------------------------------------------- <string.h>
+// <string.h>
 
 void *px4_posix_memmem(const void *text, size_t text_size, const void *part, size_t part_size)
 {
@@ -147,7 +147,7 @@ struct Text {
 };
 
 /** The errors that ISO C and msvcrt.dll do not know. */
-constexpr Text kErrors[] = {
+constexpr Text ERRORS[] = {
 	{EADDRINUSE, "Address already in use"},
 	{EADDRNOTAVAIL, "Cannot assign requested address"},
 	{EAFNOSUPPORT, "Address family not supported"},
@@ -197,7 +197,7 @@ constexpr Text kErrors[] = {
 	{ETXTBSY, "Text file busy"},
 };
 
-constexpr Text kSignals[] = {
+constexpr Text SIGNALS[] = {
 	{SIGABRT, "Aborted"},
 	{SIGFPE, "Floating point exception"},
 	{SIGILL, "Illegal instruction"},
@@ -241,15 +241,15 @@ char *numbered(const char *kind, int number)
 
 char *px4_posix_strerror(int error)
 {
-	const char *text = find_text(kErrors, error);
+	const char *text = find_text(ERRORS, error);
 
 	if (text != nullptr) {
 		return const_cast<char *>(text);
 	}
 
 	// The runtime has the errors of ISO C and of UNIX before 1990
-	constexpr int kLastOfRuntime = EILSEQ;
-	return error >= 0 && error <= kLastOfRuntime ? _sys_errlist[error] : numbered("error", error);
+	constexpr int LAST_OF_RUNTIME = EILSEQ;
+	return error >= 0 && error <= LAST_OF_RUNTIME ? _sys_errlist[error] : numbered("error", error);
 }
 
 int px4_posix_strerror_r(int error, char *buffer, size_t size)
@@ -259,11 +259,11 @@ int px4_posix_strerror_r(int error, char *buffer, size_t size)
 
 char *px4_posix_strsignal(int signal)
 {
-	const char *text = find_text(kSignals, signal);
+	const char *text = find_text(SIGNALS, signal);
 	return text != nullptr ? const_cast<char *>(text) : numbered("signal", signal);
 }
 
-// ---------------------------------------------------------------------------------------- <libgen.h>
+// <libgen.h>
 
 namespace
 {
@@ -326,7 +326,7 @@ char *px4_posix_dirname(char *path)
 	return path;
 }
 
-// ---------------------------------------------------------------------------------------- <stdlib.h>
+// <stdlib.h>
 
 #ifdef __MINGW32__
 /**
@@ -466,7 +466,7 @@ public:
 	{
 		_words[0] = value != 0 ? value : 1;
 
-		for (int i = 1; i < kWords; i++) {
+		for (int i = 1; i < WORDS; i++) {
 			// 16807 * x modulo 2^31 - 1, for a signed x as in the original
 			const int64_t next = 16807 * static_cast<int64_t>(static_cast<int32_t>(_words[i - 1])) % 2147483647;
 			_words[i] = static_cast<uint32_t>(next < 0 ? next + 2147483647 : next);
@@ -474,22 +474,22 @@ public:
 
 		_next = 3;
 
-		for (int i = 0; i < 10 * kWords; i++) {
+		for (int i = 0; i < 10 * WORDS; i++) {
 			next();
 		}
 	}
 
 	long next()
 	{
-		_words[_next] += _words[(_next + kWords - 3) % kWords];
+		_words[_next] += _words[(_next + WORDS - 3) % WORDS];
 		const uint32_t value = _words[_next];
-		_next = (_next + 1) % kWords;
+		_next = (_next + 1) % WORDS;
 		return static_cast<long>(value >> 1);
 	}
 
 private:
-	static constexpr int kWords = 31;
-	uint32_t _words[kWords];
+	static constexpr int WORDS = 31;
+	uint32_t _words[WORDS];
 	int _next{3};
 };
 
@@ -521,7 +521,7 @@ int px4_posix_rand_r(unsigned int *seed)
 	return static_cast<int>(*seed / 65536 % (RAND_MAX + 1u));
 }
 
-// ------------------------------------------------------------------------- <unistd.h> and <getopt.h>
+// <unistd.h> and <getopt.h>
 
 void px4_posix_swab(const void *from, void *to, ssize_t count)
 {
@@ -750,7 +750,7 @@ int px4_posix_getopt_long(int argc, char *const argv[], const char *options, con
 	return OptionParser(argc, argv, options, long_options, index).next(is_long_only != 0);
 }
 
-// ---------------------------------------------------------------------------------------- <syslog.h>
+// <syslog.h>
 
 namespace
 {

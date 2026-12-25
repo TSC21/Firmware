@@ -48,7 +48,7 @@ namespace px4_shell
 namespace
 {
 
-constexpr char empty_quotes{'\0'}; // keeps a field like "" that has no characters. No other text contains it
+constexpr char EMPTY_QUOTES{'\0'}; // keeps a field like "" that has no characters. No other text contains it
 
 bool is_one_of(char c, const std::string &characters) { return characters.find(c) != std::string::npos; }
 
@@ -137,7 +137,7 @@ void Expansion::add_text(const Word &word, size_t index, Origin origin)
 
 void Expansion::add_result(const std::string &text, bool quoted)
 {
-	fields.back().add(quoted && text.empty() ? std::string(1, empty_quotes) : text, quoted ? Quoted : Result);
+	fields.back().add(quoted && text.empty() ? std::string(1, EMPTY_QUOTES) : text, quoted ? Quoted : Result);
 }
 
 /** Parameter expansion (XCU 2.6.2) */
@@ -244,7 +244,7 @@ void Expansion::add_positional_parameters(const Part &part)
 std::string remove_quotes(const Field &field)
 {
 	std::string result = field.text;
-	result.erase(std::remove(result.begin(), result.end(), empty_quotes), result.end());
+	result.erase(std::remove(result.begin(), result.end(), EMPTY_QUOTES), result.end());
 	return result;
 }
 
@@ -256,7 +256,7 @@ std::string make_pattern(Interpreter &shell, const Field &field)
 	for (size_t i = 0; i < field.text.size(); ++i) {
 		const char c = field.text[i];
 
-		if (c == empty_quotes) { continue; }
+		if (c == EMPTY_QUOTES) { continue; }
 
 		if (field.origins[i] == Quoted) {
 			if (is_one_of(c, "*?[]\\!-^:=.")) { result += '\\'; }

@@ -63,7 +63,7 @@ namespace
 {
 
 /** From this size on a file that grows without content does not get space on the disk. */
-constexpr off_t kLargeGap = 1 << 20;
+constexpr off_t LARGE_GAP = 1 << 20;
 
 OVERLAPPED at_offset(off_t offset)
 {
@@ -114,7 +114,7 @@ off_t size_of(HANDLE handle)
 /** Lets a file have a large gap without space on the disk. NTFS fills it with zeros otherwise, which takes time. */
 void allow_gap(HANDLE handle, off_t new_size)
 {
-	if (new_size >= kLargeGap && new_size - size_of(handle) >= kLargeGap) {
+	if (new_size >= LARGE_GAP && new_size - size_of(handle) >= LARGE_GAP) {
 		DWORD unused;
 		DeviceIoControl(handle, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &unused, nullptr); // not on every file system
 	}
@@ -187,7 +187,7 @@ ssize_t File::write(const void *buffer, size_t count)
 	const bool appends = flags & O_APPEND;
 	const bool needs_guard = appends && is_wine(); // it looks for the end and writes there in two steps
 	OVERLAPPED at_end = at_offset(-1); // Windows finds the end itself, so that several writers do not meet
-	OVERLAPPED append_guard = at_offset(kAppendGuard);
+	OVERLAPPED append_guard = at_offset(APPEND_GUARD_BYTE);
 	const LockGuard guard(_position);
 
 	if (needs_guard) {
@@ -300,7 +300,7 @@ static int open_file(const Path &file, int flags, mode_t mode)
 	HANDLE handle;
 
 	for (int attempt = 0; ; attempt++) {
-		handle = CreateFileW(file.name.c_str(), access, kShareAll, nullptr, disposition, attributes, nullptr);
+		handle = CreateFileW(file.name.c_str(), access, SHARE_ALL, nullptr, disposition, attributes, nullptr);
 
 		if (handle != INVALID_HANDLE_VALUE || !is_worth_another_try(attempt)) {
 			break;
@@ -516,9 +516,9 @@ int px4_posix_fadvise(int fd, off_t offset, off_t length, int advice)
 /** Gives a file with holes space for a range: writes back a byte of every block in it. */
 static bool fill_holes(File &file, off_t offset, off_t end)
 {
-	constexpr off_t kBlock = 4096;
+	constexpr off_t BLOCK_SIZE = 4096;
 
-	for (off_t next = offset; next < end; next = (next / kBlock + 1) * kBlock) {
+	for (off_t next = offset; next < end; next = (next / BLOCK_SIZE + 1) * BLOCK_SIZE) {
 		char byte = 0;
 
 		if (file.read_at(&byte, 1, next) == -1 || file.write_at(&byte, 1, next) == -1) {

@@ -65,12 +65,12 @@ struct Value {
 	long value;
 };
 
-constexpr long kNoLimit = -1; // sysconf() then leaves errno as it is
+constexpr long NO_LIMIT = -1; // sysconf() then leaves errno as it is
 
-constexpr Value kValues[] = {
+constexpr Value SYSTEM_VALUES[] = {
 	{_SC_ARG_MAX, 32767}, // the longest command line of CreateProcessW()
-	{_SC_ATEXIT_MAX, kNoLimit},
-	{_SC_CHILD_MAX, kNoLimit},
+	{_SC_ATEXIT_MAX, NO_LIMIT},
+	{_SC_CHILD_MAX, NO_LIMIT},
 	{_SC_CLK_TCK, CLOCKS_PER_SEC},
 	{_SC_DELAYTIMER_MAX, DELAYTIMER_MAX},
 	{_SC_FILE_LOCKING, _POSIX_VERSION},
@@ -84,7 +84,7 @@ constexpr Value kValues[] = {
 	{_SC_NSIG, NSIG_MAX},
 	{_SC_OPEN_MAX, OPEN_MAX},
 	{_SC_RTSIG_MAX, RTSIG_MAX},
-	{_SC_SEM_NSEMS_MAX, kNoLimit},
+	{_SC_SEM_NSEMS_MAX, NO_LIMIT},
 	{_SC_SEM_VALUE_MAX, SEM_VALUE_MAX},
 	{_SC_SIGQUEUE_MAX, SIGQUEUE_MAX},
 	{_SC_STREAM_MAX, OPEN_MAX},
@@ -92,32 +92,32 @@ constexpr Value kValues[] = {
 	{_SC_THREAD_DESTRUCTOR_ITERATIONS, PTHREAD_DESTRUCTOR_ITERATIONS},
 	{_SC_THREAD_KEYS_MAX, PTHREAD_KEYS_MAX},
 	{_SC_THREAD_STACK_MIN, PTHREAD_STACK_MIN},
-	{_SC_THREAD_THREADS_MAX, kNoLimit},
+	{_SC_THREAD_THREADS_MAX, NO_LIMIT},
 	{_SC_TIMER_MAX, TIMER_MAX},
 	{_SC_TTY_NAME_MAX, TTY_NAME_MAX},
-	{_SC_TZNAME_MAX, kNoLimit},
+	{_SC_TZNAME_MAX, NO_LIMIT},
 	{_SC_VERSION, _POSIX_VERSION},
 	{_SC_2_VERSION, _POSIX2_VERSION},
 	{_SC_2_C_BIND, _POSIX2_C_BIND},
 
 	// Options without an implementation have no limits either
-	{_SC_AIO_LISTIO_MAX, kNoLimit},
-	{_SC_AIO_MAX, kNoLimit},
-	{_SC_AIO_PRIO_DELTA_MAX, kNoLimit},
-	{_SC_BC_BASE_MAX, kNoLimit},
-	{_SC_BC_DIM_MAX, kNoLimit},
-	{_SC_BC_SCALE_MAX, kNoLimit},
-	{_SC_BC_STRING_MAX, kNoLimit},
-	{_SC_COLL_WEIGHTS_MAX, kNoLimit},
-	{_SC_EXPR_NEST_MAX, kNoLimit},
-	{_SC_MQ_OPEN_MAX, kNoLimit},
-	{_SC_MQ_PRIO_MAX, kNoLimit},
+	{_SC_AIO_LISTIO_MAX, NO_LIMIT},
+	{_SC_AIO_MAX, NO_LIMIT},
+	{_SC_AIO_PRIO_DELTA_MAX, NO_LIMIT},
+	{_SC_BC_BASE_MAX, NO_LIMIT},
+	{_SC_BC_DIM_MAX, NO_LIMIT},
+	{_SC_BC_SCALE_MAX, NO_LIMIT},
+	{_SC_BC_STRING_MAX, NO_LIMIT},
+	{_SC_COLL_WEIGHTS_MAX, NO_LIMIT},
+	{_SC_EXPR_NEST_MAX, NO_LIMIT},
+	{_SC_MQ_OPEN_MAX, NO_LIMIT},
+	{_SC_MQ_PRIO_MAX, NO_LIMIT},
 	{_SC_RE_DUP_MAX, RE_DUP_MAX},
-	{_SC_SS_REPL_MAX, kNoLimit},
-	{_SC_TRACE_EVENT_NAME_MAX, kNoLimit},
-	{_SC_TRACE_NAME_MAX, kNoLimit},
-	{_SC_TRACE_SYS_MAX, kNoLimit},
-	{_SC_TRACE_USER_EVENT_MAX, kNoLimit},
+	{_SC_SS_REPL_MAX, NO_LIMIT},
+	{_SC_TRACE_EVENT_NAME_MAX, NO_LIMIT},
+	{_SC_TRACE_NAME_MAX, NO_LIMIT},
+	{_SC_TRACE_SYS_MAX, NO_LIMIT},
+	{_SC_TRACE_USER_EVENT_MAX, NO_LIMIT},
 
 	{_SC_ADVISORY_INFO, _POSIX_ADVISORY_INFO},
 	{_SC_ASYNCHRONOUS_IO, _POSIX_ASYNCHRONOUS_IO},
@@ -187,7 +187,7 @@ constexpr Value kValues[] = {
 };
 
 /** The answer for any file. */
-constexpr Value kPathValues[] = {
+constexpr Value PATH_VALUES[] = {
 	{_PC_2_SYMLINKS, _POSIX2_SYMLINKS},
 	{_PC_ALLOC_SIZE_MIN, POSIX_ALLOC_SIZE_MIN},
 	{_PC_ASYNC_IO, _POSIX_ASYNC_IO},
@@ -272,18 +272,18 @@ long px4_posix_sysconf(int name)
 		return static_cast<long>(GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)); // GetSystemInfo() sees 64 at most
 
 	default:
-		return find_value(kValues, name);
+		return find_value(SYSTEM_VALUES, name);
 	}
 }
 
 long px4_posix_pathconf(const char *path, int name)
 {
-	return px4_posix_access(AT_FDCWD, path, F_OK, 0) == 0 ? find_value(kPathValues, name) : -1;
+	return px4_posix_access(AT_FDCWD, path, F_OK, 0) == 0 ? find_value(PATH_VALUES, name) : -1;
 }
 
 long px4_posix_fpathconf(int fd, int name)
 {
-	return find(fd) ? find_value(kPathValues, name) : -1;
+	return find(fd) ? find_value(PATH_VALUES, name) : -1;
 }
 
 size_t px4_posix_confstr(int name, char *buffer, size_t size)

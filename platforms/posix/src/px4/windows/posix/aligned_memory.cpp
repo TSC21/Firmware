@@ -61,7 +61,7 @@ using px4_posix::LockGuard;
 namespace
 {
 
-constexpr size_t kUsualAlignment = 16;
+constexpr size_t USUAL_ALIGNMENT = 16;
 
 using Blocks = std::unordered_map<void *, size_t>;
 
@@ -75,7 +75,7 @@ Blocks &blocks()
 	return *all;
 }
 
-bool can_be_aligned(void *memory) { return count != 0 && reinterpret_cast<uintptr_t>(memory) % (2 * kUsualAlignment) == 0; }
+bool can_be_aligned(void *memory) { return count != 0 && reinterpret_cast<uintptr_t>(memory) % (2 * USUAL_ALIGNMENT) == 0; }
 
 } // namespace
 
@@ -86,7 +86,7 @@ extern "C" void *px4_posix_aligned_alloc(size_t alignment, size_t size)
 		return nullptr;
 	}
 
-	if (alignment <= kUsualAlignment) {
+	if (alignment <= USUAL_ALIGNMENT) {
 		return malloc(size);
 	}
 

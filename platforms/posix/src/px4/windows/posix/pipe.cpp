@@ -71,11 +71,11 @@ struct PipeInformation {
 	ULONG type, configuration, most_instances, instances, inbound_quota, readable, outbound_quota, writable, state, end;
 };
 
-constexpr int kFilePipeLocalInformation = 24;
-constexpr int kFileModeInformation = 16;
-constexpr ULONG kConnected = 3;
-constexpr ULONG kClientEnd = 0;
-constexpr ULONG kSynchronous = 0x10 | 0x20;
+constexpr int PIPE_LOCAL_INFORMATION = 24;
+constexpr int MODE_INFORMATION = 16;
+constexpr ULONG STATE_CONNECTED = 3;
+constexpr ULONG CLIENT_END = 0;
+constexpr ULONG SYNCHRONOUS = 0x10 | 0x20;
 
 template<typename Information>
 bool query(HANDLE handle, int kind, Information &information)
@@ -149,7 +149,7 @@ public:
 	{
 		// A read would block this thread, or end at once and for ever because of data that it does not wait for
 		if (is_synchronous() || (!(events & READABLE) && available() > 0)) {
-			return kLookAgain;
+			return LOOK_AGAIN;
 		}
 
 		waiter.operation = {};
@@ -167,7 +167,7 @@ public:
 	}
 
 private:
-	static constexpr DWORD kLookAgain = 10;
+	static constexpr DWORD LOOK_AGAIN = 10;
 
 	/** The bytes in the pipe, or -1 if there will be no more. */
 	int64_t available() const
@@ -181,7 +181,7 @@ private:
 	{
 		if (_mode == Mode::unknown) {
 			ULONG mode = 0;
-			_mode = query(_handle, kFileModeInformation, mode) && (mode & kSynchronous) ? Mode::synchronous : Mode::asynchronous;
+			_mode = query(_handle, MODE_INFORMATION, mode) && (mode & SYNCHRONOUS) ? Mode::synchronous : Mode::asynchronous;
 		}
 
 		return _mode == Mode::synchronous;
@@ -230,13 +230,13 @@ private:
 		PipeInformation state{};
 		room = PIPE_BUF;
 
-		if (!query(_handle.get(), kFilePipeLocalInformation, state)) {
+		if (!query(_handle.get(), PIPE_LOCAL_INFORMATION, state)) {
 			return true; // a parent's stream of another kind
 		}
 
-		_capacity = state.end == kClientEnd ? state.inbound_quota : state.outbound_quota;
+		_capacity = state.end == CLIENT_END ? state.inbound_quota : state.outbound_quota;
 
-		if (state.state != kConnected) {
+		if (state.state != STATE_CONNECTED) {
 			return false;
 		}
 

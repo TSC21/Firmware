@@ -47,7 +47,7 @@ namespace px4_shell
 namespace
 {
 
-constexpr int maximum_depth{100}; // of parentheses and signs
+constexpr int MAX_DEPTH{100}; // of parentheses and signs
 
 // Overflow wraps around, and only the lower 6 bits of a shift count, which is what processors do
 uint64_t bits(int64_t value) { return static_cast<uint64_t>(value); }
@@ -257,7 +257,7 @@ int64_t Calculator::unary()
 {
 	const Nesting nesting(_depth);
 
-	if (_depth > maximum_depth) { fail("too many parentheses"); }
+	if (_depth > MAX_DEPTH) { fail("too many parentheses"); }
 
 	if (accept('+')) { return unary(); }
 

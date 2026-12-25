@@ -88,7 +88,7 @@ int Shell::run_script(const std::string &script, const Words &arguments, const W
 		const size_t equals = std::min(variable.find('='), variable.size());
 		std::string name = variable.substr(0, equals);
 
-		if (on_windows && name.size() == 4 && strcasecmp(name.c_str(), "PATH") == 0) { name = "PATH"; }
+		if (ON_WINDOWS && name.size() == 4 && strcasecmp(name.c_str(), "PATH") == 0) { name = "PATH"; }
 
 		if (is_name(name) && equals < variable.size()) {
 			state.variables[name] = {variable.substr(equals + 1), true, true};
@@ -113,7 +113,7 @@ int Shell::run_script(const std::string &script, const Words &arguments, const W
 	if (shell.get("PX4_SH", program) && !program.empty()) {
 		// The scripts put the working directory into PATH, where a colon separates two folders. The shells of Git and
 		// MSYS2 have a name without one for it, /c/px4, unless they find C:/px4 here
-		if (on_windows) { state.variables.erase("PWD"); }
+		if (ON_WINDOWS) { state.variables.erase("PWD"); }
 
 		Words words{"sh", script};
 		words.insert(words.end(), arguments.begin(), arguments.end());
@@ -123,7 +123,7 @@ int Shell::run_script(const std::string &script, const Words &arguments, const W
 		status = shell.error(std::string("cannot open the script: ") + strerror(errno));
 	}
 
-	return session.abandoned ? 2 : session.has_to_end() ? stopped : status & 0xff;
+	return session.abandoned ? 2 : session.has_to_end() ? STOPPED : status & 0xff;
 }
 
 } // namespace px4_shell

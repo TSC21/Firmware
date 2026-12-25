@@ -303,10 +303,10 @@ TEST_F(ShellTest, SmallScriptsDoWhatDashDoes)
 		const std::string title = entry.substr(0, script - 1);
 		const std::string expected = entry.substr(result + 4, entry.find('\n', result) - result - 4);
 
-		if (on_windows && title.compare(0, 6, "unix: ") == 0) { continue; }
+		if (ON_WINDOWS && title.compare(0, 6, "unix: ") == 0) { continue; }
 
 		// Permissions don't hold for root, as which the tests run in PX4's container
-		if ((on_windows || geteuid() == 0) && title.compare(0, 6, "user: ") == 0) { continue; }
+		if ((ON_WINDOWS || geteuid() == 0) && title.compare(0, 6, "user: ") == 0) { continue; }
 
 		// WHEN: it runs without any program in PATH
 		// THEN: it has this result

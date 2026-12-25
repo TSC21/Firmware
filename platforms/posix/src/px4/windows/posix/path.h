@@ -92,7 +92,7 @@ namespace px4_posix
 bool is_wine();
 
 /** No POSIX program keeps others from opening, renaming or removing a file. */
-constexpr DWORD kShareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+constexpr DWORD SHARE_ALL = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
 
 /** A handle that closes itself. */
 class Handle

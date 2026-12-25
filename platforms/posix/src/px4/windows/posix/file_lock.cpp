@@ -75,7 +75,7 @@ namespace px4_posix
 namespace
 {
 
-constexpr int64_t kNoEnd = kRecords - 1; ///< the end of a lock that covers whatever the file will have
+constexpr int64_t NO_END = RECORDS - 1; ///< the end of a lock that covers whatever the file will have
 
 OVERLAPPED at_offset(int64_t offset)
 {
@@ -107,7 +107,7 @@ public:
 		// Another process has it for microseconds. Two seconds pass only if that process is stopped
 		const ULONGLONG start = GetTickCount64();
 
-		for (int attempt = 0; !(_is_mine = try_lock(file, kGuard, 1, true)) && GetTickCount64() - start < 2000; attempt++) {
+		for (int attempt = 0; !(_is_mine = try_lock(file, GUARD_BYTE, 1, true)) && GetTickCount64() - start < 2000; attempt++) {
 			attempt < 1000 ? static_cast<void>(SwitchToThread()) : Sleep(1);
 		}
 	}
@@ -115,7 +115,7 @@ public:
 	~Guard()
 	{
 		if (_is_mine) {
-			unlock(_file, kGuard, 1);
+			unlock(_file, GUARD_BYTE, 1);
 		}
 	}
 
@@ -128,13 +128,13 @@ private:
 
 struct Range {
 	int64_t begin;
-	int64_t end; ///< the first byte behind it, or kNoEnd
+	int64_t end; ///< the first byte behind it, or NO_END
 	short type;  ///< F_RDLCK or F_WRLCK
 
 	bool operator==(const Range &other) const { return begin == other.begin && end == other.end && type == other.type; }
 
-	bool lock(HANDLE file) const { return try_lock(file, kRecords + begin, end - begin, type == F_WRLCK); }
-	void unlock(HANDLE file) const { px4_posix::unlock(file, kRecords + begin, end - begin); }
+	bool lock(HANDLE file) const { return try_lock(file, RECORDS + begin, end - begin, type == F_WRLCK); }
+	void unlock(HANDLE file) const { px4_posix::unlock(file, RECORDS + begin, end - begin); }
 };
 
 using Ranges = std::vector<Range>;
@@ -186,12 +186,12 @@ public:
 
 		const Ranges own = _ranges;
 		change_to({});
-		const bool is_found = !is_free(kRecords + range.begin, kRecords + range.end, range.type == F_WRLCK);
+		const bool is_found = !is_free(RECORDS + range.begin, RECORDS + range.end, range.type == F_WRLCK);
 
 		if (is_found) {
 			describe(range);
-			const int64_t first = first_locked(kOwners, kOwners + UINT32_MAX, true);
-			owner = is_free(first, first + 1, true) ? -1 : static_cast<pid_t>(first - kOwners);
+			const int64_t first = first_locked(OWNERS, OWNERS + UINT32_MAX, true);
+			owner = is_free(first, first + 1, true) ? -1 : static_cast<pid_t>(first - OWNERS);
 		}
 
 		change_to(own);
@@ -203,7 +203,7 @@ private:
 	bool change_to(const Ranges &wanted)
 	{
 		const Ranges old = _ranges;
-		const int64_t owner = kOwners + GetCurrentProcessId();
+		const int64_t owner = OWNERS + GetCurrentProcessId();
 
 		if (old.empty() && !wanted.empty()) {
 			try_lock(_file.get(), owner, 1, true);
@@ -285,10 +285,10 @@ private:
 	void describe(Range &range) const
 	{
 		const bool is_exclusive = range.type == F_WRLCK;
-		const int64_t first = first_locked(kRecords + range.begin, kRecords + range.end, is_exclusive);
+		const int64_t first = first_locked(RECORDS + range.begin, RECORDS + range.end, is_exclusive);
 		range.type = is_free(first, first + 1, false) ? F_RDLCK : F_WRLCK;
-		range.end = last_locked(first, kRecords + kNoEnd, is_exclusive) + 1 - kRecords;
-		range.begin = first - kRecords;
+		range.end = last_locked(first, RECORDS + NO_END, is_exclusive) + 1 - RECORDS;
+		range.begin = first - RECORDS;
 	}
 
 	const Handle _file; ///< a duplicate of the descriptor's, so that the locks do not depend on that one
@@ -361,7 +361,7 @@ bool resolve(File &file, const struct flock &lock, Range &range)
 	const off_t start = origin + lock.l_start;
 	range.type = lock.l_type;
 	range.begin = lock.l_len < 0 ? start + lock.l_len : start;
-	range.end = lock.l_len < 0 ? start : lock.l_len == 0 || lock.l_len > kNoEnd - start ? kNoEnd : start + lock.l_len;
+	range.end = lock.l_len < 0 ? start : lock.l_len == 0 || lock.l_len > NO_END - start ? NO_END : start + lock.l_len;
 	return range.begin >= 0 && range.begin < range.end;
 }
 
@@ -370,7 +370,7 @@ bool resolve(File &file, const struct flock &lock, Range &range)
 void release_locks(HANDLE file)
 {
 	if (list_size != 0) {
-		with_locks_of(file, [](RecordLocks & locks) { return locks.set({0, kNoEnd, F_UNLCK}); });
+		with_locks_of(file, [](RecordLocks & locks) { return locks.set({0, NO_END, F_UNLCK}); });
 	}
 }
 
@@ -408,7 +408,7 @@ static int lock_records(int fd, int command, struct flock &lock)
 		lock.l_type = range.type;
 		lock.l_whence = SEEK_SET;
 		lock.l_start = range.begin;
-		lock.l_len = range.end == kNoEnd ? 0 : range.end - range.begin;
+		lock.l_len = range.end == NO_END ? 0 : range.end - range.begin;
 		lock.l_pid = owner;
 		return 0;
 	}
@@ -477,13 +477,13 @@ static int lock_file(int fd, int operation)
 	}
 
 	// Also before another kind of lock, because Windows cannot convert one. BSD and Linux do the same
-	unlock(file->handle(), kWholeFile, 1);
+	unlock(file->handle(), WHOLE_FILE, 1);
 
 	if (kind == LOCK_UN) {
 		return 0;
 	}
 
-	const auto attempt = [&] { return try_lock(file->handle(), kWholeFile, 1, kind == LOCK_EX); };
+	const auto attempt = [&] { return try_lock(file->handle(), WHOLE_FILE, 1, kind == LOCK_EX); };
 
 	if (operation & LOCK_NB) {
 		return attempt() ? 0 : fail(EWOULDBLOCK);
