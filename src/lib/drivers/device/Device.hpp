@@ -172,12 +172,12 @@ public:
 	  parameter protocol without loss of information.
 	 */
 	struct DeviceStructure {
-		// Visual C++ only puts bit-fields into one byte if their types have the same size, and an enum has 32 bits there.
-		// The enum cannot have the type uint8_t: GCC before 9.3 rejects a bit-field of 3 bits for it.
-		DeviceBusType bus_type : 3;
-		unsigned bus : 5;     // which instance of the bus type
-		unsigned address : 8; // address on the bus (eg. I2C address)
-		unsigned devtype : 8; // device class specific device type
+		// DeviceBusType. For Visual C++ an enum is a signed integer of 32 bits: a field of that type would not share its
+		// byte with the next one, and would read 4 as -4
+		uint8_t bus_type : 3;
+		uint8_t bus: 5;    // which instance of the bus type
+		uint8_t address;   // address on the bus (eg. I2C address)
+		uint8_t devtype;   // device class specific device type
 	};
 
 	union DeviceId {
@@ -194,7 +194,7 @@ public:
 	 *
 	 * @return The bus type
 	 */
-	DeviceBusType get_device_bus_type() const { return _device_id.devid_s.bus_type; }
+	DeviceBusType get_device_bus_type() const { return static_cast<DeviceBusType>(_device_id.devid_s.bus_type); }
 	void          set_device_bus_type(DeviceBusType bus_type) { _device_id.devid_s.bus_type = bus_type; }
 
 	static const char *get_device_bus_string(DeviceBusType bus)
@@ -262,7 +262,7 @@ public:
 		dev_id.devid = id;
 
 		int num_written = snprintf(buffer, length, "Type: 0x%02X, %s:%d (0x%02X)", dev_id.devid_s.devtype,
-					   get_device_bus_string(dev_id.devid_s.bus_type), dev_id.devid_s.bus, dev_id.devid_s.address);
+					   get_device_bus_string(static_cast<DeviceBusType>(dev_id.devid_s.bus_type)), dev_id.devid_s.bus, dev_id.devid_s.address);
 
 		buffer[length - 1] = 0; // ensure 0-termination
 
