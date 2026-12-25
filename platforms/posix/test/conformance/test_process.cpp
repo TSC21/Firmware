@@ -152,11 +152,25 @@ CHILD(ends_early)
 CHILD(first_thread_leaves)
 {
 	atexit([] { printf("end"); });
-	std::thread([] {
+	pthread_t thread;
+	pthread_create(&thread, nullptr, [](void *argument) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(100));
 		printf("still here, ");
-	}).detach();
+		return argument;
+	}, nullptr);
 	pthread_exit(nullptr);
+}
+
+CHILD(only_thread_leaves)
+{
+	atexit([] { (void)!write(STDOUT_FILENO, "end", 3); });
+	pthread_exit(nullptr);
+}
+
+CHILD(speaks_only_at_the_end)
+{
+	atexit([] { printf("last words"); });
+	exit(0);
 }
 
 CHILD(aborts_with_handler)
@@ -451,6 +465,12 @@ TEST_F(Process, TheWayOfEndingDecidesWhatIsStillDone)
 	EXPECT_TRUE(WIFSIGNALED(handled.second));
 }
 
+TEST_F(Process, WritesWhatIsPrintedAtTheVeryEnd)
+{
+	// THEN: exit() empties the buffers after all handlers, also when nothing has been printed before
+	EXPECT_EQ(output_of(path("output"), "speaks_only_at_the_end").first, "last words");
+}
+
 TEST_F(Process, OutlivesItsFirstThread)
 {
 	// WHEN: the first thread of a program calls pthread_exit()
@@ -460,6 +480,11 @@ TEST_F(Process, OutlivesItsFirstThread)
 	EXPECT_EQ(result.first, "still here, end");
 	EXPECT_TRUE(WIFEXITED(result.second));
 	EXPECT_EQ(WEXITSTATUS(result.second), 0);
+
+	// THEN: that is so if it was the only one, too
+	const auto alone = output_of(path("other"), "only_thread_leaves");
+	EXPECT_EQ(alone.first, "end");
+	EXPECT_EQ(exit_code(alone.second), 0);
 }
 
 TEST_F(Process, CanBeAskedToStop)
