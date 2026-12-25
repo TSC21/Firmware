@@ -276,15 +276,21 @@ TEST_F(Name, CanBeMadeOnce)
 
 TEST_F(Name, WithASpecialCharacterIsUsedOrRefused)
 {
+	// GIVEN: files that a name with a backslash would lead to, if that separated folders like a slash
+	write_file(path("folder/file"), "y");
 	const std::vector<std::string> before = names_in(folder());
 
-	for (const std::string name : {"a:b", "a?b", "a*b", "a<b", "a>b", "a|b", "a\"b"}) {
+	for (const std::string name : {
+		     "a:b", "a?b", "a*b", "a<b", "a>b", "a|b", "a\"b", "a\\b", "\\file", "file\\", ".\\file", "folder\\file",
+		     "folder\\..\\file", "folder/..\\file", "folder/..\\..\\up"
+	     }) {
+		// THEN: no function finds something else under it
+		expect_failure(users(), path(name), ENOENT);
+
 		if (applies(conformance::limits::file_names)) {
 			// THEN: no function makes something else out of it
 			expect_failure(makers(), path(name), EILSEQ);
 			expect_failure(replacers(), path(name), EILSEQ);
-			expect_failure(users(), path(name), ENOENT);
-			EXPECT_EQ(names_in(folder()), before);
 
 		} else {
 			for (const Call &call : makers()) {
@@ -292,5 +298,11 @@ TEST_F(Name, WithASpecialCharacterIsUsedOrRefused)
 				EXPECT_EQ(remove(path(name).c_str()), 0);
 			}
 		}
+
+		EXPECT_EQ(names_in(folder()), before);
+		EXPECT_EQ(names_in(path("folder")), std::vector<std::string> {"file"});
 	}
+
+	EXPECT_EQ(read_file(path("file")), "x");
+	EXPECT_EQ(read_file(path("folder/file")), "y");
 }

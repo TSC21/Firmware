@@ -48,6 +48,7 @@
 #include <sys/utsname.h>
 
 #include <atomic>
+#include <filesystem>
 #include <thread>
 
 using conformance::exit_code;
@@ -327,24 +328,40 @@ TEST_F(Process, SpawnReportsWhatCannotBeStarted)
 	EXPECT_EQ(posix_spawn(&pid, name.c_str(), nullptr, nullptr, argv, environ), ENOENT);
 	EXPECT_EQ(posix_spawnp(&pid, "conformance-no-such-program", nullptr, nullptr, argv, environ), ENOENT);
 	EXPECT_EQ(posix_spawn(&pid, folder().c_str(), nullptr, nullptr, argv, environ), EACCES);
+
+	// WHEN: a backslash stands where the slash in front of the name belongs
+	name = conformance::program();
+	name[name.rfind('/')] = '\\';
+	argv[0] = &name[0];
+	EXPECT_EQ(posix_spawn(&pid, name.c_str(), nullptr, nullptr, argv, environ), ENOENT);
+	EXPECT_EQ(posix_spawnp(&pid, name.c_str(), nullptr, nullptr, argv, environ), ENOENT);
+	EXPECT_EQ(posix_spawnp(&pid, ".\\program", nullptr, nullptr, argv, environ), ENOENT);
 }
 
 TEST_F(Process, SpawnpSearchesThePath)
 {
-	// GIVEN: the folder of this program in PATH
 	const std::string &program = conformance::program();
 	const size_t slash = program.rfind('/');
+	const std::string own_folder = program.substr(0, slash);
 	const char *const saved = getenv("PATH");
 	const std::string old = saved ? saved : "";
-	EXPECT_EQ(setenv("PATH", program.substr(0, slash).c_str(), 1), 0);
 	std::string name = program.substr(slash + 1), child = "--child", function = "exit_with", code = "9";
 	char *argv[] {&name[0], &child[0], &function[0], &code[0], nullptr};
 
-	// THEN: its name is enough
-	pid_t pid = -1;
-	EXPECT_EQ(posix_spawnp(&pid, name.c_str(), nullptr, nullptr, argv, environ), 0);
-	EXPECT_EQ(setenv("PATH", old.c_str(), 1), 0);
-	EXPECT_EQ(exit_code(status_of_child(pid)), 9);
+	// GIVEN: the folder of this program in PATH, from the root folder on and from the working directory on
+	for (const std::string &folder : {own_folder, "./" + std::filesystem::relative(std::filesystem::u8path(own_folder)).generic_u8string()}) {
+		SCOPED_TRACE(folder);
+		EXPECT_EQ(setenv("PATH", folder.c_str(), 1), 0);
+
+		// THEN: its name is enough
+		pid_t pid = -1;
+		EXPECT_EQ(posix_spawnp(&pid, name.c_str(), nullptr, nullptr, argv, environ), 0);
+		EXPECT_EQ(setenv("PATH", old.c_str(), 1), 0);
+
+		if (pid != -1) {
+			EXPECT_EQ(exit_code(status_of_child(pid)), 9);
+		}
+	}
 }
 
 TEST_F(Process, AttributesCanBeGiven)

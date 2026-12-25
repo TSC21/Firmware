@@ -131,6 +131,29 @@ TEST_F(SymbolicLink, SaysWhatItWasToldAndLeadsThere)
 	}
 }
 
+TEST_F(SymbolicLink, KeepsABackslashOrIsRefused)
+{
+	// GIVEN: a file that the link would lead to, if a backslash separated folders like a slash
+	ASSERT_EQ(mkdir(path("folder").c_str(), 0755), 0);
+	write_file(path("folder/file"), "x");
+
+	for (const std::string target : {"folder\\file", "folder\\", "\\folder", ".\\folder/file", "/missing\\file"}) {
+		SCOPED_TRACE(target);
+
+		if (applies(conformance::limits::link_targets)) {
+			EXPECT_ERRNO(symlink(target.c_str(), path("link").c_str()), EILSEQ);
+			EXPECT_EQ(names_in(folder()), std::vector<std::string> {"folder"});
+
+		} else {
+			// THEN: the link has this text and leads nowhere
+			ASSERT_EQ(symlink(target.c_str(), path("link").c_str()), 0);
+			EXPECT_EQ(target_of(path("link")), target);
+			EXPECT_ERRNO(open(path("link").c_str(), O_RDONLY), ENOENT);
+			EXPECT_EQ(unlink(path("link").c_str()), 0);
+		}
+	}
+}
+
 TEST_F(SymbolicLink, DoesNotTakeAnExistingName)
 {
 	write_file(path("file"), "content");
