@@ -200,7 +200,7 @@ void WINAPI foreign_thread_ends(void *record)
 	// at any point of their work, so nothing may be locked here
 	Thread &self = *static_cast<Thread *>(record);
 
-	if (!RtlDllShutdownInProgress() && !self.ended) {
+	if (!is_alone() && !self.ended) {
 		finish(self);
 	}
 }

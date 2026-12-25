@@ -58,6 +58,10 @@ void Bell::ring()
 {
 	_news.fetch_add(1);
 
+	if (is_alone()) {
+		return;
+	}
+
 	if (_on_timer.load()) {
 		// A time in the past, so the timer expires at once. A relative time would wait for the next tick
 		LARGE_INTEGER past;
@@ -72,7 +76,7 @@ void Bell::ring()
 DWORD Bell::wait(uint32_t seen, const Deadline &deadline, const HANDLE *objects, DWORD count)
 {
 	if (count == 0 && deadline.ns == NEVER.ns) {
-		if (RtlDllShutdownInProgress()) { // see Locked: nobody is left who could ring, and this thread would wait for good
+		if (is_alone()) { // this wait has no end
 			TerminateProcess(GetCurrentProcess(), EXIT_BY_SIGNAL | SIGABRT);
 		}
 

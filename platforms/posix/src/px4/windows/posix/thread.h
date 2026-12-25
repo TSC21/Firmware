@@ -65,27 +65,29 @@ namespace threads
 struct Thread;
 
 /**
- * Owns an SRWLOCK for a section that only moves memory.
+ * Whether the calling thread is the last one of a process that ends.
  *
- * When a process ends, Windows first stops all other threads, wherever they are, and then runs the
- * destructors of the static objects in its DLLs. PX4 can be in one of them. A lock whose owner has been
- * stopped is never free again, and as there is only one thread left, it needs none.
+ * Windows first stops all other threads, wherever they are, and then runs the destructors of the static
+ * objects in its DLLs. PX4 can be in one of them. A stopped thread may own any lock and may have left
+ * any list half changed. But nobody is left to lock out or to wake, so the layer does neither.
  */
+inline bool is_alone() { return RtlDllShutdownInProgress(); }
+
+/** Owns an SRWLOCK for a section that only moves memory. */
 class Locked
 {
 public:
-	explicit Locked(SRWLOCK &lock) : _lock(lock), _owned(TryAcquireSRWLockExclusive(&lock))
+	explicit Locked(SRWLOCK &lock) : _lock(is_alone() ? nullptr : & lock)
 	{
-		if (!_owned && !RtlDllShutdownInProgress()) {
-			AcquireSRWLockExclusive(&_lock);
-			_owned = true;
+		if (_lock) {
+			AcquireSRWLockExclusive(_lock);
 		}
 	}
 
 	~Locked()
 	{
-		if (_owned) {
-			ReleaseSRWLockExclusive(&_lock);
+		if (_lock) {
+			ReleaseSRWLockExclusive(_lock);
 		}
 	}
 
@@ -93,8 +95,7 @@ public:
 	Locked &operator=(const Locked &) = delete;
 
 private:
-	SRWLOCK &_lock;
-	bool _owned;
+	SRWLOCK *const _lock;
 };
 
 /**

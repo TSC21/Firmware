@@ -125,6 +125,10 @@ public:
 	/** The sleeper that waits for the object since the longest time, or the next one after `after`. */
 	Sleeper *find(const void *object, const Sleeper *after = nullptr) const
 	{
+		if (is_alone()) {
+			return nullptr; // the sleepers are on the stacks of threads that have been stopped
+		}
+
 		Sleeper *sleeper = after ? after->next : _first;
 
 		while (sleeper && sleeper->object != object) {
@@ -145,11 +149,8 @@ public:
 
 	void wake_all(const void *object)
 	{
-		// Goes through the list once. It may hold what a stopped thread has left half done, see Locked
-		for (Sleeper *sleeper = find(object); sleeper;) {
-			Sleeper *next = find(object, sleeper);
+		while (Sleeper *sleeper = find(object)) {
 			wake(*sleeper).bell.ring();
-			sleeper = next;
 		}
 	}
 
