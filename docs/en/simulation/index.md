@@ -114,6 +114,35 @@ The messages are described below (see links for specific detail).
 
 PX4 directly uses the [Gazebo API](https://gazebosim.org/docs/) to interface with [Gazebo](../sim_gazebo_gz/index.md) and MAVlink is not required.
 
+### Connecting Your Own Simulator {#custom_simulator}
+
+You can use the same API to connect PX4 to your own simulator.
+The simulator is a TCP server, and PX4 connects to it:
+
+1. Listen for a connection on TCP port `4560` (add the instance number if you simulate several vehicles).
+2. Start PX4 with an airframe that waits for a simulator:
+
+   ```sh
+   make px4_sitl none_iris
+   ```
+
+   Your simulator can also start PX4 itself.
+   In that case set the environment variable `PX4_SIM_MODEL=none_iris`, and run `build/px4_sitl_default/bin/px4 -d` (`-d` turns off the PX4 shell).
+
+3. Send [HIL_SENSOR][hil_sensor] for every simulation step (4 ms is a good step size), and [HIL_GPS][hil_gps] a few times per second.
+   The `time_usec` field of `HIL_SENSOR` sets the time of PX4.
+4. After each step, wait for [HIL_ACTUATOR_CONTROLS][hil_actuator_controls] before you calculate the next one.
+   PX4 and the simulator then run in [lockstep](../sim_gazebo_classic/index.md#lockstep), so the result does not depend on the speed of the computer.
+   PX4 sends the first of these messages only after it has started, so do not wait for it until then.
+
+If PX4 and the simulator run on different computers, set `PX4_SIM_HOSTNAME` to the name or IP address of the simulator computer before you start PX4.
+
+PX4 can also run [inside your simulator](../simulation/embedding.md) as a library, without a network connection.
+
+::: tip
+If your simulator runs on Windows, PX4 can run next to it in the [Windows Native Development Environment](../dev_setup/dev_env_windows_native.md).
+:::
+
 ## Default PX4 MAVLink UDP Ports
 
 By default, PX4 uses commonly established UDP ports for MAVLink communication with ground control stations (e.g. _QGroundControl_), Offboard APIs (e.g. MAVSDK, MAVROS) and simulator APIs (e.g. Gazebo).
