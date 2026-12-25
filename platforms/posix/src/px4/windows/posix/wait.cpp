@@ -72,6 +72,10 @@ void Bell::ring()
 DWORD Bell::wait(uint32_t seen, const Deadline &deadline, const HANDLE *objects, DWORD count)
 {
 	if (count == 0 && deadline.ns == NEVER.ns) {
+		if (RtlDllShutdownInProgress()) { // see Locked: nobody is left who could ring, and this thread would wait for good
+			TerminateProcess(GetCurrentProcess(), EXIT_BY_SIGNAL | SIGABRT);
+		}
+
 		WaitOnAddress(&_news, &seen, sizeof(seen), INFINITE);
 		return count;
 	}
