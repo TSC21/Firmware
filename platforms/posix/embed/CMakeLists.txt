@@ -48,7 +48,7 @@ target_sources(px4_layer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lockstep_host.cpp)
 
 if(WIN32)
 	add_library(px4_embed_memory OBJECT memory_windows.cpp)
-	set_target_properties(px4_embed_memory PROPERTIES COMPILE_OPTIONS "" COMPILE_DEFINITIONS "" INCLUDE_DIRECTORIES "")
+	set_target_properties(px4_embed_memory PROPERTIES COMPILE_OPTIONS "" INCLUDE_DIRECTORIES "")
 	set(border border_windows.cpp log.cpp $<TARGET_OBJECTS:px4_embed_memory>)
 else()
 	set(border border.cpp log.cpp)

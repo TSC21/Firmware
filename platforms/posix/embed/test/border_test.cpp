@@ -40,6 +40,7 @@
  */
 
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -71,12 +72,15 @@ int main(int argc, char **argv)
 	char work_dir[PATH_MAX];
 	char start_folder[PATH_MAX];
 
-	// GIVEN: a program with its own environment, random numbers and working folder
+	// GIVEN: a program with its own output, environment, random numbers and working folder
 	if (argc < 3 || realpath(argv[1], library) == nullptr || realpath(argv[2], work_dir) == nullptr || chdir("/") != 0
 	    || getcwd(start_folder, sizeof(start_folder)) == nullptr) {
 		return 1;
 	}
 
+	const std::string own_output = std::string{work_dir} + "/stderr.txt";
+	const int own_stderr = open(own_output.c_str(), O_CREAT | O_TRUNC | O_RDWR, 0644);
+	dup2(own_stderr, STDERR_FILENO);
 	setenv("PROGRAM", "yes", 1);
 	srand(7);
 	const int first = rand();
@@ -114,6 +118,7 @@ int main(int argc, char **argv)
 	// THEN: the log gets whole lines without colors
 	function("guest_print")();
 	check(line(2) == "half a line" && line(1) == "red" && line(0) == "error", "output goes to the log, line by line");
+	check(lseek(own_stderr, 0, SEEK_END) == 0, "nothing of it to the stderr of the program");
 
 	// WHEN: it reads the environment
 	// THEN: it sees its own only

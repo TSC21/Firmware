@@ -46,6 +46,7 @@
 #include <px4_posix/threads.h>
 
 #include <algorithm>
+#include <exception>
 
 #include <errno.h>
 #include <signal.h>
@@ -114,6 +115,7 @@ int open(const Settings &new_settings)
 
 	settings = new_settings;
 	px4_posix_set_host(&host);
+	std::set_terminate(px4_posix_abort); // the function of libstdc++ writes to the stderr of the program first
 
 	for (std::string &variable : settings.environment) {
 		variables.push_back(&variable[0]);
