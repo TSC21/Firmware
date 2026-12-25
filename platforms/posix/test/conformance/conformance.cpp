@@ -34,10 +34,12 @@
 #include "conformance.h"
 #include "known_limits.h"
 
+#include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include <atomic>
 #include <cstdlib>
@@ -187,11 +189,30 @@ TempFolder::TempFolder()
 	std::filesystem::create_directory(std::filesystem::u8path(_folder));
 }
 
-TempFolder::~TempFolder()
+/** std::filesystem::remove_all() of GCC 16 does not end on Windows if a link in the folder leads nowhere. */
+static void remove_tree(const std::string &name)
 {
-	std::error_code ignored;
-	std::filesystem::remove_all(std::filesystem::u8path(_folder), ignored);
+	struct stat status {};
+
+	if (lstat(name.c_str(), &status) == 0 && !S_ISDIR(status.st_mode)) {
+		unlink(name.c_str());
+		return;
+	}
+
+	if (DIR *const directory = opendir(name.c_str())) {
+		while (const dirent *const entry = readdir(directory)) {
+			if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0) {
+				remove_tree(name + "/" + entry->d_name);
+			}
+		}
+
+		closedir(directory);
+	}
+
+	rmdir(name.c_str());
 }
+
+TempFolder::~TempFolder() { remove_tree(_folder); }
 
 Child::Child(const char *name, ChildFunction function)
 {
