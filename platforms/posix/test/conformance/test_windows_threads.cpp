@@ -424,7 +424,10 @@ CHILD(end_by_signal)
 	}
 
 	if (signal == 0) {
-		RaiseException(0xE0001234, 0, 0, nullptr); // one that is no fault
+		struct sigaction action {};
+		action.sa_handler = [](int) {};
+		sigaction(SIGSEGV, &action, nullptr); // so that the layer looks at faults
+		RaiseException(0xE0001234, 0, 0, nullptr); // and this is none
 	}
 
 	raise(signal);

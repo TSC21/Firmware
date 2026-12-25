@@ -310,6 +310,17 @@ TEST(Machine, CountsWhatAProcessHasUsed)
 	EXPECT_GE(after.ru_utime.tv_sec, before.ru_utime.tv_sec);
 	EXPECT_GE(after.ru_maxrss, 20 * 1024);
 	EXPECT_ERRNO(getrusage(static_cast<decltype(RUSAGE_SELF)>(9999), &after), EINVAL);
+
+#ifdef RUSAGE_THREAD
+	// THEN: a thread has used no more than its process
+	const auto microseconds = [](const rusage & usage) {
+		return (usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) * 1000000LL + usage.ru_utime.tv_usec + usage.ru_stime.tv_usec;
+	};
+	rusage of_thread{};
+	EXPECT_EQ(getrusage(RUSAGE_THREAD, &of_thread), 0);
+	EXPECT_EQ(getrusage(RUSAGE_SELF, &after), 0);
+	EXPECT_LE(microseconds(of_thread), microseconds(after));
+#endif
 }
 
 TEST(Machine, LetsAProcessStepBack)

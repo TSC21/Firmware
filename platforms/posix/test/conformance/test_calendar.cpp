@@ -202,6 +202,8 @@ TEST(Calendar, SummerTimeFollowsTheRule)
 		{whole_year, 1768435200, "2026-01-14 20:00:00 -0400 EDT"},
 		{whole_year, 1782864000, "2026-06-30 20:00:00 -0400 EDT"},
 		{"<+0330>-3:30", 1782864000, "2026-07-01 03:30:00 +0330 +0330"},
+		{"CET-1CEST-3,M3.5.0,M10.5.0/3", 1782864000, "2026-07-01 03:00:00 +0300 CEST"},
+		{"EST5EDT", 1782864000, "2026-06-30 20:00:00 -0400 EDT"}, // without dates each system takes those of the United States
 	};
 
 	for (const auto &sample : samples) {
@@ -223,6 +225,15 @@ TEST(Calendar, SummerTimeFollowsTheRule)
 	EXPECT_EQ(mktime(&value), 1782867600);
 	EXPECT_EQ(value.tm_hour, 3);
 	EXPECT_GT(value.tm_isdst, 0);
+
+	// WHEN: a date does not say which of the two it is in
+	// THEN: the rule decides, and in the hour that comes twice both answers are right
+	value = date(2026, 7, 1, 2);
+	EXPECT_EQ(mktime(&value), 1782864000);
+	EXPECT_GT(value.tm_isdst, 0);
+	value = date(2026, 10, 25, 2, 30);
+	const time_t twice = mktime(&value);
+	EXPECT_TRUE(twice == 1792888200 || twice == 1792891800) << twice;
 }
 
 TEST(Calendar, AZoneCanHaveTheNameOfAPlace)
@@ -398,7 +409,7 @@ TEST(Calendar, TextHasManySpellings)
 		EXPECT_STREQ(strptime(other.first, other.second, &value), "") << other.second;
 	}
 
-	for (const auto &wrong : {std::make_pair("2026-02", "%F"), std::make_pair("+1x", "%z"), std::make_pair("x", "%%"), std::make_pair("8", "%u"), std::make_pair("noon", "%p")}) {
+	for (const auto &wrong : {std::make_pair("2026-02", "%F"), std::make_pair("+1x", "%z"), std::make_pair("x", "%%"), std::make_pair("8", "%u"), std::make_pair("noon", "%p"), std::make_pair("Smarch", "%B")}) {
 		EXPECT_EQ(strptime(wrong.first, wrong.second, &value), nullptr) << wrong.first;
 	}
 }
@@ -445,6 +456,7 @@ TEST(Calendar, RefusesYearsThatDoNotFit)
 #ifndef LACKS_MKTIME_EOVERFLOW
 	EXPECT_EQ(errno, EOVERFLOW);
 #endif
+	EXPECT_EQ(timegm(&value), -1);
 }
 
 TEST(Calendar, ABrokenRuleBreaksNothing)

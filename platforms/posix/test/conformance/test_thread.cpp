@@ -80,6 +80,13 @@ struct Attributes {
 
 } // namespace
 
+TEST(Thread, TheNumberOfProcessorsIsKnown)
+{
+	const unsigned int number = std::thread::hardware_concurrency();
+	EXPECT_GE(number, 1u);
+	EXPECT_LE(number, static_cast<unsigned int>(sysconf(_SC_NPROCESSORS_ONLN)));
+}
+
 TEST(Thread, JoinReturnsTheWholePointer)
 {
 	// GIVEN: a thread that returns a pointer which does not fit into 32 bits

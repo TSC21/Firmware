@@ -264,6 +264,28 @@ TEST(Signal, ABlockedOneWaits)
 	EXPECT_FALSE(is_blocked(SIGUSR1));
 }
 
+CHILD(unblocks_a_signal)
+{
+	const sigset_t set = set_of({SIGTERM});
+
+	if (pthread_sigmask(SIG_BLOCK, &set, nullptr) != 0 || raise(SIGTERM) != 0 || !is_pending(SIGTERM)) {
+		return 1;
+	}
+
+	pthread_sigmask(SIG_UNBLOCK, &set, nullptr);
+	return 2;
+}
+
+TEST(Signal, ABlockedOneEndsTheProcessLater)
+{
+	// WHEN: a signal that ends the process comes while it is blocked
+	const int status = conformance::status_of_child(conformance::spawn("unblocks_a_signal"));
+
+	// THEN: the process ends when it unblocks the signal, and not before
+	EXPECT_TRUE(WIFSIGNALED(status));
+	EXPECT_EQ(WTERMSIG(status), SIGTERM);
+}
+
 namespace
 {
 
