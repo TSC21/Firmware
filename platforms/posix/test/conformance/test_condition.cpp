@@ -313,6 +313,7 @@ TEST(Condition, FeedsManyConsumersFromManyProducers)
 	EXPECT_EQ(pthread_cond_destroy(&filled), 0);
 }
 
+#ifndef LACKS_SAFE_COND_DESTROY
 TEST(Condition, CanBeDestroyedRightAfterABroadcast)
 {
 	// GIVEN: threads that wait for an object which is about to go away
@@ -367,6 +368,7 @@ TEST(Condition, CanBeDestroyedRightAfterABroadcast)
 		EXPECT_EQ(pthread_mutex_destroy(&mutex), 0);
 	}
 }
+#endif
 
 namespace
 {

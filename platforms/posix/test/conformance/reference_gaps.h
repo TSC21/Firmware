@@ -129,6 +129,7 @@
 #define LACKS_PSIGNAL_TEXT          // psignal() and strsignal() use different texts
 #define LACKS_REALPATH_ENOTDIR      // a slash behind the name of a file is ignored
 #define LACKS_RWLOCK_EBUSY          // a writer that tries its own lock gets EDEADLK
+#define LACKS_SAFE_COND_DESTROY     // a woken thread hangs now and then if the condition variable is destroyed at once
 #define LACKS_SCHEDULING_CHECKS     // any number is a policy and a priority
 #define LACKS_SC_MONOTONIC_CLOCK    // sysconf() denies the clock that is there
 #define LACKS_SENDTO_EISCONN        // an address for a connected UNIX socket is ignored
