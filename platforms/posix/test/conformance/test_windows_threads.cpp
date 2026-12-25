@@ -317,7 +317,6 @@ TEST(WindowsThread, EverybodyHearsThatAMutexIsLost)
 	EXPECT_EQ(pthread_mutex_destroy(&mutex), 0);
 }
 
-#ifndef _MSC_VER // with /EHsc these compilers assume that no function of C lets an exception pass
 TEST(WindowsThread, AnInitialisationThatThrowsIsDoneAgain)
 {
 	static pthread_once_t once = PTHREAD_ONCE_INIT;
@@ -343,7 +342,6 @@ TEST(WindowsThread, AnInitialisationThatThrowsIsDoneAgain)
 	EXPECT_EQ(pthread_once(&once, initialise), 0);
 	EXPECT_EQ(calls, 2);
 }
-#endif
 
 namespace
 {
