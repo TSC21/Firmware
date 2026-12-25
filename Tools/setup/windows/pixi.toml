@@ -50,6 +50,12 @@ PYTHONUTF8 = "1"
 [feature.gcc.dependencies]
 gxx = "15.*"
 
+# CMake takes the names of ar, windres and the other tools from the name of the compiler, and
+# conda-forge has them with this prefix only
+[feature.gcc.activation.env]
+CC = "x86_64-w64-mingw32-gcc"
+CXX = "x86_64-w64-mingw32-g++"
+
 # Visual C++: uses an installed Visual Studio 2022 or its Build Tools, with the workload "Desktop
 # development with C++"
 [feature.msvc.dependencies]
