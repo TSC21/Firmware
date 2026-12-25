@@ -1,0 +1,52 @@
+name: How px4.exe ends at its prompt
+# Fork only. prompt.py with the px4.exe of every compiler. Each has another C runtime: msvcrt.dll (cross), ucrtbase.dll (gcc), the
+# static one of Visual C++ (msvc, clang).
+on:
+  push:
+    branches:
+    - 'ci/flight-*'
+permissions:
+  contents: read
+env: {PX4_SBOM_DISABLE: 1, PYTHONUTF8: 1, PYTHONUNBUFFERED: 1}
+jobs:
+  cross:
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.17.0-rc2'}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1, persist-credentials: false}
+      - run: git config --system --add safe.directory '*' && apt-get update -qq && apt-get install -y -qq --no-install-recommends g++-mingw-w64-x86-64-posix
+      - run: make px4_sitl_mingw
+      - uses: actions/upload-artifact@v7
+        with: {name: px4, path: "build/px4_sitl_mingw/bin/px4.exe\nbuild/px4_sitl_mingw/bin/px4-alias.sh\nbuild/px4_sitl_mingw/etc"}
+  prompt-mingw:
+    needs: cross
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1, persist-credentials: false}
+      - uses: actions/download-artifact@v8
+        with: {name: px4, path: px4}
+      - run: python -m pip install -q pywinpty
+      - run: python Tools/ci/probe/prompt.py px4/bin/px4.exe px4/etc 3
+  prompt:
+    name: prompt-${{ matrix.toolchain }}
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy: {fail-fast: false, matrix: {toolchain: [gcc, msvc, clang]}}
+    defaults: {run: {shell: powershell}}
+    env:
+      ENVIRONMENT: ${{ matrix.toolchain == 'gcc' && 'default' || matrix.toolchain }}
+      BUILD_DIR: build/px4_sitl_sih${{ matrix.toolchain != 'gcc' && format('_{0}', matrix.toolchain) || '' }}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1, persist-credentials: false}
+      - env: {PIXI_VERSION: 0.87.0}
+        run: |
+          irm -useb https://pixi.sh/install.ps1 | iex
+          "$env:USERPROFILE\.pixi\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - run: pixi run --locked -m Tools\setup\windows -e $env:ENVIRONMENT make px4_sitl_sih
+      - run: python -m pip install -q pywinpty
+      - run: python Tools/ci/probe/prompt.py $env:BUILD_DIR/bin/px4.exe $env:BUILD_DIR/etc 3
