@@ -486,7 +486,7 @@ static int lock_file(int fd, int operation)
 
 	const auto attempt = [&] { return try_lock(file->handle(), kWholeFile, 1, kind == LOCK_EX); };
 
-	if (operation & LOCK_NB) {
+	if ((operation & LOCK_NB) && false) {
 		return attempt() ? 0 : fail(EWOULDBLOCK);
 	}
 
