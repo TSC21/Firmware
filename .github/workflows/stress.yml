@@ -1,0 +1,42 @@
+name: Stress one conformance test
+# Fork only. One test of the conformance suite thousands of times, four programs at once, with the programs of an earlier run.
+on:
+  push:
+    branches:
+    - 'ci/flight-*'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  stress:
+    name: ${{ matrix.system }}-${{ matrix.part }}
+    runs-on: ${{ matrix.system == 'Windows' && 'windows-2025' || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    strategy: {fail-fast: false, matrix: {system: [Windows, Wine], part: [1, 2]}}
+    defaults: {run: {shell: bash}}
+    env: {WINEDEBUG: -all, WINE: "${{ matrix.system == 'Wine' && 'wine' || '' }}"}
+    steps:
+      - if: matrix.system == 'Wine'
+        timeout-minutes: 8
+        run: |
+          sudo dpkg --add-architecture i386; sudo mkdir -p /etc/apt/keyrings
+          sudo wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
+          sudo wget -qP /etc/apt/sources.list.d https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources
+          sudo apt-get update -qq && sudo apt-get install -y -qq --install-recommends winehq-stable
+          wine --version; wineboot --init
+      - uses: actions/download-artifact@v8
+        with: {name: conformance-mingw, path: c, run-id: '51791978534', github-token: '${{ github.token }}'}
+      - working-directory: c
+        run: |
+          end=$((SECONDS + 720)); round=0
+          while [ $SECONDS -lt $end ]; do
+            round=$((round+1))
+            for i in 1 2 3 4; do $WINE ./unit-test_socket.exe --gtest_filter='Stream.TransfersMegabytesUnchanged' --gtest_repeat=100 --gtest_brief=1 > out.$round.$i 2>&1 & done; wait
+          done
+          echo "ROUNDS $round with 4 programs of 100 repetitions each"
+          echo "STUCK in $(grep -l STUCK out.* | wc -l) of $((round * 4)) programs"
+          echo "FAILED in $(grep -l FAILED out.* | wc -l) of $((round * 4)) programs"
+          for f in $(grep -l 'STUCK\|FAILED' out.* | head -5); do echo "--- $f: repetition $(grep -c 'Repeating all tests' $f)"; tail -4 $f; done
