@@ -35,7 +35,8 @@
  * @file host.cpp
  */
 
-#define PX4_POSIX_RUNTIME_STDLIB // <stdlib.h> declares the exit() of the runtime in this file
+#define PX4_POSIX_RUNTIME_STDLIB // <stdlib.h> declares the exit() of the runtime in this file,
+#define PX4_POSIX_RUNTIME_STDIO  // and so does <stdio.h>, because perror() is in both
 
 #include "descriptor.h"
 
