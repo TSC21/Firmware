@@ -879,7 +879,7 @@ int param_save_default(bool blocking)
 
 			} else {
 				PX4_ERR("parameter export to %s failed (%d) attempt %d", filename, res, attempt);
-				px4_usleep(10000); // wait at least 10 milliseconds before trying again
+				system_usleep(10000); // wait at least 10 milliseconds before trying again
 			}
 		}
 
