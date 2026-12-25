@@ -43,6 +43,46 @@
 #	one, and nothing where it hasn't.
 #
 
+#=============================================================================
+#
+#	px4_msvc_add_options
+#
+#	What the options of GCC have no word for. The rest, such as the warning
+#	level, comes from px4_add_common_flags() and is translated below.
+#
+function(px4_msvc_add_options)
+
+	add_compile_options(
+		/utf-8
+		/bigobj
+		/permissive-
+		/Zc:__cplusplus
+		/Zc:inline
+	)
+
+	# CMake's default, /EHsc, says that a function of C never throws. In the POSIX layer the functions
+	# that block do: that is how the stack of a cancelled thread unwinds, with its lock guards
+	string(REPLACE "/EHsc" "/EHs" flags "${CMAKE_CXX_FLAGS}")
+	set(CMAKE_CXX_FLAGS "${flags}" CACHE STRING "Flags used by the CXX compiler during all build types." FORCE)
+
+	if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+		add_compile_options(
+			/Zc:preprocessor
+			/FI${PX4_SOURCE_DIR}/platforms/posix/src/px4/windows/gnu_extensions.h
+
+			/w14302 /w14311 /w14312 # a pointer cut to 32 bits: long has 32 bits here
+
+			/wd4068 # #pragma GCC
+			/wd4127 # conditional expression is constant
+			/wd4200 # flexible array members
+			/wd4201 # anonymous structs
+			/wd4244 /wd4245 /wd4267 /wd4305 /wd4310 # conversions, -Wconversion is off for GCC too
+			/wd4324 # padding from alignas
+		)
+	endif()
+
+endfunction()
+
 # Warnings of GCC and Clang with an equivalent in cl.exe: -Wno-<name> becomes /wd<numbers>
 set(PX4_MSVC_WARNINGS
 	array-bounds:4789
@@ -124,7 +164,7 @@ function(px4_msvc_translate_options out_var)
 			# part of /W4, set by CMAKE_MSVC_DEBUG_INFORMATION_FORMAT, always the case
 
 		elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-			if(option MATCHES "^-W")
+			if(option MATCHES "^-[WQ]")
 				set(translated "${option}")
 			elseif(option MATCHES "^-[fm]")
 				set(translated "/clang:${option}")

@@ -38,10 +38,12 @@
 #   add_subdirectory(platforms/posix/src/px4/windows)
 #   target_link_libraries(my_program PRIVATE px4_windows_posix)
 
-# PX4 includes its visibility.h in front of every file, and that is a user of these headers. The files
-# of the layer choose what they see of the C runtime before their first header
+# PX4 includes its visibility.h in front of every file (for cl.exe also gnu_extensions.h), and those are
+# users of these headers. The files of the layer choose what they see of the C runtime before their first
+# header
 get_directory_property(options COMPILE_OPTIONS)
 list(REMOVE_ITEM options -include visibility.h)
+list(FILTER options EXCLUDE REGEX "^/FI")
 set_directory_properties(PROPERTIES COMPILE_OPTIONS "${options}")
 
 file(GLOB sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/posix/*.cpp)
