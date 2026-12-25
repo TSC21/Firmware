@@ -57,9 +57,14 @@
 #include <unistd.h>
 #include <vector>
 
+#if defined(_WIN32)
+#include <windows.h>
+#endif
+
 struct px4_embed {
 	void *library;
 	const VehicleApi *api;
+	std::string file; ///< of the copy, if it has to be removed when that is unloaded
 };
 
 namespace
@@ -88,8 +93,9 @@ bool make_folder(std::string path)
 /**
  * Copy the file of this library into the folder and load it from there
  * @param keep leave the copy in the folder, so that debuggers and profilers find it
+ * @param file gets the path of the copy if it has to be removed later
  */
-void *load_copy(const std::string &folder, bool keep, std::string &problem)
+void *load_copy(const std::string &folder, bool keep, std::string &file, std::string &problem)
 {
 	Dl_info self{};
 
@@ -141,12 +147,29 @@ void *load_copy(const std::string &folder, bool keep, std::string &problem)
 	if (to >= 0) {
 		close(to);
 
-		if (!keep) {
-			unlink(path.c_str());
+		// Windows does not remove the file of a library that is loaded
+		if (!keep && unlink(path.c_str()) != 0) {
+			file = path;
 		}
 	}
 
 	return library;
+}
+
+/** Nothing of the vehicle may run any more */
+void unload_copy(const px4_embed &vehicle)
+{
+#if defined(_WIN32)
+	void *const heap = vehicle.api->get_heap();
+	dlclose(vehicle.library);
+	HeapDestroy(heap);
+#else
+	dlclose(vehicle.library);
+#endif
+
+	if (!vehicle.file.empty()) {
+		unlink(vehicle.file.c_str());
+	}
 }
 
 } // namespace
@@ -194,8 +217,9 @@ int px4_embed_start(const px4_embed_config_t *config, px4_embed_t **vehicle, cha
 		keep |= strcmp(*variable, "PX4_EMBED_KEEP_COPY=1") == 0;
 	}
 
+	std::string file;
 	std::string problem;
-	void *library = load_copy(work_dir, keep, problem);
+	void *library = load_copy(work_dir, keep, file, problem);
 
 	if (library == nullptr) {
 		set_error(error, error_size, problem);
@@ -203,13 +227,14 @@ int px4_embed_start(const px4_embed_config_t *config, px4_embed_t **vehicle, cha
 	}
 
 	const VehicleApi *api = static_cast<const VehicleApi *>(dlsym(library, "px4_embed_vehicle"));
+	const px4_embed loaded{library, api, file};
 	const int ret = api->start(complete, error, error_size);
 
 	if (ret == PX4_EMBED_OK) {
-		*vehicle = new px4_embed{library, api};
+		*vehicle = new px4_embed{loaded};
 
 	} else if (api->stop() == PX4_EMBED_OK) {
-		dlclose(library);
+		unload_copy(loaded);
 	}
 
 	return ret;
@@ -234,7 +259,7 @@ int px4_embed_stop(px4_embed_t *vehicle)
 	const int ret = vehicle->api->stop();
 
 	if (ret == PX4_EMBED_OK) {
-		dlclose(vehicle->library);
+		unload_copy(*vehicle);
 	}
 
 	delete vehicle;

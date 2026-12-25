@@ -784,6 +784,9 @@ const VehicleApi px4_embed_vehicle {
 	[](const uint8_t *input, size_t input_size, uint8_t *output, size_t *output_size) { return vehicle.step(input, input_size, output, output_size); },
 	[](const char *line, uint32_t timeout_ms, int *result) { return vehicle.command(line, timeout_ms, result); },
 	[]() { return vehicle.stop(); },
+#if defined(_WIN32)
+	get_heap,
+#endif
 };
 
 // In place of the board's own, which ends the process: low battery, MAVLink shutdown command

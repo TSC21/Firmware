@@ -48,6 +48,14 @@ struct VehicleApi {
 	int (*command)(const char *command, uint32_t timeout_ms, int *result);
 	/** @return PX4_EMBED_OK if no thread of PX4 is left, so that the library can be unloaded */
 	int (*stop)();
+#if defined(_WIN32)
+	/** @return the handle of the heap with all memory of this copy, see memory_windows.cpp */
+	void *(*get_heap)();
+#endif
 };
 
 extern "C" PX4_EMBED_API const VehicleApi px4_embed_vehicle;
+
+#if defined(_WIN32)
+void *get_heap();
+#endif

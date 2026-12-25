@@ -47,11 +47,17 @@ file(CONFIGURE OUTPUT alias_script.h CONTENT "static const char alias_script[] =
 target_sources(px4_layer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lockstep_host.cpp)
 
 add_library(px4_embed SHARED
-	border.cpp
 	host.cpp
+	log.cpp
 	vehicle.cpp
 	../apps.cpp
 	)
+
+if(WIN32)
+	target_sources(px4_embed PRIVATE border_windows.cpp memory_windows.cpp)
+else()
+	target_sources(px4_embed PRIVATE border.cpp)
+endif()
 
 target_compile_definitions(px4_embed PRIVATE PX4_EMBED_BUILD MODULE_NAME="px4")
 target_include_directories(px4_embed
@@ -70,6 +76,16 @@ set_target_properties(px4_embed PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINA
 
 if(APPLE)
 	target_link_options(px4_embed PRIVATE LINKER:-exported_symbol,_px4_embed_*)
+
+elseif(WIN32)
+	set_target_properties(px4_embed PROPERTIES PREFIX "") # px4_embed.dll with every compiler
+
+	if(NOT MSVC)
+		# ld reads every static library once, and those of PX4 need each other
+		string(REPLACE "<LINK_LIBRARIES>" "-Wl,--start-group <LINK_LIBRARIES> -Wl,--end-group"
+			CMAKE_CXX_CREATE_SHARED_LIBRARY "${CMAKE_CXX_CREATE_SHARED_LIBRARY}")
+	endif()
+
 else()
 	target_link_options(px4_embed PRIVATE
 		-static-libstdc++ # the program may bring its own
@@ -96,7 +112,7 @@ foreach(program px4_embed_host px4_embed_test)
 endforeach()
 
 target_link_libraries(px4_embed_border_test PRIVATE ${CMAKE_DL_LIBS})
-add_library(px4_embed_border_guest MODULE border.cpp test/border_guest.cpp)
+add_library(px4_embed_border_guest MODULE border.cpp log.cpp test/border_guest.cpp)
 
 if(NOT APPLE)
 	target_link_options(px4_embed_border_guest PRIVATE -static-libstdc++ LINKER:-Bsymbolic)

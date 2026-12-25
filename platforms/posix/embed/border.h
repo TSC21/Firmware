@@ -35,12 +35,14 @@
  * @file border.h
  *
  * What PX4 shares with the process it runs in: working folder, output, exit,
- * environment, signals and threads.
+ * environment, signals and threads. Linux and macOS have it in border.cpp,
+ * Windows in border_windows.cpp, and both have the log in log.cpp.
  */
 
 #pragma once
 
 #include <pthread.h>
+#include <stddef.h>
 #include <string>
 #include <vector>
 
@@ -77,7 +79,20 @@ std::string running_thread_names();
  */
 void join_threads(const pthread_t *except);
 
-/** Write one line to the log of the host */
+/** Write one line to the log of the host, or to px4.log if the host has no function for it */
 void log(const char *line);
+void open_log(const Settings &settings);
+void close_log();
+
+/** Cuts what PX4 prints into lines for the log */
+class LogStream
+{
+public:
+	void write(const char *data, size_t size);
+
+private:
+	std::string _line{}; ///< the beginning of a line whose end is not there yet
+	bool _in_escape{false};
+};
 
 } // namespace border

@@ -53,7 +53,6 @@
 #include <chrono>
 #include <mutex>
 
-#include <ctype.h>
 #include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
@@ -83,7 +82,6 @@ namespace
 
 border::Settings settings{};
 int work_dir{AT_FDCWD};
-int log_file{-1}; ///< if the program has no log function
 
 /** The function of the C library, or of a sanitizer in front of it */
 template<typename Function>
@@ -353,8 +351,7 @@ namespace
 /** One of the two output streams */
 struct Output {
 	FILE *file{nullptr};
-	std::string line{}; ///< the beginning of a line whose end is not there yet
-	bool in_escape{false};
+	border::LogStream log{};
 	std::atomic<int> redirected_to{-1}; ///< a MAVLink console shows the output instead of the log
 	int backup{-1}; ///< what the console gets when it asks for a copy of the original descriptor
 };
@@ -370,22 +367,7 @@ ssize_t write_output(void *cookie, const char *data, size_t size)
 		return ::write(fd, data, size);
 	}
 
-	for (size_t i = 0; i < size; i++) {
-		if (output.in_escape) {
-			output.in_escape = !isalpha(data[i]);
-
-		} else if (data[i] == '\033') {
-			output.in_escape = true; // colors are for terminals
-
-		} else if (data[i] != '\n') {
-			output.line += data[i];
-
-		} else {
-			border::log(output.line.c_str());
-			output.line.clear();
-		}
-	}
-
+	output.log.write(data, size);
 	return static_cast<ssize_t>(size);
 }
 
@@ -799,10 +781,7 @@ int open(const Settings &new_settings)
 		return errno;
 	}
 
-	if (settings.log == nullptr) {
-		log_file = ::open("px4.log", O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0666);
-	}
-
+	open_log(settings);
 	stdout = open_output(outputs[0]);
 	stderr = open_output(outputs[1]);
 	srand(1);
@@ -826,10 +805,7 @@ void close()
 		work_dir = AT_FDCWD;
 	}
 
-	if (log_file >= 0) {
-		::close(log_file);
-		log_file = -1;
-	}
+	close_log();
 
 #if defined(BORDER_FREES_MEMORY)
 	free_all_blocks = true;
@@ -893,16 +869,6 @@ void join_threads(const pthread_t *except)
 	for (Thread *thread : ending) {
 		original_join(thread->id, nullptr);
 		delete thread;
-	}
-}
-
-void log(const char *line)
-{
-	if (settings.log) {
-		settings.log(settings.log_user, line);
-
-	} else if (log_file >= 0) {
-		dprintf(log_file, "%s\n", line);
 	}
 }
 
