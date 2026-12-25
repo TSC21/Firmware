@@ -242,12 +242,12 @@ struct PositionYawSetpoint {
  * Used to pack relevant mission item ifnromation for us in crc32 mission calculation.
  */
 #pragma pack(push, 1)
-typedef struct CrcMissionItem {
+struct CrcMissionItem_t {
 	uint8_t frame;
 	uint16_t command;
 	uint8_t autocontinue;
 	float params[7];
-} CrcMissionItem_t;
+} __attribute__((packed));
 #pragma pack(pop)
 
 static_assert(sizeof(CrcMissionItem_t) == 32, "padding would change the checksum of a mission");

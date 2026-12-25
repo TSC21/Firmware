@@ -50,12 +50,12 @@
 #define RMW_ATTACHEMENT_SIZE (8u + 8u + 1u + RMW_GID_STORAGE_SIZE)
 
 #pragma pack(push, 1)
-typedef struct RmwAttachment {
+struct RmwAttachment {
 	int64_t sequence_number;
 	int64_t time;
 	uint8_t rmw_gid_size;
 	uint8_t rmw_gid[RMW_GID_STORAGE_SIZE];
-} RmwAttachment;
+} __attribute__((packed));
 #pragma pack(pop)
 
 static_assert(sizeof(RmwAttachment) == RMW_ATTACHEMENT_SIZE, "size on the wire");

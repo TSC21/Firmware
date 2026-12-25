@@ -319,7 +319,7 @@ private:
 #ifdef CONSOLE_PRINT_ARMING_CHECK_EVENT
 		const char *message;
 #endif
-	};
+	} __attribute__((packed));
 #pragma pack(pop)
 	static_assert(alignof(EventBufferHeader) == 1, "it starts anywhere in the event buffer");
 

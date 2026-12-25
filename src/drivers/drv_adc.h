@@ -53,11 +53,12 @@
  */
 #define PX4_MAX_ADC_CHANNELS arraySize(adc_report_s::channel_id)
 #pragma pack(push, 1)
-typedef struct px4_adc_msg_t {
+struct px4_adc_msg_t {
 	uint8_t      am_channel;               /* The 8-bit ADC Channel */
 	int32_t      am_data;                  /* ADC convert result (4 bytes) */
-} px4_adc_msg_t;
+} __attribute__((packed));
 #pragma pack(pop)
+typedef struct px4_adc_msg_t px4_adc_msg_t;
 
 
 #define BUILTIN_ADC_DEVID	0xffffffff	// TODO: integrate into existing ID management

@@ -155,8 +155,7 @@ public:
 	virtual int	ioctl(unsigned operation, unsigned &arg) { return -ENODEV; }
 
 	/** Device bus types for DEVID */
-	// uint8_t like the field after it in DeviceStructure: Visual C++ only puts bit-fields of one type into the same byte
-	enum DeviceBusType : uint8_t {
+	enum DeviceBusType {
 		DeviceBusType_UNKNOWN = 0,
 		DeviceBusType_I2C     = 1,
 		DeviceBusType_SPI     = 2,
@@ -173,10 +172,12 @@ public:
 	  parameter protocol without loss of information.
 	 */
 	struct DeviceStructure {
+		// Visual C++ only puts bit-fields into one byte if their types have the same size, and an enum has 32 bits there.
+		// The enum cannot have the type uint8_t: GCC before 9.3 rejects a bit-field of 3 bits for it.
 		DeviceBusType bus_type : 3;
-		uint8_t bus: 5;    // which instance of the bus type
-		uint8_t address;   // address on the bus (eg. I2C address)
-		uint8_t devtype;   // device class specific device type
+		unsigned bus : 5;     // which instance of the bus type
+		unsigned address : 8; // address on the bus (eg. I2C address)
+		unsigned devtype : 8; // device class specific device type
 	};
 
 	union DeviceId {

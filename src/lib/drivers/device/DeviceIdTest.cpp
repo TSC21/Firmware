@@ -51,9 +51,9 @@ TEST(DeviceIdTest, ReadsAnIdInUse)
 
 	// THEN: it has the fields that are written next to it there
 	EXPECT_EQ(id.devid_s.bus_type, Device::DeviceBusType_SIMULATION);
-	EXPECT_EQ(id.devid_s.bus, 1);
-	EXPECT_EQ(id.devid_s.address, 1);
-	EXPECT_EQ(id.devid_s.devtype, DRV_IMU_DEVTYPE_SIM);
+	EXPECT_EQ(id.devid_s.bus, 1u);
+	EXPECT_EQ(id.devid_s.address, 1u);
+	EXPECT_EQ(id.devid_s.devtype, static_cast<unsigned>(DRV_IMU_DEVTYPE_SIM));
 }
 
 TEST(DeviceIdTest, HasEveryFieldAtItsPlace)
