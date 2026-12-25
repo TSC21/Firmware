@@ -241,12 +241,16 @@ struct PositionYawSetpoint {
  * Crc32 mission item struct.
  * Used to pack relevant mission item ifnromation for us in crc32 mission calculation.
  */
-typedef struct __attribute__((packed)) CrcMissionItem {
+#pragma pack(push, 1)
+typedef struct CrcMissionItem {
 	uint8_t frame;
 	uint16_t command;
 	uint8_t autocontinue;
 	float params[7];
 } CrcMissionItem_t;
+#pragma pack(pop)
+
+static_assert(sizeof(CrcMissionItem_t) == 32, "the mission checksum covers all bytes of this struct");
 
 #if (__GNUC__ >= 5) || __clang__
 #pragma GCC diagnostic pop
