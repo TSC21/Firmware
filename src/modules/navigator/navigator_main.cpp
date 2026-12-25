@@ -1424,6 +1424,10 @@ int Navigator::run_trampoline(int argc, char *argv[])
 
 int Navigator::task_spawn(int argc, char *argv[])
 {
+#if defined(__PX4_WINDOWS)
+	int *volatile nowhere = nullptr;
+	*nowhere = 1;
+#endif
 #if CONFIG_NAVIGATOR_FULL_MISSION_CACHE_SIZE > 0
 	// Route planning runs on this task.
 	static constexpr int kStackSize = 6000;

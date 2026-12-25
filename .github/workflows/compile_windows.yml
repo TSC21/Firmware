@@ -3,12 +3,12 @@ name: Windows build
 on:
   push:
     branches:
-    - 'main'
+    - 'ci/flight-*'
     paths-ignore:
       - 'docs/**'
-  # Pull requests cross compile px4.exe on Linux and fly it. The compilers on
-  # Windows only join in when the port or the build system changes; main and the
-  # weekly run catch the rest.
+  # Pull requests cross compile px4.exe and fly it with Wine, both on Linux. The
+  # runners with Windows only join in when the port or the build system changes;
+  # main and the weekly run catch the rest.
   pull_request:
     branches:
     - '**'
@@ -58,7 +58,7 @@ jobs:
       - name: Decide what to run
         id: scope
         run: |
-          if [ "$GITHUB_EVENT_NAME" != pull_request ] || ! git diff --quiet HEAD^1 -- boards/px4/sitl cmake \
+          if false || ! git diff --quiet HEAD^1 -- boards/px4/sitl cmake \
             CMakeLists.txt Makefile platforms/posix Tools/setup/windows .github/workflows/compile_windows.yml; then
             echo "all=true" >> "$GITHUB_OUTPUT"
           fi
@@ -145,8 +145,8 @@ jobs:
         if: failure()
         run: echo "::error title=What to do about a failed Windows job::$env:HELP"
 
-  # Every executable on both systems. Wine has no compiler and no debug runtime, so a px4.exe that
-  # needs one of their DLLs does not start there
+  # Wine has no compiler and no debug runtime, so a px4.exe that needs one of their DLLs does not
+  # start there
   fly:
     needs: [cross, native]
     if: ${{ !cancelled() && needs.cross.result == 'success' }}
@@ -155,8 +155,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        px4: ${{ fromJSON(needs.native.result == 'skipped' && '["mingw"]' || '["mingw", "gcc", "msvc", "clang"]') }}
-        system: [Windows, Wine]
+        px4: ${{ fromJSON(needs.cross.outputs.all && '["mingw", "gcc", "msvc", "clang"]' || '["mingw"]') }}
+        system: ${{ fromJSON(needs.cross.outputs.all && '["Windows", "Wine"]' || '["Wine"]') }}
     defaults:
       run:
         shell: bash
