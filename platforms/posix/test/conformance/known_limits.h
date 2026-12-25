@@ -124,9 +124,9 @@ constexpr Limit letter_case{
 	"NTFS compares names without their case"};
 
 constexpr Limit symlink_permission{
-	"symlink() and symlinkat()",
+	"symlink() and symlinkat() to anything but a folder",
 	"fail with EPERM unless the user is an administrator or Developer Mode is on",
-	"Windows allows symbolic links only with a privilege that ordinary users do not have"};
+	"Windows allows symbolic links only with a privilege that ordinary users do not have; for folders the layer makes a junction"};
 
 constexpr Limit permission_bits{
 	"chmod(), umask() and the mode given to open() and mkdir()",

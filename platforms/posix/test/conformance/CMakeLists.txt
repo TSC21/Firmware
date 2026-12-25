@@ -125,6 +125,7 @@ foreach(topic
 		poll
 		process
 		px4
+		px4_files
 		rwlock
 		semaphore
 		signal
