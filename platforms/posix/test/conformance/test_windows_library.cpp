@@ -411,7 +411,9 @@ CHILD(ends_with_busy_threads)
 		EXPECT_EQ(pthread_create(&one, nullptr, [](void *argument) {
 			while (!begin) { pause_ms(1); }
 
-			for (unsigned int k = 0; !argument; k++) {
+			unsigned int k = 0;
+
+			while (!argument) {
 				pthread_mutex_t &mutex = mutexes[k % 4];
 				pthread_mutex_lock(&mutex);
 				timespec soon;
@@ -419,6 +421,7 @@ CHILD(ends_with_busy_threads)
 				k % 16 ? pthread_cond_broadcast(&condition) : pthread_cond_timedwait(&condition, &mutex, &soon);
 				pthread_mutex_unlock(&mutex);
 				k % 2 ? sem_post(&semaphore) : sem_trywait(&semaphore);
+				k++;
 			}
 
 			return argument;
