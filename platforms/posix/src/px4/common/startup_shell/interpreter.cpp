@@ -52,6 +52,7 @@
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
+#include <utility>
 
 namespace px4_shell
 {
@@ -370,7 +371,7 @@ int Interpreter::pipeline(const std::vector<CommandPointer> &commands)
 	for (size_t i = 0; i < commands.size() && flow == Flow::Next; ++i) {
 		std::shared_ptr<Interpreter> child = subshell();
 
-		if (i > 0) { child->environment.files[0] = std::move(input); }
+		if (i > 0) { child->environment.files[0] = std::exchange(input, nullptr); }
 
 		if (i == threads.size()) {
 			status = child->execute(*commands[i]) & 0xff;
