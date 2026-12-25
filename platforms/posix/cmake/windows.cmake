@@ -183,20 +183,25 @@ endfunction()
 #		px4_windows_nested_project(<out-var> <flags-var>...)
 #
 #	Input:
-#		flags-var	: variables with compiler flags, gets the definitions of the layer
+#		flags-var	: variables with compiler flags, gets the options that go with the layer
 #
 #	Output:
 #		out-var		: arguments for ExternalProject_Add()
 #
 function(px4_windows_nested_project out_var)
 
-	get_target_property(definitions px4_windows_posix INTERFACE_COMPILE_DEFINITIONS)
-	list(TRANSFORM definitions PREPEND "-D")
-	string(JOIN " " definitions ${definitions})
+	get_target_property(options px4_windows_posix INTERFACE_COMPILE_DEFINITIONS)
+	list(TRANSFORM options PREPEND "-D")
+
+	if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+		list(APPEND options /FI${PX4_SOURCE_DIR}/platforms/posix/src/px4/windows/gnu_extensions.h)
+	endif()
+
+	string(JOIN " " options ${options})
 
 	foreach(flags_var ${ARGN})
 		string(REPLACE "/DWIN32" "" flags "${${flags_var}}") # a default of CMake
-		set(${flags_var} "${flags} ${definitions} -UWIN32" PARENT_SCOPE) # the name by which it chooses the clock of Windows
+		set(${flags_var} "${flags} ${options} -UWIN32" PARENT_SCOPE) # the name by which it chooses the clock of Windows
 	endforeach()
 
 	set(args CMAKE_ARGS -DCMAKE_PROJECT_microxrcedds_client_INCLUDE=${PX4_SOURCE_DIR}/platforms/posix/cmake/windows_posix_project.cmake)
