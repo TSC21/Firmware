@@ -33,7 +33,7 @@
 
 # The shell for px4.exe and for PX4 as a library, which cannot use /bin/sh. It does not depend on the rest of PX4. On Linux
 # and macOS, px4 itself runs its startup scripts with /bin/sh.
-add_library(px4_shell STATIC
+add_library(px4_startup_shell STATIC
 	arithmetic.cpp
 	builtins.cpp
 	expansion.cpp
@@ -44,19 +44,19 @@ add_library(px4_shell STATIC
 	shell.cpp
 )
 
-target_include_directories(px4_shell INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(px4_startup_shell INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
 
 # PX4 builds with -fcheck-new for NuttX, where operator new returns null. Here it throws, and with that option GCC 15
 # warns about std::map writing to a null pointer
-target_compile_options(px4_shell PRIVATE $<$<CXX_COMPILER_ID:GNU>:-fno-check-new>)
+target_compile_options(px4_startup_shell PRIVATE $<$<CXX_COMPILER_ID:GNU>:-fno-check-new>)
 
 if(WIN32)
-	target_link_libraries(px4_shell PUBLIC px4_windows_posix)
+	target_link_libraries(px4_startup_shell PUBLIC px4_windows_posix)
 else()
 	find_package(Threads REQUIRED)
-	target_link_libraries(px4_shell PUBLIC Threads::Threads)
+	target_link_libraries(px4_startup_shell PUBLIC Threads::Threads)
 endif()
 
 px4_add_unit_gtest(SRC test/ShellTest.cpp
 	COMPILE_FLAGS -DPX4_SOURCE_DIR="${PX4_SOURCE_DIR}" $<$<CXX_COMPILER_ID:GNU>:-fno-check-new> # as above
-	LINKLIBS px4_shell)
+	LINKLIBS px4_startup_shell)
