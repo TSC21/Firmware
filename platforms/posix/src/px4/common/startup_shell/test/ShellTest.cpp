@@ -120,7 +120,7 @@ std::string describe(const Command &command)
 		for (const Word &pattern : item.patterns) { parts.push_back("|" + describe(pattern)); }
 
 		parts.push_back(item.commands ? describe(*item.commands) : "()");
-		parts.push_back(item.falls_through ? ";&" : "");
+		parts.emplace_back(item.falls_through ? ";&" : "");
 	}
 
 	for (const Redirection &redirection : command.redirections) {
@@ -162,7 +162,7 @@ protected:
 	void SetUp() override
 	{
 		std::string folder = "/tmp/shell-test-XXXXXX";
-		ASSERT_NE(mkdtemp(&folder[0]), nullptr);
+		ASSERT_NE(mkdtemp(folder.data()), nullptr);
 		_former_folder = working_directory();
 		ASSERT_EQ(chdir(PX4_SOURCE_DIR), 0);
 		_source = working_directory(); // on Windows with the drive
@@ -185,7 +185,7 @@ protected:
 		Words names;
 
 		if (DIR *const folder = S_ISDIR(status.st_mode) ? opendir(path.c_str()) : nullptr) {
-			while (const dirent *const entry = readdir(folder)) { names.push_back(entry->d_name); }
+			while (const dirent *const entry = readdir(folder)) { names.emplace_back(entry->d_name); }
 
 			closedir(folder);
 		}
@@ -212,7 +212,7 @@ protected:
 	{
 		std::string text;
 		EXPECT_NE(stream, nullptr);
-		rewind(stream);
+		EXPECT_EQ(fseek(stream, 0, SEEK_SET), 0);
 
 		for (int c = 0; (c = fgetc(stream)) != EOF;) { text += char(c); }
 
