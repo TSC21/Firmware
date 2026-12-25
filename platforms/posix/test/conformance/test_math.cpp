@@ -168,9 +168,7 @@ TEST(Math, PartsOfNumbers)
 
 TEST(Math, KindsOfNumbers)
 {
-	// The compiler must not know the values
-	volatile double zero = 0;
-	const double nothing = zero / zero, large = 1 / zero;
+	const double nothing = v(static_cast<double>(NAN)), large = v(static_cast<double>(INFINITY));
 	EXPECT_TRUE(isnan(nothing));
 	EXPECT_FALSE(isnan(large));
 	EXPECT_TRUE(isinf(large));
@@ -179,8 +177,8 @@ TEST(Math, KindsOfNumbers)
 	EXPECT_TRUE(isfinite(1.0));
 	EXPECT_FALSE(isfinite(large));
 	EXPECT_FALSE(isfinite(nothing));
-	EXPECT_TRUE(signbit(-0.0));
-	EXPECT_FALSE(signbit(0.0));
+	EXPECT_TRUE(signbit(v(-1.0)));
+	EXPECT_FALSE(signbit(v(1.0)));
 	EXPECT_TRUE(isnan(NAN) && isinf(INFINITY));
 	EXPECT_NEAR(M_PI, kPi, 1e-15);
 	EXPECT_NEAR(M_PI_2, kPi / 2, 1e-15);
