@@ -6,6 +6,7 @@ import subprocess
 import shutil
 import threading
 import errno
+import stat
 import sys
 from typing import Any, Dict, List, TextIO, Optional
 from .logger_helper import colorize, color
@@ -16,10 +17,14 @@ PX4_GAZEBO_MODELS = PX4_SITL_GAZEBO_PATH + "/models"
 PX4_GAZEBO_WORLDS = PX4_SITL_GAZEBO_PATH + "/worlds"
 
 
-def px4_binary(build_dir: str) -> str:
-    """Return the path of the px4 executable, which is px4.exe on Windows."""
-    return os.path.join(build_dir, "bin",
-                        "px4.exe" if sys.platform == "win32" else "px4")
+def px4_command(build_dir: str) -> List[str]:
+    """Return the command that starts px4. Wine runs a Windows build on other systems."""
+    px4 = os.path.join(build_dir, "bin", "px4")
+    if sys.platform == "win32":
+        return [px4 + ".exe"]
+    if os.path.isfile(px4 + ".exe"):
+        return ["wine", px4 + ".exe"]
+    return [px4]
 
 
 def with_nice(adjustment: str, command: List[str]) -> List[str]:
@@ -27,6 +32,12 @@ def with_nice(adjustment: str, command: List[str]) -> List[str]:
     if sys.platform == "win32":
         return command
     return ["nice", adjustment] + command
+
+
+def is_junction(path: str) -> bool:
+    """Whether path is a junction. px4 creates one if Windows does not allow symbolic links."""
+    return sys.platform == "win32" and \
+        os.lstat(path).st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
 
 
 class Runner:
@@ -175,7 +186,7 @@ class Px4Runner(Runner):
         self.cwd = os.path.join(workspace_dir, build_dir,
                                 rootfs_base_dirname, "rootfs")
         self.cmd, *self.args = with_nice("--20", [
-                px4_binary(os.path.join(workspace_dir, build_dir)),
+                *px4_command(os.path.join(workspace_dir, build_dir)),
                 os.path.join(workspace_dir, build_dir, "etc"),
                 "-s",
                 "etc/init.d-posix/rcS",
@@ -186,6 +197,7 @@ class Px4Runner(Runner):
         self.env["PX4_SIM_MODEL"] = model
         self.env["PX4_SIM_SPEED_FACTOR"] = str(speed_factor)
         self.debugger = debugger
+        self.px4_shutdown = os.path.join(workspace_dir, build_dir, "bin", "px4-shutdown.exe")
         self.clear_rootfs()
         self.create_rootfs()
 
@@ -206,6 +218,19 @@ class Px4Runner(Runner):
             self.args = [self.cmd] + self.args
             self.cmd = self.debugger
 
+    def stop(self) -> int:
+        # Wine does not always free the ports of a px4.exe that is killed, and the next one then has
+        # no MAVLink link. So ask it to end. On Windows there is no such problem.
+        if sys.platform != "win32" and os.path.isfile(self.px4_shutdown) \
+                and self.stop_thread and self.process.poll() is None:
+            try:
+                subprocess.run(["wine", self.px4_shutdown], stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=10)
+                self.process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+        return super().stop()
+
     def clear_rootfs(self) -> None:
         rootfs_path = self.cwd
         if self.verbose:
@@ -215,7 +240,7 @@ class Px4Runner(Runner):
                 if item == 'log':
                     continue
                 path = os.path.join(rootfs_path, item)
-                if os.path.isfile(path) or os.path.islink(path):
+                if os.path.isfile(path) or os.path.islink(path) or is_junction(path):
                     os.remove(path)
                 else:
                     shutil.rmtree(path)
