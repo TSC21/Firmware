@@ -579,6 +579,35 @@ protected:
 	Fd port;
 };
 
+TEST_F(WindowsPort, StartsAsANewTerminal)
+{
+	// GIVEN: a port that another program has left with 7 bits, even parity and flow control
+	port.reset();
+	const HANDLE other = CreateFileA(("\\\\.\\" + std::string(name)).c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0,
+					 nullptr);
+	ASSERT_NE(other, INVALID_HANDLE_VALUE) << GetLastError();
+	DCB settings{};
+	settings.DCBlength = sizeof(settings);
+	EXPECT_TRUE(GetCommState(other, &settings));
+	settings.ByteSize = 7;
+	settings.Parity = EVENPARITY;
+	settings.fParity = TRUE;
+	settings.fOutxCtsFlow = TRUE;
+	settings.fOutX = TRUE;
+	settings.fInX = TRUE;
+	EXPECT_TRUE(SetCommState(other, &settings)) << GetLastError();
+	CloseHandle(other);
+
+	// WHEN: it is opened, as by mavlink, which then sets the speed only
+	port.reset(open(name, O_RDWR | O_NOCTTY));
+	termios state{};
+	EXPECT_EQ(tcgetattr(port, &state), 0);
+
+	// THEN: each byte arrives as it is
+	EXPECT_EQ(state.c_cflag & static_cast<tcflag_t>(CSIZE | PARENB | CSTOPB | CRTSCTS), static_cast<tcflag_t>(CS8));
+	EXPECT_EQ(state.c_iflag & static_cast<tcflag_t>(IXON | IXOFF), 0u);
+}
+
 TEST_F(WindowsPort, HasRoomAgainWhenTheOutputIsSent)
 {
 	// GIVEN: a port that takes no more for the moment
