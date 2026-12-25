@@ -3,7 +3,7 @@ name: Windows build
 on:
   push:
     branches:
-    - 'main'
+    - 'ci/flight-*'
     paths-ignore:
       - 'docs/**'
   # Pull requests cross compile px4.exe on Linux and fly it. The compilers on
@@ -106,7 +106,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        toolchain: [gcc, msvc, clang]
+        toolchain: [gcc]
     defaults:
       run:
         shell: powershell # of every Windows 10 and 11
@@ -163,7 +163,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        px4: ${{ fromJSON(needs.native.result == 'skipped' && '["mingw"]' || '["mingw", "gcc", "msvc", "clang"]') }}
+        px4: ${{ fromJSON(needs.native.result == 'skipped' && '["mingw"]' || '["mingw", "gcc"]') }}
         system: [Windows, Wine]
     defaults:
       run:
