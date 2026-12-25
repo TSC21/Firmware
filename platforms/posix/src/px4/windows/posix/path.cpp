@@ -63,10 +63,10 @@ namespace
 {
 
 /** The longest name of a file on NTFS, in UTF-16 units. */
-constexpr size_t kLongestName = 255;
+constexpr size_t LONGEST_NAME = 255;
 
 /** SetCurrentDirectoryW() takes no more, and in a longer one CreateProcessW() fails. */
-constexpr size_t kLongestFolder = MAX_PATH - 2;
+constexpr size_t LONGEST_DIRECTORY = MAX_PATH - 2;
 
 bool is_separator(wchar_t c) { return c == L'/' || c == L'\\'; }
 
@@ -407,7 +407,7 @@ bool translate(int folder, const char *path, Path &result, Purpose purpose)
 			continue;
 		}
 
-		if (length > kLongestName) {
+		if (length > LONGEST_NAME) {
 			errno = ENAMETOOLONG;
 			return false;
 		}
@@ -447,9 +447,9 @@ int fail_path(const std::wstring &name, DWORD error)
 
 bool is_worth_another_try(int attempt)
 {
-	constexpr int kAttempts = 11;
+	constexpr int ATTEMPTS = 11;
 
-	if (GetLastError() != ERROR_SHARING_VIOLATION || attempt >= kAttempts) {
+	if (GetLastError() != ERROR_SHARING_VIOLATION || attempt >= ATTEMPTS) {
 		return false;
 	}
 
@@ -462,7 +462,7 @@ Handle open_existing(const std::wstring &name, DWORD access, bool follow_link)
 	const DWORD flags = FILE_FLAG_BACKUP_SEMANTICS | (follow_link ? 0 : FILE_FLAG_OPEN_REPARSE_POINT);
 
 	for (int attempt = 0; ; attempt++) {
-		const HANDLE handle = CreateFileW(name.c_str(), access, kShareAll, nullptr,
+		const HANDLE handle = CreateFileW(name.c_str(), access, SHARE_ALL, nullptr,
 						  OPEN_EXISTING, flags, nullptr);
 
 		if (handle == INVALID_HANDLE_VALUE && GetLastError() == ERROR_ACCESS_DENIED && (access & FILE_WRITE_ATTRIBUTES) && is_wine()) {
@@ -484,7 +484,7 @@ Handle reopen(HANDLE handle, DWORD access)
 		return open_existing(final_name(handle), access, false);
 	}
 
-	return Handle(ReOpenFile(handle, access, kShareAll, FILE_FLAG_BACKUP_SEMANTICS));
+	return Handle(ReOpenFile(handle, access, SHARE_ALL, FILE_FLAG_BACKUP_SEMANTICS));
 }
 
 std::wstring final_name(HANDLE handle)
@@ -526,7 +526,7 @@ static int change_folder(const std::wstring &name, HANDLE folder)
 	}
 
 	const std::wstring plain = without_prefix(real);
-	return plain.size() > kLongestFolder ? fail(ENAMETOOLONG) : SetCurrentDirectoryW(plain.c_str()) ? 0 : fail_windows();
+	return plain.size() > LONGEST_DIRECTORY ? fail(ENAMETOOLONG) : SetCurrentDirectoryW(plain.c_str()) ? 0 : fail_windows();
 }
 
 int px4_posix_chdir(const char *path)

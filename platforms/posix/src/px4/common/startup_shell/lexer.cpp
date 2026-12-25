@@ -46,7 +46,7 @@ namespace px4_shell
 namespace
 {
 
-constexpr int maximum_depth{100}; // more than any script needs, less than the stack of a thread can take
+constexpr int MAX_DEPTH{100}; // more than any script needs, less than the stack of a thread can take
 
 // Like those of <ctype.h> in the POSIX locale, whatever the locale of the process is
 bool is_blank(int c) { return c == ' ' || c == '\t'; }
@@ -62,10 +62,10 @@ bool is_one_of(int c, const std::string &characters)
 bool is_special_parameter(int c) { return is_one_of(c, "@*#?-$!"); }
 
 // The characters for which a backslash has a meaning in different kinds of quoted text (XCU 2.2.3)
-constexpr char in_quotes[] = "$`\\\"";
-constexpr char in_braces[] = "$`\\\"}";
-constexpr char in_document[] = "$`\\";
-constexpr const char *not_quoted = nullptr;
+constexpr char IN_QUOTES[] = "$`\\\"";
+constexpr char IN_BRACES[] = "$`\\\"}";
+constexpr char IN_DOCUMENT[] = "$`\\";
+constexpr const char *NOT_QUOTED = nullptr;
 
 bool is_operator(const std::string &text)
 {
@@ -125,7 +125,7 @@ void Lexer::fail(const std::string &message, bool unsupported, int at_line)
 
 void Lexer::limit_depth()
 {
-	if (_depth > maximum_depth) { fail("nesting deeper than " + std::to_string(maximum_depth) + " levels", true); }
+	if (_depth > MAX_DEPTH) { fail("nesting deeper than " + std::to_string(MAX_DEPTH) + " levels", true); }
 }
 
 int Lexer::line() const
@@ -160,14 +160,14 @@ int Lexer::peek(bool raw)
 		}
 	}
 
-	return end_of_text;
+	return END_OF_TEXT;
 }
 
 int Lexer::next(bool raw)
 {
 	const int c = peek(raw);
 
-	if (c != end_of_text) {
+	if (c != END_OF_TEXT) {
 		++_sources.back().position;
 		_sources.back().line += c == '\n';
 	}
@@ -189,7 +189,7 @@ Token Lexer::read_token(bool delimiter)
 	while (is_blank(peek())) { next(); }
 
 	if (peek() == '#') {
-		while (peek(true) != '\n' && peek(true) != end_of_text) { next(true); }
+		while (peek(true) != '\n' && peek(true) != END_OF_TEXT) { next(true); }
 	}
 
 	const int c = peek();
@@ -197,7 +197,7 @@ Token Lexer::read_token(bool delimiter)
 	token.aliases = _sources.back().aliases;
 	token.after_alias = _after_alias;
 
-	if (c == end_of_text || c == '\n') {
+	if (c == END_OF_TEXT || c == '\n') {
 		next();
 		read_documents();
 		token.type = c == '\n' ? Token::Type::Newline : Token::Type::End;
@@ -207,12 +207,12 @@ Token Lexer::read_token(bool delimiter)
 
 		do {
 			token.text += char(next());
-		} while (peek() != end_of_text && is_operator(token.text + char(peek())));
+		} while (peek() != END_OF_TEXT && is_operator(token.text + char(peek())));
 
 	} else {
 		token.type = Token::Type::Text;
 		_delimiter = delimiter;
-		read_text(token.word, end_of_word, not_quoted);
+		read_text(token.word, END_OF_WORD, NOT_QUOTED);
 		_delimiter = false;
 
 		if (token.word.size() == 1 && token.word[0].type == Part::Type::Text && !token.word[0].quoted) {
@@ -234,16 +234,16 @@ void Lexer::read_documents()
 		std::string text;
 		const int first_line = line();
 
-		for (int c = 0; c != end_of_text;) {
+		for (int c = 0; c != END_OF_TEXT;) {
 			std::string content;
 
 			while (document.strip_tabs && peek(document.quoted) == '\t') { next(); }
 
-			while ((c = next(document.quoted)) != '\n' && c != end_of_text) {
+			while ((c = next(document.quoted)) != '\n' && c != END_OF_TEXT) {
 				content += char(c);
 
 				// What follows a backslash cannot start the joining of two lines
-				if (c == '\\' && !document.quoted && peek(true) != end_of_text) { content += char(next(true)); }
+				if (c == '\\' && !document.quoted && peek(true) != END_OF_TEXT) { content += char(next(true)); }
 			}
 
 			if (content == document.delimiter) { break; }
@@ -267,7 +267,7 @@ void Lexer::read_documents()
 Word Lexer::read_document()
 {
 	Word word;
-	read_text(word, end_of_text, in_document);
+	read_text(word, END_OF_TEXT, IN_DOCUMENT);
 	return word;
 }
 
@@ -285,33 +285,33 @@ void Lexer::read_text(Word &word, int end, const char *escapes)
 	for (int parentheses = 0;;) {
 		const int c = peek();
 
-		if (c == end_of_text) {
+		if (c == END_OF_TEXT) {
 			if (end >= 0) { fail(std::string("missing ") + char(end)); }
 
 			return;
 		}
 
-		if (parentheses == 0 && (c == end || (end == end_of_word && is_one_of(c, " \t\n&|;()<>")))) { return; }
+		if (parentheses == 0 && (c == end || (end == END_OF_WORD && is_one_of(c, " \t\n&|;()<>")))) { return; }
 
 		next();
 
 		if (c == '\\') {
 			const int escaped = peek(true);
-			const bool is_escape = escaped != end_of_text && (!quoted || is_one_of(escaped, escapes));
+			const bool is_escape = escaped != END_OF_TEXT && (!quoted || is_one_of(escaped, escapes));
 			add_text(word, is_escape ? next(true) : c, true);
 
 		} else if (c == '\'' && !quoted) {
 			std::string text;
 
-			while (peek(true) != '\'' && peek(true) != end_of_text) { text += char(next(true)); }
+			while (peek(true) != '\'' && peek(true) != END_OF_TEXT) { text += char(next(true)); }
 
-			if (next(true) == end_of_text) { fail("missing '"); }
+			if (next(true) == END_OF_TEXT) { fail("missing '"); }
 
 			add_text(word, text, true);
 
 		} else if (c == '"' && (!quoted || end == '}')) {
 			const size_t parts = word.size();
-			read_text(word, '"', end == '}' ? in_braces : in_quotes);
+			read_text(word, '"', end == '}' ? IN_BRACES : IN_QUOTES);
 			next();
 
 			// "" is an empty argument, but "$@" none if there are no positional parameters
@@ -348,7 +348,7 @@ void Lexer::read_dollar(Word &word, bool quoted)
 		if (peek() == '(') {
 			next();
 			part.type = Part::Type::Arithmetic;
-			read_text(part.word, ')', in_document);
+			read_text(part.word, ')', IN_DOCUMENT);
 			next();
 
 			if (next() != ')') { fail("missing ))"); }
@@ -426,7 +426,7 @@ void Lexer::read_braces(Part &part)
 
 	if (c != '}') {
 		// Quotes around ${name#pattern} do not apply to the pattern
-		read_text(part.word, '}', part.quoted && !is_one_of(part.operation, "#%") ? in_braces : not_quoted);
+		read_text(part.word, '}', part.quoted && !is_one_of(part.operation, "#%") ? IN_BRACES : NOT_QUOTED);
 		next();
 	}
 }
@@ -437,7 +437,7 @@ void Lexer::read_backquotes(Word &word, bool quoted)
 	const int first_line = line();
 
 	for (int c = next(); c != '`'; c = next()) {
-		if (c == end_of_text) {
+		if (c == END_OF_TEXT) {
 			fail("missing `");
 			return;
 		}

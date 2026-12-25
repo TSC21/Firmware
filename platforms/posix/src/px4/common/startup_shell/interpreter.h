@@ -244,27 +244,27 @@ private:
 	std::vector<std::shared_ptr<Job>> _jobs; ///< that this environment has started
 };
 
-constexpr int stopped = 128 + 2; // the exit status of a shell that SIGINT has ended
+constexpr int STOPPED = 128 + 2; // the exit status of a shell that SIGINT has ended
 
 #ifdef _WIN32
-constexpr bool on_windows = true;
+constexpr bool ON_WINDOWS = true;
 #else
-constexpr bool on_windows = false;
+constexpr bool ON_WINDOWS = false;
 #endif
 
 /** On Windows, paths can start with a drive ("C:/") and names can be separated by a backslash. */
-bool is_absolute(const std::string &path, bool windows = on_windows);
+bool is_absolute(const std::string &path, bool windows = ON_WINDOWS);
 
 /** The path of a name in a folder. */
 std::string join_path(const std::string &folder, const std::string &name);
 
 /** The folders in PATH. On Windows, a semicolon separates them too, and a colon can belong to a drive. */
-Words split_path(const std::string &list, bool windows = on_windows);
+Words split_path(const std::string &list, bool windows = ON_WINDOWS);
 
 /** PATH as programs expect it: on Windows with semicolons only. */
-std::string native_path(const std::string &list, bool windows = on_windows);
+std::string native_path(const std::string &list, bool windows = ON_WINDOWS);
 
 /** The text of a file. On Windows, Git and editors can put a carriage return at the end of each line. */
-std::string script_text(std::string text, bool windows = on_windows);
+std::string script_text(std::string text, bool windows = ON_WINDOWS);
 
 } // namespace px4_shell

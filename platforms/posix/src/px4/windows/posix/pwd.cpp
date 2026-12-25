@@ -266,12 +266,12 @@ Sid group_with(gid_t gid)
 	return gid == own_group().id() ? own_group() : own_user().neighbour(gid);
 }
 
-constexpr size_t kTextSize = 2048; // names of accounts and the folder of a profile have at most 260 UTF-16 units each
+constexpr size_t TEXT_SIZE = 2048; // names of accounts and the folder of a profile have at most 260 UTF-16 units each
 
 // The results of the functions without _r, which the next call overwrites
-char user_texts[kTextSize];
-char login_text[kTextSize];
-char group_texts[kTextSize];
+char user_texts[TEXT_SIZE];
+char login_text[TEXT_SIZE];
+char group_texts[TEXT_SIZE];
 struct passwd user_entry;
 struct group group_entry;
 
@@ -304,28 +304,28 @@ int px4_posix_getgrgid_r(gid_t gid, struct group *entry, char *buffer, size_t si
 struct passwd *px4_posix_getpwnam(const char *name)
 {
 	struct passwd *result;
-	px4_posix_getpwnam_r(name, &user_entry, user_texts, kTextSize, &result);
+	px4_posix_getpwnam_r(name, &user_entry, user_texts, TEXT_SIZE, &result);
 	return result;
 }
 
 struct passwd *px4_posix_getpwuid(uid_t uid)
 {
 	struct passwd *result;
-	px4_posix_getpwuid_r(uid, &user_entry, user_texts, kTextSize, &result);
+	px4_posix_getpwuid_r(uid, &user_entry, user_texts, TEXT_SIZE, &result);
 	return result;
 }
 
 struct group *px4_posix_getgrnam(const char *name)
 {
 	struct group *result;
-	px4_posix_getgrnam_r(name, &group_entry, group_texts, kTextSize, &result);
+	px4_posix_getgrnam_r(name, &group_entry, group_texts, TEXT_SIZE, &result);
 	return result;
 }
 
 struct group *px4_posix_getgrgid(gid_t gid)
 {
 	struct group *result;
-	px4_posix_getgrgid_r(gid, &group_entry, group_texts, kTextSize, &result);
+	px4_posix_getgrgid_r(gid, &group_entry, group_texts, TEXT_SIZE, &result);
 	return result;
 }
 
@@ -363,6 +363,6 @@ int px4_posix_getlogin_r(char *buffer, size_t size)
 
 char *px4_posix_getlogin(void)
 {
-	px4_posix_getlogin_r(login_text, kTextSize);
+	px4_posix_getlogin_r(login_text, TEXT_SIZE);
 	return login_text;
 }

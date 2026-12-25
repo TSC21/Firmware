@@ -59,9 +59,9 @@ namespace px4_shell
 namespace
 {
 
-constexpr int maximum_depth{200}; // of commands in each other. A function that calls itself uses two or more levels
+constexpr int MAX_DEPTH{200}; // of commands in each other. A function that calls itself uses two or more levels
 
-constexpr int cannot_write{128 + 13}; // the exit status of a command that SIGPIPE has ended
+constexpr int CANNOT_WRITE{128 + 13}; // the exit status of a command that SIGPIPE has ended
 
 bool write_all(int descriptor, const std::string &text)
 {
@@ -248,7 +248,7 @@ int Interpreter::execute(const Command &command)
 {
 	const Nesting nesting(_depth);
 
-	if (_depth > maximum_depth) { return unsupported("more than " + std::to_string(maximum_depth) + " commands in each other"); }
+	if (_depth > MAX_DEPTH) { return unsupported("more than " + std::to_string(MAX_DEPTH) + " commands in each other"); }
 
 	if (!goes_on()) { return environment.status; }
 
@@ -278,7 +278,7 @@ bool Interpreter::goes_on()
 {
 	if (_session.has_to_end()) {
 		flow = Flow::Exit;
-		environment.status = stopped;
+		environment.status = STOPPED;
 	}
 
 	return flow == Flow::Next;
@@ -627,9 +627,9 @@ int Interpreter::call(const Function &function, const Words &words)
 /** The path of a program, which is empty if there is none in PATH. */
 std::string Interpreter::find_program(const std::string &name)
 {
-	const bool is_path = name.find_first_of(on_windows ? "/\\" : "/") != std::string::npos;
+	const bool is_path = name.find_first_of(ON_WINDOWS ? "/\\" : "/") != std::string::npos;
 	const std::string program = is_path ? path(name) : find_in_path(name, X_OK);
-	const bool can_have_suffix = on_windows && name.find(".exe") == std::string::npos;
+	const bool can_have_suffix = ON_WINDOWS && name.find(".exe") == std::string::npos;
 	return can_have_suffix && access(program.c_str(), X_OK) != 0 ? find_program(name + ".exe") : program;
 }
 
@@ -963,7 +963,7 @@ void Interpreter::print(const std::string &text)
 	if (errno == EPIPE && _in_subshell) {
 		// What the signal does to a process
 		flow = Flow::Exit;
-		environment.status = cannot_write;
+		environment.status = CANNOT_WRITE;
 	}
 }
 

@@ -158,7 +158,7 @@ public:
 				++i;
 
 			} else if (text.compare(i, 2, "\\(") == 0 && text[i + 2] != '^' && !has_open_group()) {
-				_groups.push_back({_elements.size(), open});
+				_groups.push_back({_elements.size(), OPEN});
 				can_repeat = false;
 				i += 2;
 
@@ -167,7 +167,7 @@ public:
 				can_repeat = false;
 				i += 2;
 
-			} else if (_elements.size() < maximum_elements && read_characters(text, i, characters)) {
+			} else if (_elements.size() < MAX_ELEMENTS && read_characters(text, i, characters)) {
 				_elements.push_back({characters, false});
 				can_repeat = true;
 
@@ -208,8 +208,8 @@ public:
 	size_t groups() const { return _groups.size(); }
 
 private:
-	static constexpr size_t open{std::string::npos};
-	static constexpr size_t maximum_elements{500}; // because match() calls itself for each
+	static constexpr size_t OPEN{std::string::npos};
+	static constexpr size_t MAX_ELEMENTS{500}; // because match() calls itself for each
 
 	struct Element {
 		std::bitset<256> characters;    ///< any of them matches
@@ -222,7 +222,7 @@ private:
 		size_t end;
 	};
 
-	bool has_open_group() const { return !_groups.empty() && _groups.back().end == open; }
+	bool has_open_group() const { return !_groups.empty() && _groups.back().end == OPEN; }
 
 	/** Reads what matches one character. Returns false if this class does not know it or the standard does not define it. */
 	static bool read_characters(const std::string &text, size_t &i, std::bitset<256> &characters)

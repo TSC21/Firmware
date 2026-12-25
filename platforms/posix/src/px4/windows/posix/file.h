@@ -77,11 +77,11 @@ private:
 
 // The layer locks bytes so far behind the end of any file that nobody reads or writes there. See file_lock.cpp
 
-constexpr off_t kRecords = off_t{1} << 62; ///< where the locks of fcntl() begin
-constexpr off_t kGuard = kRecords - 1;     ///< for every operation on those
-constexpr off_t kWholeFile = kRecords - 2; ///< the lock of flock()
-constexpr off_t kAppendGuard = kRecords - 3;
-constexpr off_t kOwners = off_t{1} << 61;  ///< one for each process that has locks of fcntl()
+constexpr off_t RECORDS = off_t{1} << 62;  ///< where the locks of fcntl() begin
+constexpr off_t GUARD_BYTE = RECORDS - 1;  ///< for every operation on those
+constexpr off_t WHOLE_FILE = RECORDS - 2;  ///< the lock of flock()
+constexpr off_t APPEND_GUARD_BYTE = RECORDS - 3;
+constexpr off_t OWNERS = off_t{1} << 61;   ///< one for each process that has locks of fcntl()
 
 /** An entry of a folder. */
 struct Entry {

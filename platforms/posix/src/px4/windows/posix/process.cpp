@@ -93,10 +93,10 @@ namespace
 // The descriptors of a child
 
 /** What the runtime of a child learns about a descriptor: <corecrt_internal_lowio.h> has these values. */
-constexpr unsigned char kOpen = 0x01;
-constexpr unsigned char kPipe = 0x08;
-constexpr unsigned char kAppend = 0x20;
-constexpr unsigned char kDevice = 0x40;
+constexpr unsigned char OPEN_FLAG = 0x01;
+constexpr unsigned char PIPE_FLAG = 0x08;
+constexpr unsigned char APPEND_FLAG = 0x20;
+constexpr unsigned char DEVICE_FLAG = 0x40;
 
 class Descriptors
 {
@@ -252,8 +252,8 @@ std::vector<char> Descriptors::block() const
 
 		if (value != INVALID_HANDLE_VALUE) {
 			const DWORD type = GetFileType(value);
-			flags[fd] = static_cast<char>(kOpen | (type == FILE_TYPE_PIPE ? kPipe : type == FILE_TYPE_CHAR ? kDevice : 0)
-						      | (_entries.at(fd).object->flags & O_APPEND ? kAppend : 0));
+			flags[fd] = static_cast<char>(OPEN_FLAG | (type == FILE_TYPE_PIPE ? PIPE_FLAG : type == FILE_TYPE_CHAR ? DEVICE_FLAG : 0)
+						      | (_entries.at(fd).object->flags & O_APPEND ? APPEND_FLAG : 0));
 		}
 	}
 
