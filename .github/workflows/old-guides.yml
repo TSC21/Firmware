@@ -1,0 +1,42 @@
+name: Old Windows guides
+
+# Fork only. Follows the Cygwin pages of the developer guide word for word, and tries current versions of the same tools.
+
+on:
+  push:
+    branches: ['ci/old-guides-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  today:
+    name: msys2 ${{ matrix.target }}
+    runs-on: windows-2022
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix: {target: [px4_fmu-v5x_default, px4_fmu-v6x_default]}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - name: ARM GCC 13.3 for Windows
+        if: matrix.target != 'sitl'
+        shell: bash
+        run: |
+          curl -sSL -o /c/gcc-arm.zip https://developer.arm.com/-/media/Files/downloads/gnu/13.3.rel1/binrel/arm-gnu-toolchain-13.3.rel1-mingw-w64-i686-arm-none-eabi.zip
+          ls -la /c/gcc-arm.zip; sha256sum /c/gcc-arm.zip; mkdir -p /c/gcc-arm; cd /c/gcc-arm; 7z x -y /c/gcc-arm.zip > /dev/null; ls; [ -d bin ] || { mv */* .; ls; }
+      - name: Build in MSYS2 (part of the runner image)
+        shell: cmd
+        run: |
+          set MSYSTEM=MSYS
+          set CHERE_INVOKING=1
+          C:\msys64\usr\bin\bash.exe --login ./og/msys.sh ${{ matrix.target }}
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "msys2-${{ matrix.target }}", path: 'C:\og', if-no-files-found: ignore, retention-days: 2}
+
