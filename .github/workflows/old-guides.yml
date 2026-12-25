@@ -1,0 +1,73 @@
+name: Old Windows guides
+
+# Fork only. Follows the Cygwin pages of the developer guide word for word, and tries current versions of the same tools.
+
+on:
+  push:
+    branches: ['ci/old-guides-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  today:
+    name: today ${{ matrix.target }}
+    runs-on: windows-2022
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix: {target: [sitl, px4_fmu-v5x_default, px4_fmu-v6x_default]}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - name: Current Cygwin
+        shell: cmd
+        timeout-minutes: 15
+        run: |
+          curl -sSL -o C:\setup.exe https://cygwin.com/setup-x86_64.exe
+          set P=cmake,gcc-g++,gdb,git,make,ninja,patch,xxd,unzip,zip,bc,wget,procps-ng,moreutils,astyle,rsync,libssl-devel,libcurl-devel
+          set P=%P%,python3,python312-devel,python312-pip,python312-setuptools,python312-wheel,python312-numpy,python312-jinja2,python312-lxml,python312-packaging,python312-cffi
+          echo %TIME%
+          C:\setup.exe -q -n -g -W -s https://mirrors.kernel.org/sourceware/cygwin/ -l C:\cygpkg -R C:\cygwin64 -P %P% > C:\cygsetup.log 2>&1
+          echo exit code %ERRORLEVEL% %TIME%
+          findstr /I /C:"not found" /C:"Unable" C:\cygsetup.log
+          C:\cygwin64\bin\bash --login -c "uname -a; du -sh / /cygdrive/c/cygpkg"
+      - name: ARM GCC 13.3 for Windows
+        if: matrix.target != 'sitl'
+        shell: bash
+        run: |
+          curl -sSL -o /c/gcc-arm.zip https://developer.arm.com/-/media/Files/downloads/gnu/13.3.rel1/binrel/arm-gnu-toolchain-13.3.rel1-mingw-w64-i686-arm-none-eabi.zip
+          ls -la /c/gcc-arm.zip; sha256sum /c/gcc-arm.zip; mkdir -p /c/gcc-arm; cd /c/gcc-arm; unzip -q /c/gcc-arm.zip; ls; [ -d bin ] || { mv */* .; ls; }
+      - name: Build
+        shell: cmd
+        run: |
+          set TOOLS=%CD%
+          set PATH=C:\cygwin64\bin;C:\gcc-arm\bin;C:\Windows\System32
+          for /f %%i in ('cygpath -u %TOOLS%') do set og=%%i/og
+          set CHERE_INVOKING=1
+          bash --login %og%/today.sh ${{ matrix.target }}
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: 'today-${{ matrix.target }}', path: 'C:\og', if-no-files-found: ignore}
+
+  rights:
+    name: Cygwin without administrator rights
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - name: A standard user installs Cygwin with -B
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://cygwin.com/setup-x86_64.exe -OutFile C:\Users\Public\setup.exe
+          $pw = ConvertTo-SecureString 'Pl4in-User-9!' -AsPlainText -Force
+          New-LocalUser dev -Password $pw | Out-Null; Add-LocalGroupMember Users dev
+          $c = New-Object PSCredential 'dev', $pw
+          $t = Get-Date
+          Start-Process -Credential $c -WorkingDirectory C:\Users\Public -FilePath cmd.exe -ArgumentList '/c mkdir C:\Users\Public\dev & C:\Users\Public\setup.exe -B -q -n -N -d -W -s https://mirrors.kernel.org/sourceware/cygwin/ -l C:\Users\Public\dev\pkg -R C:\Users\Public\dev\cygwin -P make,git > C:\Users\Public\dev\log.txt 2>&1 & C:\Users\Public\dev\cygwin\bin\bash --login -c "id; make --version" >> C:\Users\Public\dev\log.txt 2>&1'
+          foreach ($i in 1..60) { Start-Sleep 10; if ((Test-Path C:\Users\Public\dev\log.txt) -and (Select-String -Quiet 'GNU Make' C:\Users\Public\dev\log.txt)) { break } }
+          "$([int]((Get-Date) - $t).TotalSeconds) s"; Get-Content C:\Users\Public\dev\log.txt -Tail 15
+          if (-not (Select-String -Quiet 'GNU Make' C:\Users\Public\dev\log.txt)) { exit 1 }
