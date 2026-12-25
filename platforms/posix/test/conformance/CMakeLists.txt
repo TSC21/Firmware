@@ -116,6 +116,7 @@ foreach(topic
 		lock
 		mapping
 		math
+		misuse
 		mutex
 		name
 		netdb

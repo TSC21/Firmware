@@ -40,6 +40,7 @@
 #pragma once
 
 #include "conformance.h"
+#include "reference_gaps.h"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -47,6 +48,13 @@
 
 namespace conformance
 {
+
+/** How much too early the time limit of a socket may end. */
+#ifdef LACKS_EXACT_SOCKET_TIMES
+constexpr double kEarlyMs = 4;
+#else
+constexpr double kEarlyMs = 0;
+#endif
 
 inline sockaddr_in loopback(uint16_t port = 0)
 {

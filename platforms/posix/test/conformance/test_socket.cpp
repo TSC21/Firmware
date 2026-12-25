@@ -194,12 +194,6 @@ void reset_by_peer(conformance::TcpPair &pair)
 	wait_for(pair.second, POLLIN);
 }
 
-#ifdef LACKS_EXACT_SOCKET_TIMES
-constexpr double kEarlyMs = 4;
-#else
-constexpr double kEarlyMs = 0;
-#endif
-
 std::string receive(int fd, size_t size, int flags = 0)
 {
 	std::string data(size, '\0');
@@ -594,11 +588,11 @@ TEST(SocketTimeout, ReceivingGivesUpAfterTheTimeButNeverBefore)
 		char data[4];
 		const Stopwatch recv_time;
 		EXPECT_ERRNO(recv(fd, data, sizeof(data), 0), {EAGAIN, EWOULDBLOCK});
-		EXPECT_GE(recv_time.ms(), 50 - kEarlyMs);
+		EXPECT_GE(recv_time.ms(), 50 - conformance::kEarlyMs);
 		EXPECT_LT(recv_time.ms(), 2000);
 		const Stopwatch read_time;
 		EXPECT_ERRNO(read(fd, data, sizeof(data)), {EAGAIN, EWOULDBLOCK});
-		EXPECT_GE(read_time.ms(), 50 - kEarlyMs);
+		EXPECT_GE(read_time.ms(), 50 - conformance::kEarlyMs);
 		EXPECT_LT(read_time.ms(), 2000);
 	}
 
@@ -649,7 +643,7 @@ TEST(SocketTimeout, SendingGivesUpWhenTheBufferStaysFull)
 	// THEN: the call returns with the error after the time
 	EXPECT_EQ(sent, -1);
 	EXPECT_TRUE(errno == EAGAIN || errno == EWOULDBLOCK) << strerror(errno);
-	EXPECT_GE(time.ms(), 50 - kEarlyMs);
+	EXPECT_GE(time.ms(), 50 - conformance::kEarlyMs);
 	EXPECT_LT(time.ms(), 2000);
 }
 

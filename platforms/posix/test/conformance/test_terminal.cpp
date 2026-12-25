@@ -42,6 +42,8 @@
 #include "terminals.h"
 
 #include <poll.h>
+#include <pthread.h>
+#include <signal.h>
 #include <sys/ioctl.h>
 
 #include <numeric>
@@ -357,4 +359,131 @@ TEST_F(Terminal, OutputCanBeDrainedAndSuspended)
 	EXPECT_EQ(write(port(), "more", 4), 4);
 	EXPECT_EQ(receive(_peer, 4), "more");
 	EXPECT_ERRNO(tcflow(port(), 77), EINVAL);
+}
+
+TEST_F(Terminal, ALineToAModemWorksOrDoesNotExist)
+{
+	// GIVEN: a serial port, or a pseudo terminal, which has no lines
+	int lines = 0;
+	const bool has_lines = ioctl(port(), TIOCMGET, &lines) == 0;
+
+	for (unsigned long request : {static_cast<unsigned long>(TIOCMBIC), static_cast<unsigned long>(TIOCMBIS), static_cast<unsigned long>(TIOCMSET)}) {
+		// WHEN: a line is switched. THEN: it can be read back
+		int wanted = TIOCM_DTR;
+		const int result = ioctl(port(), request, &wanted);
+
+		if (has_lines) {
+			EXPECT_EQ(result, 0) << strerror(errno);
+			EXPECT_EQ(ioctl(port(), TIOCMGET, &lines), 0);
+			EXPECT_EQ((lines & TIOCM_DTR) != 0, request != static_cast<unsigned long>(TIOCMBIC));
+		}
+	}
+
+	// THEN: the other requests of a terminal are answered
+	int waiting = -1;
+	winsize size{};
+	EXPECT_EQ(ioctl(port(), TIOCOUTQ, &waiting), 0);
+	EXPECT_GE(waiting, 0);
+	EXPECT_EQ(ioctl(port(), TIOCGWINSZ, &size), 0);
+	EXPECT_TRUE(ioctl(port(), TIOCSWINSZ, &size) == 0 || errno == ENOTTY) << strerror(errno); // nobody knows what is connected
+	EXPECT_EQ(ioctl(port(), TIOCEXCL, nullptr), 0);
+	EXPECT_ERRNO(ioctl(port(), 0x7777, &waiting), {ENOTTY, EINVAL, ENXIO});
+
+	// THEN: a break is sent, or nothing happens
+	EXPECT_EQ(ioctl(port(), TIOCSBRK, nullptr), 0);
+	EXPECT_EQ(ioctl(port(), TIOCCBRK, nullptr), 0);
+
+#ifndef LACKS_TCFLOW_CHARACTERS
+	// THEN: the other side can be asked to stop and to go on, with a character for each
+	EXPECT_EQ(tcflow(port(), TCIOFF), 0);
+	EXPECT_EQ(receive(_peer, 1).size(), 1u);
+	EXPECT_EQ(tcflow(port(), TCION), 0);
+	EXPECT_EQ(receive(_peer, 1).size(), 1u);
+#endif
+}
+
+TEST_F(Terminal, TheFormOfAByteIsASetting)
+{
+	// WHEN: two stop bits, seven data bits, a parity and flow control by lines are wanted
+	termios settings = settings_of(port());
+
+	for (tcflag_t form : {
+		     tcflag_t{CS8 | PARENB}, tcflag_t{CS7 | PARENB | PARODD}, tcflag_t{CS8 | CSTOPB | CRTSCTS},
+#ifdef CMSPAR
+		     tcflag_t {CS8 | PARENB | CMSPAR}, tcflag_t {CS8 | PARENB | CMSPAR | PARODD},
+#endif
+		     tcflag_t {CS8}
+	     }) {
+		settings.c_cflag = (settings.c_cflag & ~tcflag_t(CSIZE | PARENB | PARODD | CSTOPB | CRTSCTS)) | form;
+		const int result = tcsetattr(port(), TCSANOW, &settings);
+
+		// THEN: they are in effect, or the hardware refuses them, or a pseudo terminal keeps what it has
+		EXPECT_TRUE(result == 0 || errno == EINVAL) << strerror(errno);
+		EXPECT_TRUE(settings_of(port()).c_cflag & CREAD);
+	}
+
+	// WHEN: the speed is one that no table has
+	if (cfsetospeed(&settings, 12345) == 0) {
+		const int odd = tcsetattr(port(), TCSANOW, &settings);
+		EXPECT_TRUE(odd == 0 || errno == EINVAL) << strerror(errno);
+	}
+
+	// WHEN: the line is hung up
+	EXPECT_EQ(cfsetospeed(&settings, B0), 0);
+	const int result = tcsetattr(port(), TCSANOW, &settings);
+	EXPECT_TRUE(result == 0 || errno == ENOTTY || errno == EIO || errno == ENOTSUP) << strerror(errno); // a pseudo terminal has no line
+	EXPECT_EQ(cfsetospeed(&settings, B115200), 0);
+	EXPECT_EQ(cfsetispeed(&settings, B115200), 0);
+	EXPECT_EQ(tcsetattr(port(), TCSANOW, &settings), 0);
+}
+
+TEST_F(Terminal, ASignalEndsAWaitForTheOutput)
+{
+	// GIVEN: output that nobody reads
+	EXPECT_GT(conformance::fill(port()), 0u);
+	struct sigaction action {}, saved;
+	action.sa_handler = [](int) {};
+	EXPECT_EQ(sigaction(SIGUSR1, &action, &saved), 0);
+	const pthread_t self = pthread_self();
+	const termios settings = settings_of(port());
+
+	for (bool with_settings : {false, true}) {
+		std::thread other([&] {
+			std::this_thread::sleep_for(std::chrono::milliseconds(50));
+			pthread_kill(self, SIGUSR1);
+		});
+
+		// THEN: the wait ends with the signal, or there is no wait because the system has the output
+		const int result = with_settings ? tcsetattr(port(), TCSADRAIN, &settings) : tcdrain(port());
+		EXPECT_TRUE(result == 0 || errno == EINTR) << strerror(errno);
+		other.join();
+	}
+
+	EXPECT_EQ(sigaction(SIGUSR1, &saved, nullptr), 0);
+
+	// WHEN: the other side reads
+	std::thread reader([&] {
+		char data[4096];
+		pollfd entry{_peer, POLLIN, 0};
+
+		while (poll(&entry, 1, 300) == 1 && read(_peer, data, sizeof(data)) > 0) {}
+	});
+
+	// THEN: the wait ends by itself
+	EXPECT_EQ(tcdrain(port()), 0);
+	reader.join();
+}
+
+TEST_F(Terminal, CloseEndsAlthoughNobodyReads)
+{
+	// GIVEN: a port that takes no more output, because the other side does not read
+	termios settings = settings_of(port());
+	EXPECT_EQ(cfsetospeed(&settings, B115200), 0);
+	EXPECT_EQ(tcsetattr(port(), TCSANOW, &settings), 0);
+	EXPECT_GT(conformance::fill(port()), 0u);
+
+	// WHEN: it is closed. THEN: that takes a limited time, as with a cable that is pulled
+	const Stopwatch time;
+	_pair.port.reset();
+	EXPECT_LT(time.seconds(), 10);
 }

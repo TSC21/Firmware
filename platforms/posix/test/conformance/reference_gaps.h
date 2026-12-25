@@ -76,6 +76,7 @@
 #define LACKS_SEM_CLOCKWAIT
 #define LACKS_SIG2STR
 #define LACKS_SIOCGIFCONF_SIZE
+#define LACKS_SIOCGIFINDEX
 #define LACKS_SO_DOMAIN
 #define LACKS_SOCK_FLAGS
 #define LACKS_SPIN_LOCKS
@@ -99,6 +100,7 @@
 #define LACKS_CANONNAME_OF_NUMBER   // a numeric address has no canonical name
 #define LACKS_COND_WAIT_EPERM       // waiting without the mutex fails with EINVAL
 #define LACKS_EMPTY_NEEDLE          // memmem() does not find a sequence without bytes
+#define LACKS_EPIPE_WITHOUT_READER  // sending succeeds although the peer has shut down its receiving side
 #define LACKS_EXACT_GUARD_SIZE      // pthread_attr_getguardsize() returns the size rounded to pages
 #define LACKS_FCNTL_EINVAL          // an unknown command for a pipe fails with EBADF
 #define LACKS_FILENO_EBADF          // fileno() leaves errno alone for a stream without a descriptor
@@ -106,6 +108,7 @@
 #define LACKS_FSYNC_EINVAL          // flushing a pipe fails with ENOTSUP
 #define LACKS_FULL_BUFFER_ERROR     // a stream of fmemopen() that is full reports no error number
 #define LACKS_HANGUP_WAKEUP         // a poll() that is waiting for POLLHUP only misses one now and then
+#define LACKS_HANGUP_WITHOUT_PEER   // poll() waits on a UNIX socket that is not connected
 #define LACKS_HOURS_BEFORE_MIDNIGHT // a rule for summer time with a negative hour means UTC
 #define LACKS_LARGE_COUNTS          // read() refuses counts above INT_MAX
 #define LACKS_LETTER_CASE           // names that differ only in case are the same file
@@ -114,8 +117,10 @@
 #define LACKS_MKTIME_EOVERFLOW      // mktime() leaves errno when the date does not fit
 #define LACKS_NULL_RESOLUTION       // clock_getres() crashes without a place for the result
 #define LACKS_OPEN_CREAT_EISDIR     // a folder can be opened with O_CREAT
+#define LACKS_OPTION_LEVELS         // an option of TCP can be asked for on a UNIX socket
 #define LACKS_PENDING_CANCEL        // a request from the time when it was disabled is seen by few functions
 #define LACKS_POLLPRI               // urgent data of a TCP socket is not reported
+#define LACKS_POLL_OF_DEVICES       // poll() reports POLLNVAL for /dev/null
 #define LACKS_POLL_WITHOUT_EVENTS   // an entry with no events gets no POLLHUP or POLLNVAL either
 #define LACKS_POSIX_MADVISE_ERROR   // posix_madvise() returns -1 instead of the error
 #define LACKS_PSELECT_EINVAL        // a thousand million nanoseconds are taken as a second
@@ -124,13 +129,16 @@
 #define LACKS_RWLOCK_EBUSY          // a writer that tries its own lock gets EDEADLK
 #define LACKS_SCHEDULING_CHECKS     // any number is a policy and a priority
 #define LACKS_SC_MONOTONIC_CLOCK    // sysconf() denies the clock that is there
+#define LACKS_SENDTO_EISCONN        // an address for a connected UNIX socket is ignored
 #define LACKS_SEND_DONTWAIT         // sending waits for room in spite of MSG_DONTWAIT
+#define LACKS_SHARED_PORTS          // SO_REUSEADDR alone does not let two sockets share a port
 #define LACKS_SIGNAL_AFTER_CANCEL   // a cancelled waiter takes a signal away from the others
 #define LACKS_SIGNAL_SET_CHECKS     // any number is a signal for sigaddset(), sigdelset() and sigismember()
 #define LACKS_SO_ACCEPTCONN         // the option is defined, but asking for it fails
 #define LACKS_STRFTIME_ERANGE       // strftime() leaves errno when the text does not fit
 #define LACKS_STRFTIME_SIGN         // strftime() knows no flags
 #define LACKS_STRFTIME_WIDTHS       // strftime() knows no widths
+#define LACKS_TCFLOW_CHARACTERS     // tcflow() sends nothing in raw mode
 #define LACKS_UTIMENS_EINVAL        // a thousand million nanoseconds are accepted
 #define LACKS_WEEK_BASED_YEARS      // strptime() does not know %g and %G
 #define LACKS_ZOMBIE_THREADS        // pthread_kill() fails with ESRCH for a thread that has ended
