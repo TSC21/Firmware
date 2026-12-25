@@ -141,10 +141,6 @@ int main(int argc, char **argv)
 	int ret = PX4_OK;
 	int instance = 0;
 
-#ifdef __PX4_WINDOWS
-	px4_windows::convert_arguments(argc, argv);
-#endif
-
 	if (argc > 0) {
 		/* The executed binary name could start with a path, so strip it away */
 		const std::string full_binary_name = argv[0];
@@ -587,7 +583,7 @@ std::string get_absolute_binary_path(const std::string &argv0)
 	}
 
 #ifdef __PX4_WINDOWS
-	// absolute path that starts with a drive, see px4_windows::convert_arguments()
+	// absolute path that starts with a drive
 	return base;
 #else
 	// relative path

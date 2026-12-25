@@ -607,7 +607,7 @@ int status_of(const Child &child)
 /** waitpid() for a function of the layer that has started the child itself. Goes on after a signal. */
 int status_at_end(pid_t pid)
 {
-	int status;
+	int status = -1;
 
 	while (px4_posix_waitpid(pid, &status, 0) == -1) {
 		if (errno != EINTR) {

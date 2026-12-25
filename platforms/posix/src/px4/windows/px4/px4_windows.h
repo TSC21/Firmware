@@ -33,7 +33,7 @@
 /**
  * @file px4_windows.h
  *
- * What main() of px4 needs on Windows besides the POSIX layer.
+ * What common/main.cpp needs on Windows besides the POSIX layer.
  */
 
 #pragma once
@@ -43,12 +43,6 @@
 
 namespace px4_windows
 {
-
-/**
- * Gives the arguments of main() the form that they have on other systems: argv[0] is the path of the
- * program without .exe, here always the absolute one, and the server gets its paths with slashes.
- */
-void convert_arguments(int argc, char **argv);
 
 /**
  * Runs a startup script. Windows has no /bin/sh, so PX4 has a shell of its own that runs in this process.
