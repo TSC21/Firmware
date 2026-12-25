@@ -38,9 +38,9 @@
 #	that one dialect. Once every target exists, px4_msvc_translate_targets()
 #	rewrites the options of all of them (called from finalize.cmake).
 #
-#	clang-cl accepts every option of Clang behind /clang:, so it compiles with
-#	the same options as Clang elsewhere. cl.exe gets the equivalent where it has
-#	one, and nothing where it hasn't.
+#	Both get the equivalent where cl.exe has one: /O2 for -O3, /Od for -Og, /W4
+#	for -Wall. clang-cl also gets the warnings of Clang, and its -f and -m options
+#	behind /clang:. An option without an equivalent is dropped.
 #
 
 #=============================================================================

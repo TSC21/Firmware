@@ -39,8 +39,9 @@
 #					and clang --target=*-windows-msvc, which takes the options of GCC
 #   neither				MinGW-w64: GCC, or clang --target=*-windows-gnu
 
-# The generators get their file lists on the command line, which ends at 32767 characters. With a
-# longer path than this the longest one no longer fits.
+# Windows ends a command line after 32767 characters, and most programs a file name after 259. The
+# generators get lists of files on their command lines, and the build has file names of 200 characters
+# in its own directory. So the path of PX4 has to be short.
 set(PX4_WINDOWS_MAX_PATH_LENGTH 50)
 string(LENGTH "${PX4_SOURCE_DIR}" path_length)
 

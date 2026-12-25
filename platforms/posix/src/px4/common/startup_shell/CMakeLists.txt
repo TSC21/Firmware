@@ -31,8 +31,8 @@
 #
 ############################################################################
 
-# The shell for PX4 programs that cannot use /bin/sh. It does not depend on the rest of PX4. On Linux and macOS, px4 runs its
-# startup scripts with /bin/sh, so nothing but the tests needs this library there.
+# The shell for px4.exe and for PX4 as a library, which cannot use /bin/sh. It does not depend on the rest of PX4. On Linux
+# and macOS, px4 itself runs its startup scripts with /bin/sh.
 add_library(px4_shell STATIC
 	arithmetic.cpp
 	builtins.cpp
