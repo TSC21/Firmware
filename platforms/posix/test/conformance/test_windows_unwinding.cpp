@@ -234,7 +234,7 @@ TEST(WindowsUnwinding, AnExceptionRunsTheCleanupHandlersOnItsWay)
 	EXPECT_EQ(handled, 10);
 }
 
-TEST(WindowsUnwinding, HasTwoLimits)
+TEST(WindowsUnwinding, HasALimit)
 {
 	// WHEN: a std::thread ends itself with pthread_exit()
 	alive = 0;
@@ -242,8 +242,11 @@ TEST(WindowsUnwinding, HasTwoLimits)
 
 	// THEN: where the layer has not started it, nobody unwinds its stack
 	EXPECT_EQ(alive, std_thread_is_a_pthread ? 0 : 5);
+}
 
-	// WHEN: a thread is cancelled in a function that calls nothing but functions of C
+TEST(WindowsUnwinding, ReachesAFunctionThatCallsOnlyC)
+{
+	// GIVEN: a thread that waits in such a function. cl.exe and clang-cl need /EHs for it, as pthread.h says
 	static sem_t waits, never;
 	ASSERT_EQ(sem_init(&waits, 0, 0), 0);
 	ASSERT_EQ(sem_init(&never, 0, 0), 0);
@@ -256,13 +259,12 @@ TEST(WindowsUnwinding, HasTwoLimits)
 		return argument;
 	}, nullptr), 0);
 	EXPECT_EQ(sem_wait(&waits), 0);
+	EXPECT_EQ(alive, 1);
+
+	// WHEN: it is cancelled
 	EXPECT_EQ(pthread_cancel(thread), 0);
 	EXPECT_EQ(pthread_join(thread, nullptr), 0);
 
-	// THEN: with /EHsc its objects stay, because the compiler assumes that such functions do not throw
-#ifdef _MSC_VER
-	EXPECT_LE(alive, 1);
-#else
+	// THEN: its object is destroyed
 	EXPECT_EQ(alive, 0);
-#endif
 }
