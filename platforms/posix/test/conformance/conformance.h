@@ -61,7 +61,17 @@
 		EXPECT_TRUE(outcome.failed_with(__VA_ARGS__)) << #call; \
 	} while (false)
 
-/** The same for calls that return a null pointer. */
+/**
+ * Expects the error of POSIX, or one of those that a reference system gives instead. The layer has to give that of
+ * POSIX. Where POSIX allows several errors, EXPECT_ERRNO() lists them.
+ */
+#ifdef _WIN32
+#define EXPECT_POSIX_ERRNO(call, posix, ...) EXPECT_ERRNO(call, posix)
+#else
+#define EXPECT_POSIX_ERRNO(call, posix, ...) EXPECT_ERRNO(call, {posix, __VA_ARGS__})
+#endif
+
+/** Like EXPECT_ERRNO(), for calls that return a null pointer. */
 #define EXPECT_NULL_ERRNO(call, ...) \
 	do { \
 		errno = 0; \
@@ -169,7 +179,13 @@ struct Child {
 	Child(const char *name, ChildFunction function);
 };
 
+/** The major version of Wine, or 0 anywhere else. */
+int wine_version();
+
 /** The path of this program, to start it again. */
 const std::string &program();
+
+/** Writes to a pipe or socket until nothing more fits, and leaves it in non-blocking mode. */
+size_t fill(int fd);
 
 } // namespace conformance

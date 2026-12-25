@@ -150,7 +150,7 @@ TEST(Clock, RealTimeIsTheTimeOfDayForEveryFunction)
 
 	// THEN: the results are in the same order, within the resolution of the clocks
 	constexpr long long kStep = 1000000;
-	EXPECT_GE(tv.tv_sec * 1000000000LL + tv.tv_usec * 1000LL, first - kStep);
+	EXPECT_GE(tv.tv_sec * 1000000000LL + tv.tv_usec * 1000LL, first - 1000);
 	EXPECT_LE(tv.tv_sec * 1000000000LL + tv.tv_usec * 1000LL, last);
 	EXPECT_GE(nanoseconds(iso), first - kStep);
 	EXPECT_LE(nanoseconds(iso), last + kStep);
@@ -236,6 +236,7 @@ TEST(Clock, EachThreadHasAProcessorTimeOfItsOwn)
 	clockid_t busy_clock{}, idle_clock{};
 	ASSERT_EQ(pthread_getcpuclockid(busy.id(), &busy_clock), 0);
 	ASSERT_EQ(pthread_getcpuclockid(idle.id(), &idle_clock), 0);
+	const long long own = nanoseconds(now(CLOCK_THREAD_CPUTIME_ID));
 
 	// THEN: their clocks can be read from here, and only one of them advances
 	const Stopwatch time;
@@ -246,7 +247,36 @@ TEST(Clock, EachThreadHasAProcessorTimeOfItsOwn)
 
 	EXPECT_GE(nanoseconds(now(busy_clock)), 100000000);
 	EXPECT_LT(nanoseconds(now(idle_clock)), 90000000);
+	EXPECT_LT(nanoseconds(now(CLOCK_THREAD_CPUTIME_ID)) - own, 90000000);
 	stop = true;
+}
+#endif
+
+#ifndef LACKS_CLOCK_GETCPUCLOCKID
+TEST(Clock, AProcessHasOneThatOthersCanRead)
+{
+	clockid_t clock{};
+
+	for (pid_t pid : {pid_t{0}, getpid()}) {
+		// THEN: the own one is the clock of the process
+		ASSERT_EQ(clock_getcpuclockid(pid, &clock), 0);
+		const long long before = nanoseconds(now(CLOCK_PROCESS_CPUTIME_ID)), time = nanoseconds(now(clock));
+		EXPECT_LE(before, time);
+		EXPECT_LE(time, nanoseconds(now(CLOCK_PROCESS_CPUTIME_ID)));
+	}
+
+	EXPECT_EQ(clock_getcpuclockid(0x7ffffff0, &clock), ESRCH);
+
+	// WHEN: it belongs to the process that has started this one
+	const int error = clock_getcpuclockid(getppid(), &clock);
+
+	if (applies(conformance::limits::process_clock)) {
+		EXPECT_TRUE(error == EPERM || error == ESRCH) << error;
+
+	} else {
+		ASSERT_EQ(error, 0);
+		EXPECT_GE(nanoseconds(now(clock)), 0);
+	}
 }
 #endif
 
@@ -258,7 +288,9 @@ TEST(Clock, TellsItsResolution)
 		EXPECT_EQ(resolution.tv_sec, 0);
 		EXPECT_GT(resolution.tv_nsec, 0);
 		EXPECT_LE(resolution.tv_nsec, 20000000);
+#ifndef LACKS_NULL_RESOLUTION
 		EXPECT_EQ(clock_getres(clock, nullptr), 0);
+#endif
 	}
 }
 
@@ -267,7 +299,11 @@ TEST(Clock, UnknownClocksAreRefused)
 	timespec time{};
 	EXPECT_ERRNO(clock_gettime(conformance::kNoClock, &time), EINVAL);
 	EXPECT_ERRNO(clock_getres(conformance::kNoClock, &time), EINVAL);
+#ifndef LACKS_UNFILTERED_CALLS
 	EXPECT_ERRNO(clock_settime(conformance::kNoClock, &time), EINVAL);
+#else
+	EXPECT_ERRNO(clock_settime(conformance::kNoClock, &time), {EINVAL, EPERM});
+#endif
 }
 
 TEST(Clock, SettingItNeedsPermissionAndAValidTime)
@@ -280,8 +316,8 @@ TEST(Clock, SettingItNeedsPermissionAndAValidTime)
 	time = now(CLOCK_MONOTONIC);
 	EXPECT_ERRNO(clock_settime(CLOCK_MONOTONIC, &time), {EINVAL, EPERM});
 
-	// Elsewhere this would change the clock of the machine if the user is allowed to
-	if (applies(conformance::limits::set_clock)) {
+	// An administrator would change the clock of the machine
+	if (geteuid() != 0 || applies(conformance::limits::set_clock)) {
 		time = now(CLOCK_REALTIME);
 		EXPECT_ERRNO(clock_settime(CLOCK_REALTIME, &time), EPERM);
 	}

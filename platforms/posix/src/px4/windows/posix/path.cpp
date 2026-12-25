@@ -38,10 +38,12 @@
  */
 
 #include "path.h"
-#include "descriptor.h"
+#include "file.h"
+#include "filesystem.h"
 #include "wait.h"
 
 #include <px4_posix/files.h>
+#include <px4_posix/host.h>
 
 #include <fcntl.h>
 #include <limits.h>
@@ -132,26 +134,32 @@ bool take_root(const wchar_t *&rest, std::wstring &root)
 	return true;
 }
 
+// The working directory in the form of Path::name, if it is not the one of the process
+SRWLOCK own_folder_lock = SRWLOCK_INIT;
+std::wstring own_folder;
+
 /** The working directory in the form of Path::name. */
 std::wstring working_folder()
 {
+	AcquireSRWLockShared(&own_folder_lock);
+	const std::wstring own = own_folder;
+	ReleaseSRWLockShared(&own_folder_lock);
+
+	if (!own.empty()) {
+		return own;
+	}
+
 	const std::wstring current = text_of([](wchar_t *text, DWORD size) { return GetCurrentDirectoryW(size, text); });
 	const wchar_t *rest = current.c_str();
 	std::wstring name;
 
-	if (!take_root(rest, name)) {
+	if (current.compare(0, 4, L"\\\\?\\") == 0 || !take_root(rest, name)) {
 		return current; // the program that started this one gave it a folder in the form of Path::name
 	}
 
 	while (is_separator(*rest)) { rest++; }
 
-	name += rest;
-
-	if (name.size() > root_length(name) && name.back() == L'\\') {
-		name.pop_back();
-	}
-
-	return name;
+	return name + rest;
 }
 
 /** What /tmp stands for, see path.h. */
@@ -181,6 +189,29 @@ const std::wstring &temporary_folder()
 	return folder;
 }
 
+/**
+ * The name of an open file without links. A folder of a server that has a drive letter keeps that, because
+ * cmd.exe does not start in //server/share.
+ *
+ * @param name the path that led to it
+ */
+std::wstring real_name(const std::wstring &name, HANDLE handle)
+{
+	const std::wstring result = final_name(handle);
+
+	if (is_drive(name.c_str() + 4) && result.compare(0, 8, L"\\\\?\\UNC\\") == 0) {
+		std::wstring share = final_name(open_existing(name.substr(0, 7), 0).get()); // of "\\?\N:\"
+		share.resize(share.find_last_not_of(L'\\') + 1);
+
+		if (!share.empty() && result.compare(0, share.size(), share) == 0) {
+			const std::wstring rest = result.substr(share.size());
+			return name.substr(0, 6) + (rest.empty() ? L"\\" : rest);
+		}
+	}
+
+	return result.empty() ? name : result;
+}
+
 /** Goes to the parent folder. A link is left through the real parent of the folder it leads to. */
 bool leave_folder(std::wstring &name)
 {
@@ -188,31 +219,28 @@ bool leave_folder(std::wstring &name)
 		return true; // the root folder is its own parent
 	}
 
-	const DWORD attributes = GetFileAttributesW(name.c_str());
+	DWORD attributes = GetFileAttributesW(name.c_str());
+	std::string text;
+
+	if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT)
+	    && link_target(open_existing(name, 0, false).get(), text)) { // and not a volume that is mounted in this folder
+		const Handle target = open_existing(name, 0);
+
+		if (!target) {
+			return fail_path(name, GetLastError()) == 0;
+		}
+
+		name = real_name(name, target.get());
+		attributes = GetFileAttributesW(name.c_str());
+	}
 
 	if (attributes == INVALID_FILE_ATTRIBUTES) {
-		fail_path(name, GetLastError());
-		return false;
+		return fail_path(name, GetLastError()) == 0;
 	}
 
 	if (!(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
 		errno = ENOTDIR;
 		return false;
-	}
-
-	if (attributes & FILE_ATTRIBUTE_REPARSE_POINT) {
-		const Handle folder = open_existing(name, 0);
-
-		if (!folder) {
-			fail_path(name, GetLastError());
-			return false;
-		}
-
-		const std::wstring real_name = final_name(folder.get());
-
-		if (!real_name.empty()) {
-			name = real_name;
-		}
 	}
 
 	name.resize(std::max(name.rfind(L'\\'), root_length(name)));
@@ -227,34 +255,38 @@ bool start_folder(int descriptor, std::wstring &name)
 		return true;
 	}
 
-	const Reference<Object> object = find(descriptor);
+	const Reference<Folder> start = find<Folder>(descriptor, ENOTDIR);
+	FILE_STANDARD_INFO information{};
 
-	if (!object) {
+	if (!start) {
 		return false;
 	}
 
-	if (object->kind != Kind::directory) {
-		errno = ENOTDIR;
+	GetFileInformationByHandleEx(start->handle(), FileStandardInfo, &information, sizeof(information));
+
+	if (information.DeletePending) { // it has been removed, and only the descriptor keeps it
+		errno = ENOENT;
 		return false;
 	}
 
-	name = final_name(object->handle());
-
-	if (name.empty()) {
-		fail_windows();
-		return false;
-	}
-
+	name = real_name(start->path(), start->handle());
 	return true;
 }
 
 } // namespace
+
+bool is_wine()
+{
+	static const bool has_version = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
+	return has_version;
+}
 
 bool to_wide(const char *text, std::wstring &wide)
 {
 	const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, nullptr, 0);
 
 	if (length == 0) {
+		errno = EILSEQ;
 		return false;
 	}
 
@@ -272,7 +304,7 @@ std::string to_utf8(const wchar_t *wide, size_t length)
 	return text;
 }
 
-std::string to_posix(std::wstring name)
+std::wstring without_prefix(std::wstring name)
 {
 	if (name.compare(0, 8, L"\\\\?\\UNC\\") == 0) {
 		name.replace(0, 8, L"\\\\");
@@ -281,6 +313,12 @@ std::string to_posix(std::wstring name)
 		name.erase(0, 4);
 	}
 
+	return name;
+}
+
+std::string to_posix(std::wstring name)
+{
+	name = without_prefix(std::move(name));
 	std::replace(name.begin(), name.end(), L'\\', L'/');
 	return to_utf8(name);
 }
@@ -416,13 +454,29 @@ Handle open_existing(const std::wstring &name, DWORD access, bool follow_link)
 	const DWORD flags = FILE_FLAG_BACKUP_SEMANTICS | (follow_link ? 0 : FILE_FLAG_OPEN_REPARSE_POINT);
 
 	for (int attempt = 0; ; attempt++) {
-		const HANDLE handle = CreateFileW(name.c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+		const HANDLE handle = CreateFileW(name.c_str(), access, kShareAll, nullptr,
 						  OPEN_EXISTING, flags, nullptr);
+
+		if (handle == INVALID_HANDLE_VALUE && GetLastError() == ERROR_ACCESS_DENIED && (access & FILE_WRITE_ATTRIBUTES) && is_wine()) {
+			// It does not give this right for a read-only file, but it does not ask for it either
+			access &= ~DWORD{FILE_WRITE_ATTRIBUTES};
+			continue;
+		}
 
 		if (handle != INVALID_HANDLE_VALUE || !is_worth_another_try(attempt)) {
 			return Handle(handle);
 		}
 	}
+}
+
+Handle reopen(HANDLE handle, DWORD access)
+{
+	if (is_wine()) {
+		// Its ReOpenFile() keeps what the first handle has seen of a folder
+		return open_existing(final_name(handle), access, false);
+	}
+
+	return Handle(ReOpenFile(handle, access, kShareAll, FILE_FLAG_BACKUP_SEMANTICS));
 }
 
 std::wstring final_name(HANDLE handle)
@@ -431,7 +485,7 @@ std::wstring final_name(HANDLE handle)
 		return GetFinalPathNameByHandleW(handle, text, size, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
 	});
 
-	if (name.size() > root_length(name) && name.back() == L'\\') {
+	if (name.size() > root_length(name) && name.back() == L'\\') { // a volume that is mounted in a folder
 		name.pop_back();
 	}
 
@@ -455,22 +509,17 @@ static int change_folder(const std::wstring &name, HANDLE folder)
 		return fail(ENOTDIR);
 	}
 
-	// Without links, so that getcwd() has none and ".." leads to the real parent. A folder on a
-	// mapped drive keeps its drive letter, because cmd.exe does not start in //server/share
-	std::wstring real_name = final_name(folder);
+	const std::wstring real = real_name(name, folder); // so that getcwd() has no links and ".." leads to the real parent
 
-	if (real_name.empty() || (real_name.compare(0, 8, L"\\\\?\\UNC\\") == 0 && name.compare(0, 8, L"\\\\?\\UNC\\") != 0)) {
-		real_name = name;
+	if (px4_posix_get_host() != nullptr) {
+		AcquireSRWLockExclusive(&own_folder_lock);
+		own_folder = real;
+		ReleaseSRWLockExclusive(&own_folder_lock);
+		return 0;
 	}
 
-	const std::string path = to_posix(real_name);
-	to_wide(path.c_str(), real_name);
-
-	if (real_name.size() > kLongestFolder) {
-		return fail(ENAMETOOLONG);
-	}
-
-	return SetCurrentDirectoryW(real_name.c_str()) ? 0 : fail_windows();
+	const std::wstring plain = without_prefix(real);
+	return plain.size() > kLongestFolder ? fail(ENAMETOOLONG) : SetCurrentDirectoryW(plain.c_str()) ? 0 : fail_windows();
 }
 
 int px4_posix_chdir(const char *path)
@@ -487,17 +536,8 @@ int px4_posix_chdir(const char *path)
 
 int px4_posix_fchdir(int fd)
 {
-	const Reference<Object> object = find(fd);
-
-	if (!object) {
-		return -1;
-	}
-
-	if (object->kind != Kind::directory) {
-		return fail(ENOTDIR);
-	}
-
-	return change_folder(final_name(object->handle()), object->handle());
+	const Reference<Folder> folder = find<Folder>(fd, ENOTDIR);
+	return folder ? change_folder(folder->path(), folder->handle()) : -1;
 }
 
 /** Copies a result to the caller's buffer, or to a new one if there is none. */
@@ -567,6 +607,5 @@ char *px4_posix_realpath(const char *path, char *resolved)
 		return nullptr;
 	}
 
-	const std::wstring name = final_name(handle.get());
-	return give_text(to_posix(name.empty() ? file.name : name), resolved, PATH_MAX, ENAMETOOLONG);
+	return give_text(to_posix(real_name(file.name, handle.get())), resolved, PATH_MAX, ENAMETOOLONG);
 }

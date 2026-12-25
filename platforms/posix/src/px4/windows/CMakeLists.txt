@@ -44,7 +44,15 @@ add_library(px4_windows_posix STATIC ${sources})
 
 target_compile_features(px4_windows_posix PRIVATE cxx_std_17)
 
-target_include_directories(px4_windows_posix PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+# SYSTEM, because for a program these are the headers of its system. POSIX has names that a compiler
+# would warn about, such as a function sigaction() next to struct sigaction
+if(MINGW)
+	# A few headers of libstdc++ and mingw-w64 look for the next one behind the layer
+	target_include_directories(px4_windows_posix SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include/mingw)
+	target_compile_definitions(px4_windows_posix PUBLIC __USE_MINGW_ANSI_STDIO=1) # printf() of ISO C
+endif()
+
+target_include_directories(px4_windows_posix SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 target_compile_definitions(px4_windows_posix
 	PUBLIC
@@ -60,7 +68,35 @@ target_compile_definitions(px4_windows_posix
 
 target_link_libraries(px4_windows_posix
 	PUBLIC
+		bcrypt          # random numbers
 		iphlpapi        # network interfaces
+		ntdll           # the state of a pipe and the access rights of a handle
 		synchronization # WaitOnAddress
+		userenv         # the folder of the user
 		ws2_32          # sockets
 )
+
+if(MINGW)
+	# A shared libstdc++ brings winpthreads, and GCC adds it by itself. Two sets of threads in one
+	# program would not know each other, and a function that the layer lacks would not be noticed
+	target_link_options(px4_windows_posix INTERFACE -static -no-pthread)
+endif()
+
+# Programs that link the layer get their arguments in UTF-8, see utf8.manifest
+set(is_program $<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>)
+
+if(MINGW)
+	# With a command of its own, because the resource compiler does not understand the options for GCC
+	set(manifest ${CMAKE_CURRENT_BINARY_DIR}/utf8_manifest.o)
+	add_custom_command(OUTPUT ${manifest}
+		COMMAND ${CMAKE_RC_COMPILER} -O coff utf8.rc ${manifest}
+		DEPENDS utf8.rc utf8.manifest
+		WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+		VERBATIM
+	)
+	add_custom_target(px4_windows_manifest DEPENDS ${manifest})
+	add_dependencies(px4_windows_posix px4_windows_manifest)
+	target_link_options(px4_windows_posix INTERFACE $<${is_program}:${manifest}>)
+else()
+	target_sources(px4_windows_posix INTERFACE $<${is_program}:${CMAKE_CURRENT_SOURCE_DIR}/utf8.manifest>)
+endif()

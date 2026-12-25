@@ -50,6 +50,7 @@
 #include <thread>
 
 using conformance::Fd;
+using conformance::fill;
 using conformance::Pipe;
 using conformance::Stopwatch;
 
@@ -65,16 +66,6 @@ short events_of(int fd, short events, int timeout_ms = 0)
 	const int result = poll(&entry, 1, timeout_ms);
 	EXPECT_EQ(result, entry.revents != 0 ? 1 : 0);
 	return entry.revents;
-}
-
-void fill(int fd)
-{
-	EXPECT_EQ(fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK), 0);
-	const std::string block(4096, 'x');
-
-	while (write(fd, block.data(), block.size()) > 0) {}
-
-	while (write(fd, "x", 1) > 0) {}
 }
 
 /** Runs a function in another thread after some time. */
@@ -303,6 +294,19 @@ TEST_F(Poll, FilesAreAlwaysReady)
 	EXPECT_EQ(events_of(file, POLLIN | POLLOUT, 5000), POLLIN | POLLOUT);
 }
 
+TEST_F(Poll, TakesAsManyEntriesAsThereCanBeDescriptors)
+{
+	const long limit = sysconf(_SC_OPEN_MAX);
+
+	if (limit <= 0 || limit > 10000000) {
+		GTEST_SKIP() << "the number of descriptors has no limit worth trying";
+	}
+
+	std::vector<pollfd> entries(limit + 1, pollfd{-1, POLLIN, 0});
+	EXPECT_EQ(poll(entries.data(), limit, 0), 0);
+	EXPECT_ERRNO(poll(entries.data(), limit + 1, 0), EINVAL);
+}
+
 TEST_F(Poll, WatchesHundredsOfDescriptors)
 {
 	// GIVEN: more descriptors than one wait of any system takes
@@ -319,13 +323,13 @@ TEST_F(Poll, WatchesHundredsOfDescriptors)
 		entries.push_back({pair.first, POLLIN, 0});
 	}
 
-	EXPECT_EQ(poll(entries.data(), entries.size(), 0), 0);
+	EXPECT_EQ(poll(entries.data(), static_cast<nfds_t>(entries.size()), 0), 0);
 
 	// WHEN: the last pipe and the last socket get data
 	{
 		const Stopwatch time;
 		const Later later(20, [&] { EXPECT_EQ(write(pipes.back().writer, "x", 1), 1); });
-		EXPECT_EQ(poll(entries.data(), entries.size(), 10000), 1);
+		EXPECT_EQ(poll(entries.data(), static_cast<nfds_t>(entries.size()), 10000), 1);
 		EXPECT_EQ(entries[kCount - 1].revents, POLLIN);
 		EXPECT_LT(time.ms(), 2000);
 	}
@@ -335,7 +339,7 @@ TEST_F(Poll, WatchesHundredsOfDescriptors)
 	int ready = 0;
 
 	while (ready < 2) {
-		ready = poll(entries.data(), entries.size(), 10000);
+		ready = poll(entries.data(), static_cast<nfds_t>(entries.size()), 10000);
 		ASSERT_GT(ready, 0);
 	}
 

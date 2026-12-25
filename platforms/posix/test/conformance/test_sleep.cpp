@@ -203,6 +203,23 @@ TEST(Sleep, OnlySomeClocksCanBeSleptOn)
 	const timespec time{0, 1000};
 	EXPECT_EQ(clock_nanosleep(conformance::kNoClock, 0, &time, nullptr), EINVAL);
 	EXPECT_EQ(clock_nanosleep(CLOCK_THREAD_CPUTIME_ID, 0, &time, nullptr), EINVAL);
+
+	// THEN: a system may offer the clock of the process, whose time passes while a thread computes
+	std::atomic<bool> done{false};
+	const conformance::Thread busy([&] { while (!done) {} });
+	const timespec computed{0, 20000000};
+	timespec before{}, after{};
+	EXPECT_EQ(clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &before), 0);
+	const int error = clock_nanosleep(CLOCK_PROCESS_CPUTIME_ID, 0, &computed, nullptr);
+	EXPECT_EQ(clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &after), 0);
+	done = true;
+
+	if (error == 0) {
+		EXPECT_GE((after.tv_sec - before.tv_sec) * 1000000000LL + after.tv_nsec - before.tv_nsec, computed.tv_nsec);
+
+	} else {
+		EXPECT_EQ(error, ENOTSUP);
+	}
 }
 
 TEST(Sleep, UntilADeadlineKeepsARate)

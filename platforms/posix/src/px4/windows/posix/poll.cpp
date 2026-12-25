@@ -50,7 +50,6 @@
 
 #include <algorithm>
 #include <memory>
-#include <new>
 
 namespace px4_posix
 {
@@ -90,6 +89,9 @@ public:
 
 	short result() const { return _result; }
 
+	/** What the thread has to wait for besides its event, or null. */
+	HANDLE handle() const { return _waiter.handle; }
+
 private:
 	Reference<Object> _object;
 	Waiter _waiter{};
@@ -105,6 +107,7 @@ DWORD Watch::start(HANDLE event)
 
 	Object &object = *_object;
 	_waiter.event = event;
+	_waiter.handle = nullptr;
 	AcquireSRWLockExclusive(&object._waiters_lock);
 	_waiter.next = object._waiters;
 	object._waiters = &_waiter;
@@ -179,10 +182,17 @@ void Object::wake()
 namespace
 {
 
-/** The event of the calling thread. It is closed when the thread ends. */
+DWORD event_slot()
+{
+	static const DWORD slot = FlsAlloc([](void *event) { CloseHandle(event); }); // when the thread ends
+	return slot;
+}
+
+} // namespace
+
 HANDLE this_threads_event()
 {
-	static const DWORD slot = FlsAlloc([](void *event) { CloseHandle(event); });
+	const DWORD slot = event_slot();
 	HANDLE event = FlsGetValue(slot);
 
 	if (!event) {
@@ -192,6 +202,34 @@ HANDLE this_threads_event()
 
 	return event;
 }
+
+void free_events()
+{
+	FlsFree(event_slot());
+}
+
+void operation_started(Waiter &waiter, BOOL result)
+{
+	if (result || GetLastError() != ERROR_IO_PENDING) {
+		waiter.operation.Internal = 0; // it runs no more
+		SetEvent(waiter.event);
+	}
+}
+
+void end_operation(HANDLE handle, OVERLAPPED &operation)
+{
+	if (!HasOverlappedIoCompleted(&operation)) {
+		CancelIoEx(handle, &operation);
+	}
+
+	// Takes microseconds. The event does not help: something else may have set it
+	while (!HasOverlappedIoCompleted(&operation)) {
+		SwitchToThread(); // LCOV_EXCL_LINE -- mostly it has ended already
+	}
+}
+
+namespace
+{
 
 int check(Watch *watches, size_t count)
 {
@@ -207,20 +245,26 @@ int check(Watch *watches, size_t count)
 /**
  * Waits until a condition holds for at least one of the objects.
  *
+ * @param mask signals that the thread blocks during the wait, or null for those that it blocks anyway
  * @return for how many objects one does, 0 after the deadline, -1 with errno, or INTERRUPTED
  */
-int wait_for_any(Watch *watches, size_t count, const Deadline &deadline, Restart restart)
+int wait_for_any(Watch *watches, size_t count, const Deadline &deadline, Restart restart, const sigset_t *mask = nullptr)
 {
 	int ready = check(watches, count);
 
 	while (ready == 0 && clock_ns(deadline.clock) < deadline.ns) {
-		const HANDLE event = this_threads_event();
+		HANDLE handles[WAIT_OBJECTS_MAX] {this_threads_event()};
+		DWORD handle_count = 1;
 		DWORD look_again = INFINITE;
 		int result = 0;
-		ResetEvent(event);
+		ResetEvent(handles[0]);
 
 		for (size_t i = 0; i < count; ++i) {
-			look_again = std::min(look_again, watches[i].start(event));
+			look_again = std::min(look_again, watches[i].start(handles[0]));
+
+			if (watches[i].handle() && handle_count < WAIT_OBJECTS_MAX) {
+				handles[handle_count++] = watches[i].handle();
+			}
 		}
 
 		// What happened before Windows began to watch
@@ -228,7 +272,7 @@ int wait_for_any(Watch *watches, size_t count, const Deadline &deadline, Restart
 
 		if (ready == 0) {
 			const Deadline next = look_again == INFINITE ? NEVER : deadline_after(look_again * INT64_C(1000000));
-			result = wait_for(&event, 1, next.ns < deadline.ns ? next : deadline, restart);
+			result = wait_for(handles, handle_count, next.ns < deadline.ns ? next : deadline, restart, mask);
 		}
 
 		for (size_t i = 0; i < count; ++i) {
@@ -244,7 +288,7 @@ int wait_for_any(Watch *watches, size_t count, const Deadline &deadline, Restart
 		}
 
 		if (ready == 0 && result == WAIT_BROKEN) {
-			return fail_windows();
+			return fail_windows(); // LCOV_EXCL_LINE -- the console that the thread waits for is gone
 		}
 	}
 
@@ -255,9 +299,8 @@ int wait_for_any(Watch *watches, size_t count, const Deadline &deadline, Restart
 class Watches
 {
 public:
-	explicit Watches(size_t count) : _many(count > FEW ? new (std::nothrow) Watch[count] : nullptr), _valid(count <= FEW || _many) {}
+	explicit Watches(size_t count) : _many(count > FEW ? new Watch[count] : nullptr) {}
 
-	explicit operator bool() const { return _valid; }
 	Watch *data() { return _many ? _many.get() : _few; }
 
 private:
@@ -265,7 +308,6 @@ private:
 
 	Watch _few[FEW];
 	std::unique_ptr<Watch[]> _many;
-	bool _valid;
 };
 
 bool is_valid(const struct timespec &time)
@@ -278,17 +320,42 @@ int64_t nanoseconds(const struct timespec &time)
 	return time.tv_sec < INT64_MAX / 1000000000 ? time.tv_sec * INT64_C(1000000000) + time.tv_nsec : INT64_MAX;
 }
 
-int poll_entries(struct pollfd *entries, unsigned long count, const Deadline &deadline)
+/** Each condition has a second name in <poll.h>, for data of a certain priority. */
+constexpr struct {
+	short condition;
+	short names;
+} NAMES[] {{READABLE, POLLIN | POLLRDNORM}, {URGENT, POLLPRI | POLLRDBAND}, {WRITABLE, POLLOUT | POLLWRNORM | POLLWRBAND}};
+
+short conditions_for(short events)
 {
-	if (count > OPEN_MAX) {
+	short conditions = 0;
+
+	for (const auto &name : NAMES) {
+		conditions |= (events & name.names) ? name.condition : 0;
+	}
+
+	return conditions;
+}
+
+/** The events that a caller sees who has asked for `events`. */
+short events_for(short conditions, short events)
+{
+	short result = conditions & (POLLERR | POLLHUP | POLLNVAL);
+
+	for (const auto &name : NAMES) {
+		result |= (conditions & name.condition) ? events & name.names : 0;
+	}
+
+	return result;
+}
+
+int poll_entries(struct pollfd *entries, unsigned long count, const Deadline &deadline, const sigset_t *mask)
+{
+	if (count > OPEN_MAX) { // more than there are descriptors
 		return fail(EINVAL);
 	}
 
 	Watches watches(count);
-
-	if (!watches) {
-		return fail(ENOMEM);
-	}
 
 	int closed = 0;
 
@@ -303,19 +370,19 @@ int poll_entries(struct pollfd *entries, unsigned long count, const Deadline &de
 				++closed;
 			}
 
-			watches.data()[i].set(std::move(object), entries[i].events, POLLERR | POLLHUP | POLLNVAL);
+			watches.data()[i].set(std::move(object), conditions_for(entries[i].events), POLLERR | POLLHUP | POLLNVAL);
 		}
 	}
 
 	// A closed descriptor is a result, so there is no reason to wait for others
-	const int ready = closed ? check(watches.data(), count) : wait_for_any(watches.data(), count, deadline, Restart::never);
+	const int ready = closed ? check(watches.data(), count) : wait_for_any(watches.data(), count, deadline, Restart::never, mask);
 
 	if (ready < 0) {
 		return ready;
 	}
 
 	for (unsigned long i = 0; i < count; ++i) {
-		entries[i].revents |= watches.data()[i].result();
+		entries[i].revents |= events_for(watches.data()[i].result(), entries[i].events);
 	}
 
 	return ready + closed;
@@ -343,15 +410,11 @@ void for_each_selected(int count, const Selections &sets, Function function)
 	}
 }
 
-int select_descriptors(int count, const Selections &sets, const Deadline &deadline)
+int select_descriptors(int count, const Selections &sets, const Deadline &deadline, const sigset_t *mask)
 {
 	size_t used = 0;
 	for_each_selected(count, sets, [&](int) { ++used; });
 	Watches watches(used);
-
-	if (!watches) {
-		return fail(ENOMEM);
-	}
 
 	Watch *watch = watches.data();
 	bool closed = false;
@@ -372,7 +435,7 @@ int select_descriptors(int count, const Selections &sets, const Deadline &deadli
 		(watch++)->set(std::move(object), events, conditions);
 	});
 
-	const int ready = closed ? fail(EBADF) : wait_for_any(watches.data(), used, deadline, Restart::never);
+	const int ready = closed ? fail(EBADF) : wait_for_any(watches.data(), used, deadline, Restart::never, mask);
 
 	if (ready < 0) {
 		return ready;
@@ -417,7 +480,7 @@ int px4_posix_poll(struct pollfd *entries, unsigned long count, int timeout_ms)
 {
 	pthread_testcancel();
 	const Deadline deadline = timeout_ms < 0 ? NEVER : deadline_after(timeout_ms * INT64_C(1000000));
-	const int result = poll_entries(entries, count, deadline);
+	const int result = poll_entries(entries, count, deadline, nullptr);
 	return result == INTERRUPTED ? interrupted() : result;
 }
 
@@ -429,20 +492,7 @@ int px4_posix_ppoll(struct pollfd *entries, unsigned long count, const struct ti
 		return fail(EINVAL);
 	}
 
-	sigset_t previous;
-
-	if (mask) {
-		pthread_sigmask(SIG_SETMASK, mask, &previous);
-	}
-
-	const int result = poll_entries(entries, count, timeout ? deadline_after(nanoseconds(*timeout)) : NEVER);
-
-	if (mask) {
-		const int error = errno;
-		pthread_sigmask(SIG_SETMASK, &previous, nullptr);
-		errno = error;
-	}
-
+	const int result = poll_entries(entries, count, timeout ? deadline_after(nanoseconds(*timeout)) : NEVER, mask);
 	return result == INTERRUPTED ? interrupted() : result;
 }
 
@@ -455,25 +505,12 @@ int px4_posix_select(int count, uint64_t *readable, uint64_t *writable, uint64_t
 		return fail(EINVAL);
 	}
 
-	sigset_t previous;
-
-	if (mask) {
-		pthread_sigmask(SIG_SETMASK, mask, &previous);
-	}
-
 	// The end of a stream and an error end the wait of a reader, and an error that of a writer
 	const Selections sets {
 		{readable, POLLIN, POLLIN | POLLHUP | POLLERR},
 		{writable, POLLOUT, POLLOUT | POLLERR},
 		{exceptional, POLLPRI, POLLPRI},
 	};
-	const int result = select_descriptors(count, sets, timeout ? deadline_after(nanoseconds(*timeout)) : NEVER);
-
-	if (mask) {
-		const int error = errno;
-		pthread_sigmask(SIG_SETMASK, &previous, nullptr);
-		errno = error;
-	}
-
+	const int result = select_descriptors(count, sets, timeout ? deadline_after(nanoseconds(*timeout)) : NEVER, mask);
 	return result == INTERRUPTED ? interrupted() : result;
 }

@@ -35,6 +35,9 @@
  *
  * <fcntl.h>. The values that the C runtime has too are the same, so that a flag means the same in a
  * call that reaches the runtime. The others are above all flags of the runtime.
+ *
+ * Not declared: O_EXEC and O_SEARCH, because Windows has no such right for one open file, the flags
+ * for fork(), and F_SETOWN, because no signal announces data on a socket.
  */
 
 #pragma once
@@ -52,7 +55,8 @@
 #include <px4_posix/files.h>
 
 #include <stdarg.h>
-#include <stdio.h> // SEEK_SET, SEEK_CUR and SEEK_END for l_whence
+#include <stdio.h>    // SEEK_SET, SEEK_CUR and SEEK_END for l_whence
+#include <sys/stat.h> // S_IRUSR and others for the mode of open()
 #include <sys/types.h>
 
 // Access mode

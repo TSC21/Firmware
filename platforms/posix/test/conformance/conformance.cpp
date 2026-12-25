@@ -34,12 +34,19 @@
 #include "conformance.h"
 #include "known_limits.h"
 
+#include <dirent.h>
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <signal.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include <atomic>
 #include <cstdlib>
 #include <filesystem>
 #include <map>
+#include <mutex>
+#include <set>
 #include <thread>
 
 namespace conformance
@@ -106,15 +113,73 @@ testing::AssertionResult Outcome::failed_with(std::initializer_list<int> expecte
 	       << ") instead of failing with " << names << ": ";
 }
 
-bool applies([[maybe_unused]] const Limit &limit)
-{
 #ifdef _WIN32
-	printf("[  LIMIT   ] %s: %s. %s.\n", limit.interfaces, limit.behaviour, limit.reason);
-	return true;
+
+namespace
+{
+
+bool is_here(Where where)
+{
+#ifdef _MSC_VER
+	constexpr bool microsoft_runtime = true;
 #else
-	return false;
+	constexpr bool microsoft_runtime = false;
 #endif
+	static const int wine = wine_version();
+
+	switch (where) {
+	case Where::MicrosoftRuntime: return microsoft_runtime;
+
+	case Where::Wine: return wine != 0;
+
+	case Where::Wine9: return wine == 9;
+
+	case Where::Windows: break;
+	}
+
+	return true;
 }
+
+} // namespace
+
+int wine_version()
+{
+	// Wine tells its version with a function that Windows does not have
+	void *const library = dlopen("ntdll.dll", RTLD_LAZY);
+	void *const symbol = library ? dlsym(library, "wine_get_version") : nullptr;
+	return symbol ? atoi(reinterpret_cast<const char *(*)()>(symbol)()) : 0;
+}
+
+bool applies(const Limit &limit)
+{
+	static std::mutex mutex;
+	static std::set<const char *> told;
+	const std::lock_guard<std::mutex> lock(mutex);
+
+	if (!is_here(limit.where)) {
+		return false;
+	}
+
+	if (told.insert(limit.interfaces).second) {
+		printf("[  LIMIT   ] %s: %s. %s.\n", limit.interfaces, limit.behaviour, limit.reason);
+	}
+
+	return true;
+}
+
+#else
+
+int wine_version()
+{
+	return 0;
+}
+
+bool applies(const Limit &)
+{
+	return false;
+}
+
+#endif
 
 TempFolder::TempFolder()
 {
@@ -124,11 +189,30 @@ TempFolder::TempFolder()
 	std::filesystem::create_directory(std::filesystem::u8path(_folder));
 }
 
-TempFolder::~TempFolder()
+/** std::filesystem::remove_all() of GCC 16 does not end on Windows if a link in the folder leads nowhere. */
+static void remove_tree(const std::string &name)
 {
-	std::error_code ignored;
-	std::filesystem::remove_all(std::filesystem::u8path(_folder), ignored);
+	struct stat status {};
+
+	if (lstat(name.c_str(), &status) == 0 && !S_ISDIR(status.st_mode)) {
+		unlink(name.c_str());
+		return;
+	}
+
+	if (DIR *const directory = opendir(name.c_str())) {
+		while (const dirent *const entry = readdir(directory)) {
+			if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0) {
+				remove_tree(name + "/" + entry->d_name);
+			}
+		}
+
+		closedir(directory);
+	}
+
+	rmdir(name.c_str());
 }
+
+TempFolder::~TempFolder() { remove_tree(_folder); }
 
 Child::Child(const char *name, ChildFunction function)
 {
@@ -138,6 +222,32 @@ Child::Child(const char *name, ChildFunction function)
 const std::string &program()
 {
 	return program_path;
+}
+
+size_t fill(int fd)
+{
+	EXPECT_EQ(fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK), 0);
+	size_t total = 0, before;
+
+	// A connection takes more after a moment, when the other side has taken data over
+	do {
+		before = total;
+
+		for (size_t size : {size_t(4096), size_t(1)}) {
+			const std::string block(size, 'x');
+			ssize_t length;
+
+			while ((length = write(fd, block.data(), block.size())) > 0) {
+				total += length;
+			}
+
+			EXPECT_TRUE(errno == EAGAIN || errno == EWOULDBLOCK) << strerror(errno);
+		}
+
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	} while (total > before);
+
+	return total;
 }
 
 } // namespace conformance
@@ -152,6 +262,13 @@ int main(int argc, char **argv)
 
 	testing::InitGoogleTest(&argc, argv);
 	testing::UnitTest::GetInstance()->listeners().Append(new conformance::Listener);
+
+	// Signals for the process belong to the tests. A new thread starts with the mask of its creator
+	sigset_t all, saved;
+	sigfillset(&all);
+	pthread_sigmask(SIG_SETMASK, &all, &saved);
 	std::thread(conformance::watch).detach();
+	pthread_sigmask(SIG_SETMASK, &saved, nullptr);
+
 	return RUN_ALL_TESTS();
 }

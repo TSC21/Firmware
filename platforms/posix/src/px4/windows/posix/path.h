@@ -84,6 +84,12 @@
 namespace px4_posix
 {
 
+/** Wine is not Windows in everything. A comment says what it does at every place that asks for it. */
+bool is_wine();
+
+/** No POSIX program keeps others from opening, renaming or removing a file. */
+constexpr DWORD kShareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+
 /** A handle that closes itself. */
 class Handle
 {
@@ -116,7 +122,7 @@ private:
 	HANDLE _handle;
 };
 
-/** UTF-16 for UTF-8. False if the text is not valid UTF-8. */
+/** UTF-16 for UTF-8. False with errno EILSEQ if the text is not valid UTF-8. */
 bool to_wide(const char *text, std::wstring &wide);
 
 /** UTF-8 for UTF-16. */
@@ -153,8 +159,14 @@ inline int fail_path(const Path &path) { return fail_path(path.name, GetLastErro
 /** Opens a file or folder with all share modes and FILE_FLAG_BACKUP_SEMANTICS, which folders need. */
 Handle open_existing(const std::wstring &name, DWORD access, bool follow_link = true);
 
+/** Another handle for an open file, with other rights. */
+Handle reopen(HANDLE handle, DWORD access);
+
 /** The path of an open file without links, in the form of Path::name. Empty if it has none. */
 std::wstring final_name(HANDLE handle);
+
+/** The name that other programs of Windows understand: C:\\folder\\file or \\\\server\\share\\file. */
+std::wstring without_prefix(std::wstring name);
 
 /** The POSIX path for a path of Windows: UTF-8, slashes and no prefix. */
 std::string to_posix(std::wstring name);

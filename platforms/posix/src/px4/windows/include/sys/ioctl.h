@@ -44,10 +44,16 @@
 #include <stdarg.h>
 #include <termios.h> // struct winsize
 
-#define FIONREAD       0x541B // int *: bytes that can be read
-#define FIONBIO        0x5421 // int *: O_NONBLOCK
+// PX4 numbers the requests to its own devices with _IO(). Word for word as in <winsock2.h>, so that a
+// file can include both headers in any order
+#define IOC_VOID 0x20000000
+#define _IO(x,y) (IOC_VOID|((x)<<8)|(y))
 
-#define SIOCATMARK     0x8905 // int *: 1 at the mark of out-of-band data
+// The values of Winsock, because a file that includes both headers may call ioctlsocket() with them
+#define FIONREAD       0x4004667F // int *: bytes that can be read
+#define FIONBIO        0x8004667E // int *: O_NONBLOCK
+#define SIOCATMARK     0x40047307 // int *: 1 at the mark of out-of-band data
+
 #define SIOCGIFCONF    0x8912 // struct ifconf *
 #define SIOCGIFFLAGS   0x8913 // struct ifreq *, as the next ones
 #define SIOCGIFADDR    0x8915
@@ -56,6 +62,7 @@
 #define SIOCGIFINDEX   0x8933
 
 #define TIOCGWINSZ     0x5413 // struct winsize *
+#define TIOCSWINSZ     0x5414
 #define TIOCMGET       0x5415 // int *: the modem lines below
 #define TIOCMBIS       0x5416
 #define TIOCMBIC       0x5417

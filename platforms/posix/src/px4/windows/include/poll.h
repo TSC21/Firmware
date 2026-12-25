@@ -42,6 +42,8 @@
 
 #include <time.h>
 
+#ifndef _WINSOCK2API_ // which has a pollfd of its own
+
 #define POLLIN     0x0001
 #define POLLPRI    0x0002
 #define POLLOUT    0x0004
@@ -74,3 +76,5 @@ PX4_POSIX_INLINE int ppoll(struct pollfd fds[], nfds_t nfds, const struct timesp
 }
 
 PX4_POSIX_INLINE_END
+
+#endif // _WINSOCK2API_

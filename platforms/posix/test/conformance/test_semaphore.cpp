@@ -296,3 +296,35 @@ TEST(Semaphore, ClockwaitRefusesOtherClocks)
 #endif
 
 #endif // LACKS_UNNAMED_SEMAPHORES
+
+#ifndef LACKS_UNNAMED_SEMAPHORES
+TEST(Semaphore, WakesItsOwnThreadAmongMany)
+{
+	// GIVEN: 64 semaphores, and a thread that waits for each of them
+	constexpr int kCount = 64;
+	static sem_t semaphores[kCount];
+	std::atomic<int> passed{0};
+	std::vector<Thread> threads;
+
+	for (int i = 0; i < kCount; i++) {
+		ASSERT_EQ(sem_init(&semaphores[i], 0, 0), 0);
+		threads.emplace_back([&passed, i] {
+			EXPECT_EQ(sem_wait(&semaphores[i]), 0);
+			passed++;
+		});
+	}
+
+	std::this_thread::sleep_for(std::chrono::milliseconds(50));
+	EXPECT_EQ(passed, 0);
+
+	// WHEN: they are posted one after the other, the last one first
+	for (int i = kCount - 1; i >= 0; i--) {
+		EXPECT_EQ(sem_post(&semaphores[i]), 0);
+
+		// THEN: that thread goes on and nobody else
+		threads[i].join();
+		EXPECT_EQ(passed, kCount - i);
+		EXPECT_EQ(sem_destroy(&semaphores[i]), 0);
+	}
+}
+#endif

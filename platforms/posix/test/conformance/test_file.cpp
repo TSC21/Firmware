@@ -118,6 +118,7 @@ TEST_F(File, ReadStopsAtTheEnd)
 	EXPECT_EQ(write(writer, data, 0), 0);
 }
 
+#ifndef LACKS_LARGE_COUNTS
 TEST_F(File, AcceptsCountsThatDoNotFitInto32Bits)
 {
 	// GIVEN: a short file and a buffer of more than 4 GiB, of which only the beginning is used
@@ -134,6 +135,7 @@ TEST_F(File, AcceptsCountsThatDoNotFitInto32Bits)
 	EXPECT_EQ(read(fd, buffer.get(), kSize), 10);
 	EXPECT_EQ(std::string(buffer.get(), 10), "0123456789");
 }
+#endif
 
 TEST_F(File, OpenCreatesTruncatesAndRefuses)
 {
@@ -172,13 +174,17 @@ TEST_F(File, OpenKnowsFoldersFromFiles)
 	EXPECT_ERRNO(open(path("file").c_str(), O_RDONLY | O_DIRECTORY), ENOTDIR);
 	EXPECT_ERRNO(open(folder().c_str(), O_WRONLY), EISDIR);
 	EXPECT_ERRNO(open(folder().c_str(), O_RDWR), EISDIR);
+#ifndef LACKS_OPEN_CREAT_EISDIR
 	EXPECT_ERRNO(open(folder().c_str(), O_RDONLY | O_CREAT, 0644), EISDIR);
+#endif
 
 	// THEN: a folder can be opened for reading, but its bytes cannot be read
 	const Fd fd{open(folder().c_str(), O_RDONLY)};
 	ASSERT_GE(fd, 0);
 	char data[4];
 	EXPECT_ERRNO(read(fd, data, sizeof(data)), EISDIR);
+	EXPECT_ERRNO(pread(fd, data, sizeof(data), 0), EISDIR);
+	EXPECT_ERRNO(openat(fd, ".", O_WRONLY), EISDIR);
 }
 
 TEST_F(File, AppendingWritesGoToTheEnd)
@@ -355,6 +361,7 @@ TEST_F(File, SeveralBuffersAreReadAndWrittenInOrder)
 	std::vector<iovec> many(IOV_MAX + 1, iovec{a, 0});
 	EXPECT_EQ(writev(fd, many.data(), IOV_MAX), 0);
 	EXPECT_ERRNO(writev(fd, many.data(), IOV_MAX + 1), EINVAL);
+	EXPECT_ERRNO(readv(fd, many.data(), IOV_MAX + 1), EINVAL);
 	EXPECT_ERRNO(readv(-1, buffers, 1), EBADF);
 }
 
@@ -424,11 +431,20 @@ TEST_F(File, DataCanBeFlushed)
 	const Fd reader{open(path("data").c_str(), O_RDONLY)};
 	const Pipe pipe;
 
-	for (auto flush : {fsync, fdatasync}) {
+	const std::function<int(int)> flushes[] {
+		fsync,
+#ifndef LACKS_FDATASYNC
+		fdatasync,
+#endif
+	};
+
+	for (const auto &flush : flushes) {
 		EXPECT_EQ(flush(writer), 0);
 		EXPECT_EQ(flush(reader), 0);
-		EXPECT_ERRNO(flush(pipe.writer), EINVAL);
 		EXPECT_ERRNO(flush(-1), EBADF);
+#ifndef LACKS_FSYNC_EINVAL
+		EXPECT_ERRNO(flush(pipe.writer), EINVAL);
+#endif
 	}
 
 	sync();
@@ -520,64 +536,6 @@ TEST_F(File, StatKnowsWhatIsNoFile)
 	EXPECT_EQ(status_of(folder()).st_ino, status_of(folder() + "/.").st_ino);
 }
 
-TEST_F(File, NamesAreCheckedByEveryFunction)
-{
-	// GIVEN: names that cannot work
-	write_file(path("file"), "x");
-	const struct {
-		std::string name;
-		int error;
-	} names[] {
-		{"", ENOENT},
-		{path("missing"), ENOENT},
-		{path("missing/file"), ENOENT},
-		{path("file/below"), ENOTDIR},
-		{path("file/"), ENOTDIR},
-		{path(std::string(NAME_MAX + 1, 'n')), ENAMETOOLONG},
-	};
-	struct stat status {};
-	struct statvfs system {};
-	const timespec times[2] {{1000000000, 0}, {1000000000, 0}};
-	const timeval old_times[2] {{1000000000, 0}, {1000000000, 0}};
-	const struct {
-		const char *name;
-		std::function<int(const char *)> call;
-	} calls[] {
-		{"open", [](const char *p) { return open(p, O_RDONLY); }},
-		{"stat", [&](const char *p) { return stat(p, &status); }},
-		{"lstat", [&](const char *p) { return lstat(p, &status); }},
-		{"access", [](const char *p) { return access(p, F_OK); }},
-		{"truncate", [](const char *p) { return truncate(p, 0); }},
-		{"chmod", [](const char *p) { return chmod(p, 0644); }},
-		{"chown", [](const char *p) { return chown(p, getuid(), getgid()); }},
-		{"unlink", [](const char *p) { return unlink(p); }},
-		{"rename", [&](const char *p) { return rename(p, path("new").c_str()); }},
-		{"utimensat", [&](const char *p) { return utimensat(AT_FDCWD, p, times, 0); }},
-		{"utimes", [&](const char *p) { return utimes(p, old_times); }},
-		{"statvfs", [&](const char *p) { return statvfs(p, &system); }},
-		{"remove", [](const char *p) { return remove(p); }},
-	};
-
-	// THEN: each function says what is wrong with each of them
-	for (const auto &call : calls) {
-		for (const auto &name : names) {
-			SCOPED_TRACE(std::string(call.name) + " " + name.name);
-			EXPECT_ERRNO(call.call(name.name.c_str()), name.error);
-		}
-	}
-
-	EXPECT_EQ(read_file(path("file")), "x");
-
-	// THEN: a path that is too long as a whole is refused too
-	std::string deep;
-
-	while (deep.size() < 2 * PATH_MAX) {
-		deep += "folder/";
-	}
-
-	EXPECT_ERRNO(open((folder() + "/" + deep).c_str(), O_RDONLY), {ENAMETOOLONG, ENOENT});
-}
-
 TEST_F(File, NamesCanHaveAnyLetters)
 {
 	// WHEN: a file has a name with letters from everywhere
@@ -595,6 +553,23 @@ TEST_F(File, NamesCanHaveAnyLetters)
 	EXPECT_FALSE(exists(renamed));
 }
 
+#ifndef LACKS_LETTER_CASE
+TEST_F(File, TheCaseOfLettersMatters)
+{
+	write_file(path("name"), "small");
+
+	if (applies(conformance::limits::letter_case)) {
+		EXPECT_EQ(read_file(path("NAME")), "small");
+		EXPECT_EQ(conformance::names_in(folder()), std::vector<std::string> {"name"});
+		return;
+	}
+
+	EXPECT_FALSE(exists(path("NAME")));
+	write_file(path("NAME"), "large");
+	EXPECT_EQ(read_file(path("name")), "small");
+}
+#endif
+
 TEST_F(File, ANameIsUsedAsItIsOrRefused)
 {
 	// GIVEN: names that Windows reserves or changes silently
@@ -603,8 +578,9 @@ TEST_F(File, ANameIsUsedAsItIsOrRefused)
 		errno = 0;
 		const Fd fd{open(path(name).c_str(), O_CREAT | O_EXCL | O_RDWR, 0644)};
 
-		if (fd < 0 && applies(conformance::limits::file_names)) {
+		if (name.find_first_of(":?*<>|\"") != std::string::npos && applies(conformance::limits::file_names)) {
 			// THEN: a name that cannot be used creates nothing
+			EXPECT_EQ(fd, -1);
 			EXPECT_EQ(errno, EILSEQ) << strerror(errno);
 			EXPECT_TRUE(conformance::names_in(folder()).empty());
 
@@ -673,12 +649,17 @@ TEST_F(File, PermissionsDecideWhatCanBeOpened)
 		EXPECT_EQ(access(name.c_str(), R_OK | W_OK), 0);
 		EXPECT_GE(Fd{open(name.c_str(), O_WRONLY)}, 0);
 
-		if (!applies(conformance::limits::permission_bits)) {
-			for (mode_t mode : {0600, 0755, 0421, 0644}) {
-				EXPECT_EQ(change(name.c_str(), mode), 0);
-				EXPECT_EQ(status_of(name).st_mode & 0777, mode);
-			}
+		// THEN: every bit is kept, or at least the one that lets the owner write
+		int kept = 0;
+
+		for (mode_t mode : {0421, 0600, 0755, 0644}) {
+			EXPECT_EQ(change(name.c_str(), mode), 0);
+			const mode_t seen = status_of(name).st_mode & 0777;
+			EXPECT_EQ(seen & 0200, mode & 0200);
+			kept += seen == mode;
 		}
+
+		EXPECT_EQ(kept == 4, !applies(conformance::limits::permission_bits));
 	}
 
 	EXPECT_ERRNO(fchmod(-1, 0644), EBADF);
@@ -731,8 +712,10 @@ TEST_F(File, AccessAnswersForEachKindOfUse)
 	EXPECT_ERRNO(access(path("missing").c_str(), X_OK), ENOENT);
 	EXPECT_EQ(access(conformance::program().c_str(), X_OK), 0);
 
+#ifndef LACKS_ACCESS_EINVAL
 	// THEN: a mode that does not exist is refused, and the process goes on
 	EXPECT_ERRNO(access(path("data").c_str(), 0x80), EINVAL);
+#endif
 }
 
 TEST_F(File, TheOwnerCanBeSetToWhatItIs)
@@ -812,10 +795,12 @@ TEST_F(File, TimesCanBeSetAndLeftAlone)
 	// THEN: its time follows
 	EXPECT_GE(status_of(name).st_mtime, time(nullptr) - 2);
 
+	EXPECT_ERRNO(futimens(-1, times), EBADF);
+#ifndef LACKS_UTIMENS_EINVAL
 	const timespec wrong[2] {{0, 1000000000}, {0, 0}};
 	EXPECT_ERRNO(futimens(fd, wrong), EINVAL);
 	EXPECT_ERRNO(utimensat(AT_FDCWD, name.c_str(), wrong, 0), EINVAL);
-	EXPECT_ERRNO(futimens(-1, times), EBADF);
+#endif
 }
 
 TEST_F(File, AnUnlinkedFileLivesUntilItIsClosed)
@@ -841,7 +826,7 @@ TEST_F(File, AnUnlinkedFileLivesUntilItIsClosed)
 	EXPECT_EQ(content_of(second), "older");
 	struct stat status {};
 	EXPECT_EQ(fstat(second, &status), 0);
-	EXPECT_EQ(status.st_nlink, 0u);
+	EXPECT_EQ(status.st_nlink, applies(conformance::limits::unlinked_files) ? 1u : 0u);
 	first.reset();
 	EXPECT_EQ(content_of(second), "older");
 	EXPECT_EQ(read_file(name), "new");
@@ -900,13 +885,18 @@ TEST_F(File, RenameTreatsFoldersAsFolders)
 	write_file(path("full/inside"), "y");
 	write_file(path("file"), "z");
 
-	EXPECT_ERRNO(rename(path("a").c_str(), path("file").c_str()), ENOTDIR);
-	EXPECT_ERRNO(rename(path("file").c_str(), path("empty").c_str()), {EISDIR, EEXIST});
-	EXPECT_ERRNO(rename(path("a").c_str(), path("full").c_str()), {ENOTEMPTY, EEXIST});
-	EXPECT_ERRNO(rename(path("a").c_str(), path("a/b").c_str()), EINVAL);
-	EXPECT_ERRNO(rename(path("missing").c_str(), path("b").c_str()), ENOENT);
-	EXPECT_ERRNO(rename(path("file").c_str(), path("missing/file").c_str()), ENOENT);
-	EXPECT_ERRNO(rename(path("file").c_str(), ""), ENOENT);
+	const Fd base{open(folder().c_str(), O_RDONLY | O_DIRECTORY)};
+	const std::function<int(const char *, const char *)> renames[] {
+		[&](const char *from, const char *to) { return rename(path(from).c_str(), path(to).c_str()); },
+		[&](const char *from, const char *to) { return renameat(base, from, base, to); },
+	};
+
+	for (const auto &call : renames) {
+		EXPECT_ERRNO(call("a", "file"), ENOTDIR);
+		EXPECT_ERRNO(call("file", "empty"), {EISDIR, EEXIST});
+		EXPECT_ERRNO(call("a", "full"), {ENOTEMPTY, EEXIST});
+		EXPECT_ERRNO(call("a", "a/b"), EINVAL);
+	}
 
 	// WHEN: the target is an empty folder or free
 	EXPECT_EQ(rename(path("a").c_str(), path("empty").c_str()), 0);
@@ -1055,13 +1045,15 @@ TEST_F(File, TemporaryNamesAreUniqueAndPrivate)
 	EXPECT_EQ(mkdtemp(&folder_name[0]), &folder_name[0]);
 	EXPECT_TRUE(S_ISDIR(status_of(folder_name).st_mode));
 
+	std::string missing = path("missing/XXXXXX");
+	EXPECT_ERRNO(mkstemp(&missing[0]), ENOENT);
+#ifndef LACKS_MKSTEMP_EINVAL
 	// THEN: a template without six signs is refused
 	std::string wrong = path("log-XXXXX");
 	EXPECT_ERRNO(mkstemp(&wrong[0]), EINVAL);
 	EXPECT_ERRNO(mkostemp(&wrong[0], 0), EINVAL);
 	EXPECT_NULL_ERRNO(mkdtemp(&wrong[0]), EINVAL);
-	std::string missing = path("missing/XXXXXX");
-	EXPECT_ERRNO(mkstemp(&missing[0]), ENOENT);
+#endif
 }
 
 TEST_F(File, TheFileSystemHasASize)

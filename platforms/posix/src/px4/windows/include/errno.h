@@ -58,3 +58,9 @@
 #define EMULTIHOP       151
 #define ESOCKTNOSUPPORT 152
 #define ESTALE          153
+
+// Not in POSIX, but on Linux and macOS
+#define EHOSTDOWN       154
+#define EPFNOSUPPORT    155
+#define ESHUTDOWN       156
+#define ETOOMANYREFS    157

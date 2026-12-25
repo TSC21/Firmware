@@ -115,6 +115,7 @@ struct Waiter {
 	HANDLE event;         ///< manual-reset event of the thread, one for everything it waits for
 	short events;         ///< conditions that the thread waits for
 	OVERLAPPED operation; ///< for a request that Object::watch() starts
+	HANDLE handle;        ///< if Object::watch() sets it, the thread waits for this handle as well
 	Waiter *next;
 };
 
@@ -141,6 +142,9 @@ public:
 	 */
 	virtual ssize_t read(void *buffer, size_t count) = 0;
 	virtual ssize_t write(const void *buffer, size_t count) = 0;
+
+	/** read() for a caller that waits. Serial ports have rules of their own for how long. */
+	virtual ssize_t blocking_read(void *buffer, size_t count);
 
 	/** How long an operation that needs `events` may block, in nanoseconds: SO_RCVTIMEO. -1 is no limit. */
 	virtual int64_t patience(short events) const;
@@ -187,6 +191,7 @@ protected:
 private:
 	friend class Table; // descriptor.cpp
 	friend class Watch; // poll.cpp
+	friend void discard(Object *object);
 	template<class T> friend class Reference;
 
 	void release();
@@ -277,6 +282,9 @@ Reference<T> find(int fd, int error)
  */
 int install(Object *object, int flags);
 
+/** Whether another descriptor can be created. If not, errno is EMFILE. For what would be lost otherwise. */
+bool has_free_number();
+
 /** Forgets a descriptor that the C runtime is about to close itself, as fclose() does. */
 void forget(int fd);
 
@@ -292,6 +300,23 @@ bool is_inherited(int fd);
  * @return 1 if one does, 0 after the deadline, -1 with errno, or INTERRUPTED
  */
 int wait_until_ready(Object &object, short events, const Deadline &deadline, Restart restart);
+
+/**
+ * The event of the calling thread, for requests that Windows completes at once: a transfer of an object
+ * that is ready. Whoever waits uses the event of a Waiter.
+ */
+HANDLE this_threads_event();
+
+/**
+ * Object::watch() calls it with the result of the function that starts `waiter.operation`.
+ *
+ * Windows marks an operation as running before it tries to start it. If that fails at once, for example
+ * because a client has connected just now, the mark stays, and end_operation() would wait for ever.
+ */
+void operation_started(Waiter &waiter, BOOL result);
+
+/** Cancels a request that may still run. Windows does not touch `operation` afterwards. */
+void end_operation(HANDLE handle, OVERLAPPED &operation);
 
 /** What functions return in place of -1 if a signal or a cancellation ended their wait. The function
  * that the program called then ends with interrupted() of wait.h, after its references are gone. */
@@ -331,6 +356,31 @@ ssize_t retry(Object &object, short events, bool blocking, Attempt attempt)
 }
 
 /**
+ * Writes with an operation that takes a part of the data at a time. A blocking call returns when all of
+ * it is written, another one after the first part.
+ *
+ * @param attempt gets the number of bytes that are written already and returns how many it adds
+ * @return the bytes written, or the result of retry() if there are none
+ */
+template<class Attempt>
+ssize_t retry_until_written(Object &object, size_t count, bool blocking, Attempt attempt)
+{
+	size_t written = 0;
+
+	do {
+		const ssize_t result = retry(object, WRITABLE, blocking, [&] { return attempt(written); });
+
+		if (result < 0) {
+			return written ? static_cast<ssize_t>(written) : result;
+		}
+
+		written += result;
+	} while (blocking && written < count);
+
+	return static_cast<ssize_t>(written);
+}
+
+/**
  * Opens a serial port (COM3, /dev/ttyS2, ...) or the console (/dev/tty).
  *
  * open() calls this first. The result is -1 with errno 0 if `path` is not the name of a device. Then
@@ -345,7 +395,7 @@ bool is_device(const char *path);
  * True if a file is the name of an AF_UNIX socket. In unix_socket.cpp.
  *
  * bind() gives such a file the attribute FILE_ATTRIBUTE_SYSTEM, so stat() has to call this only for
- * the few files that have it.
+ * the few files that have it. The handle may have any rights.
  */
 bool is_socket_file(HANDLE file);
 
@@ -361,5 +411,14 @@ Object *adopt(HANDLE handle, int flags);
 
 /** The same for a handle of the console, or null with errno 0 if it is none. In console.cpp. */
 Object *adopt_console(HANDLE handle, int flags);
+
+/** Disposes of an object that has never got a descriptor. */
+void discard(Object *object);
+
+/** Runs before the constructors of the program. In startup.cpp. */
+void start_up();
+
+/** Closes the events that the threads have got from this_threads_event(). */
+void free_events();
 
 } // namespace px4_posix

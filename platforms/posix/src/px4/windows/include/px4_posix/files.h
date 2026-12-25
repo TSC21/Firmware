@@ -46,16 +46,21 @@
  *    open(), chmod() and umask(), only the permission of the owner to write has a counterpart, the
  *    read-only attribute. stat() shows what is in effect.
  *  - A symbolic link to a file needs Developer Mode or an administrator, otherwise EPERM. One to a
- *    folder always works, see symlink().
+ *    folder works for every user. FAT has neither, and no hard links.
+ *  - On FAT, on network shares and under Wine before version 10, a file that is removed while it is
+ *    open keeps a hidden name in its folder until it is closed, so rmdir() fails until then. NFS does
+ *    the same on other systems.
  *  - The working directory has at most 258 characters, or chdir() fails with ENAMETOOLONG. Other
  *    paths may have PATH_MAX.
  */
 
 #pragma once
 
+#include <px4_posix/configuration.h>
 #include <px4_posix/linkage.h>
 
 #include <stddef.h>
+#include <stdlib.h> // _exit()
 #include <sys/types.h>
 
 struct flock;
@@ -85,12 +90,36 @@ int px4_posix_pipe(int fds[2], int flags);
 ssize_t px4_posix_pread(int fd, void *buffer, size_t count, off_t offset);
 ssize_t px4_posix_pwrite(int fd, const void *buffer, size_t count, off_t offset);
 ssize_t px4_posix_readlink(int folder, const char *path, char *buffer, size_t size);
-int px4_posix_rename(int folder, const char *path, int new_folder, const char *new_path);
 int px4_posix_rmdir(const char *path);
 int px4_posix_symlink(const char *target, int folder, const char *path);
 void px4_posix_sync(void);
 int px4_posix_truncate(const char *path, off_t length);
 int px4_posix_unlink(int folder, const char *path, int flags);
+
+size_t px4_posix_confstr(int name, char *buffer, size_t size);
+long px4_posix_fpathconf(int fd, int name);
+int px4_posix_getentropy(void *buffer, size_t size);
+gid_t px4_posix_getgid(void);
+int px4_posix_getgroups(int size, gid_t *list);
+long px4_posix_gethostid(void);
+int px4_posix_gethostname(char *name, size_t size);
+char *px4_posix_getlogin(void);
+int px4_posix_getlogin_r(char *buffer, size_t size);
+pid_t px4_posix_getpid(void);
+pid_t px4_posix_getppid(void);
+uid_t px4_posix_getuid(void);
+int px4_posix_nice(int increment);
+long px4_posix_pathconf(const char *path, int name);
+void px4_posix_swab(const void *from, void *to, ssize_t count);
+long px4_posix_sysconf(int name);
+
+int px4_posix_getopt(int argc, char *const argv[], const char *options);
+extern char *optarg;
+extern int opterr;
+extern int optind;
+extern int optopt;
+
+extern char **environ;
 
 PX4_POSIX_C_END
 
@@ -106,6 +135,8 @@ PX4_POSIX_C_END
 #define SEEK_CUR 1
 #define SEEK_END 2
 #endif
+#define SEEK_DATA 3
+#define SEEK_HOLE 4
 
 #define F_ULOCK 0
 #define F_LOCK  1
@@ -113,6 +144,10 @@ PX4_POSIX_C_END
 #define F_TEST  3
 
 #define PX4_POSIX_AT_FDCWD (-100) // AT_FDCWD belongs to <fcntl.h>
+
+#if !defined(__cplusplus) && !defined(_WINSOCKAPI_)
+#define _WINSOCKAPI_ // in C, the gethostname() of a <windows.h> that comes later would clash with this one
+#endif
 
 PX4_POSIX_INLINE_BEGIN
 
@@ -141,6 +176,11 @@ PX4_POSIX_INLINE int fdatasync(int fd) { return px4_posix_fsync(fd); }
 PX4_POSIX_INLINE int fsync(int fd) { return px4_posix_fsync(fd); }
 PX4_POSIX_INLINE int ftruncate(int fd, off_t length) { return px4_posix_ftruncate(fd, length); }
 PX4_POSIX_INLINE char *getcwd(char *buffer, size_t size) { return px4_posix_getcwd(buffer, size); }
+
+PX4_POSIX_INLINE int lchown(const char *path, uid_t owner, gid_t group)
+{
+	return px4_posix_chown(PX4_POSIX_AT_FDCWD, path, owner, group, 0x0100); // AT_SYMLINK_NOFOLLOW
+}
 
 PX4_POSIX_INLINE int link(const char *path, const char *new_path)
 {
@@ -200,6 +240,41 @@ PX4_POSIX_INLINE int unlinkat(int folder, const char *path, int flags) { return 
 PX4_POSIX_INLINE int symlink(const char *target, const char *path)
 {
 	return px4_posix_symlink(target, PX4_POSIX_AT_FDCWD, path);
+}
+
+PX4_POSIX_INLINE size_t confstr(int name, char *buffer, size_t size) { return px4_posix_confstr(name, buffer, size); }
+PX4_POSIX_INLINE long fpathconf(int fd, int name) { return px4_posix_fpathconf(fd, name); }
+PX4_POSIX_INLINE gid_t getegid(void) { return px4_posix_getgid(); }
+PX4_POSIX_INLINE int getentropy(void *buffer, size_t size) { return px4_posix_getentropy(buffer, size); }
+PX4_POSIX_INLINE uid_t geteuid(void) { return px4_posix_getuid(); }
+PX4_POSIX_INLINE gid_t getgid(void) { return px4_posix_getgid(); }
+PX4_POSIX_INLINE int getgroups(int size, gid_t *list) { return px4_posix_getgroups(size, list); }
+PX4_POSIX_INLINE long gethostid(void) { return px4_posix_gethostid(); }
+#if defined(__cplusplus) || !defined(WSADESCRIPTION_LEN) // in C, the header of Winsock has declared its own
+PX4_POSIX_INLINE int gethostname(char *name, size_t size) { return px4_posix_gethostname(name, size); }
+#endif
+PX4_POSIX_INLINE char *getlogin(void) { return px4_posix_getlogin(); }
+PX4_POSIX_INLINE int getlogin_r(char *buffer, size_t size) { return px4_posix_getlogin_r(buffer, size); }
+PX4_POSIX_INLINE int getopt(int argc, char *const argv[], const char *options) { return px4_posix_getopt(argc, argv, options); }
+PX4_POSIX_INLINE int getpagesize(void) { return (int)px4_posix_sysconf(_SC_PAGESIZE); }
+PX4_POSIX_INLINE pid_t getpid(void) { return px4_posix_getpid(); }
+PX4_POSIX_INLINE pid_t getppid(void) { return px4_posix_getppid(); }
+PX4_POSIX_INLINE uid_t getuid(void) { return px4_posix_getuid(); }
+PX4_POSIX_INLINE int nice(int increment) { return px4_posix_nice(increment); }
+PX4_POSIX_INLINE long pathconf(const char *path, int name) { return px4_posix_pathconf(path, name); }
+PX4_POSIX_INLINE void swab(const void *from, void *to, ssize_t count) { px4_posix_swab(from, to, count); }
+PX4_POSIX_INLINE long sysconf(int name) { return px4_posix_sysconf(name); }
+
+PX4_POSIX_INLINE int getresgid(gid_t *real, gid_t *effective, gid_t *saved)
+{
+	*real = *effective = *saved = px4_posix_getgid();
+	return 0;
+}
+
+PX4_POSIX_INLINE int getresuid(uid_t *real, uid_t *effective, uid_t *saved)
+{
+	*real = *effective = *saved = px4_posix_getuid();
+	return 0;
 }
 
 PX4_POSIX_INLINE_END

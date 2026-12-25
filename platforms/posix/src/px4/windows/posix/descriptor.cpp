@@ -37,20 +37,27 @@
  */
 
 #include "descriptor.h"
+#include "parts.h"
+#include "socket.h"
 
 #include <fcntl.h>
 #include <limits.h>
 #include <pthread.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <sys/uio.h>
+#include <unistd.h>
 
 #include <io.h>
+#include <stdlib.h>
 #include <winternl.h>
 
 #include <algorithm>
 #include <bitset>
-#include <memory>
-#include <new>
+
+#if defined(__MINGW32__) && defined(_UCRT) // mingw-w64 has it in the import library only
+extern "C" _invalid_parameter_handler __cdecl _set_thread_local_invalid_parameter_handler(_invalid_parameter_handler);
+#endif
 
 namespace px4_posix
 {
@@ -75,6 +82,7 @@ public:
 	static int duplicate_to(int fd, int wanted, bool close_on_exec);
 	static int close(int fd);
 	static void forget(int fd);
+	static void release();
 
 	static bool close_on_exec(int fd);
 	static void set_close_on_exec(int fd, bool value);
@@ -106,13 +114,53 @@ CONDITION_VARIABLE Table::_claim_ended = CONDITION_VARIABLE_INIT;
 namespace
 {
 
+#if defined(_MSC_VER) || defined(_UCRT)
+
+void ignore_invalid_parameter(const wchar_t *, const wchar_t *, const wchar_t *, unsigned int, uintptr_t)
+{
+}
+
+/**
+ * While one of these exists, the calling thread can call the runtime with a number that is closed. With
+ * its default settings the Universal C Runtime ends the program for that. The setting of the process may
+ * belong to somebody else, because PX4 can run as a library inside of a simulator.
+ */
+class Quiet
+{
+public:
+	Quiet() : _previous(_set_thread_local_invalid_parameter_handler(ignore_invalid_parameter)) {}
+	~Quiet() { _set_thread_local_invalid_parameter_handler(_previous); }
+
+private:
+	const _invalid_parameter_handler _previous;
+};
+
+#else
+
+struct Quiet { // msvcrt.dll only returns the error
+	~Quiet() {}
+};
+
+#endif
+
+/** What the runtime has in the slot of a descriptor, -1 if it is closed. */
+intptr_t slot_of(int fd)
+{
+	const Quiet quiet;
+	return _get_osfhandle(fd);
+}
+
+int close_slot(int fd)
+{
+	const Quiet quiet;
+	return _close(fd);
+}
+
 /** O_RDONLY, O_WRONLY or O_RDWR for a handle that somebody else has opened. */
 int access_mode(HANDLE handle)
 {
-	using Query = NTSTATUS(NTAPI *)(HANDLE, OBJECT_INFORMATION_CLASS, PVOID, ULONG, PULONG);
-	void *const function = reinterpret_cast<void *>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryObject"));
 	PUBLIC_OBJECT_BASIC_INFORMATION information{};
-	reinterpret_cast<Query>(function)(handle, ObjectBasicInformation, &information, sizeof(information), nullptr);
+	NtQueryObject(handle, ObjectBasicInformation, &information, sizeof(information), nullptr);
 
 	const bool reads = information.GrantedAccess & FILE_READ_DATA;
 	const bool writes = information.GrantedAccess & (FILE_WRITE_DATA | FILE_APPEND_DATA);
@@ -143,8 +191,8 @@ int occupy_slot(const Object &object, int lowest)
 		const HANDLE handle = handle_for_slot(object.runtime_handle());
 
 		if (!handle) {
-			fd = fail_windows();
-			break;
+			fd = fail_windows(); // LCOV_EXCL_LINE -- Windows has no handles left
+			break; // LCOV_EXCL_LINE -- the same
 		}
 
 		fd = _open_osfhandle(reinterpret_cast<intptr_t>(handle), mode);
@@ -188,7 +236,7 @@ Reference<Object> Table::find(int fd)
 	const Entry &entry = _entries[fd];
 
 	// While dup2() replaces a slot, the number refers to its previous object
-	if (entry.object && (entry.claimed || entry.slot == _get_osfhandle(fd))) {
+	if (entry.object && (entry.claimed || entry.slot == slot_of(fd))) {
 		object = entry.object->reference();
 	}
 
@@ -199,7 +247,9 @@ Reference<Object> Table::find(int fd)
 /** Makes an object for a descriptor that the runtime has opened itself. */
 Reference<Object> Table::adopt(int fd)
 {
-	const intptr_t slot = _get_osfhandle(fd);
+	start_up(); // has run already. The call makes the linker take startup.cpp from the library
+
+	const intptr_t slot = slot_of(fd);
 
 	if (slot == -1 || slot == -2) { // -2 is a standard stream that the program was started without
 		errno = EBADF;
@@ -218,7 +268,7 @@ Reference<Object> Table::adopt(int fd)
 	claim(fd);
 	AcquireSRWLockShared(&_lock);
 	const Entry &entry = _entries[fd];
-	const bool changed = _get_osfhandle(fd) != slot || (entry.object && entry.slot == slot);
+	const bool changed = slot_of(fd) != slot || (entry.object && entry.slot == slot);
 	ReleaseSRWLockShared(&_lock);
 
 	if (changed) {
@@ -251,7 +301,7 @@ Object *Table::share(int fd)
 	ReleaseSRWLockShared(&_lock);
 
 	if (!object) {
-		errno = EBADF;
+		errno = EBADF; // LCOV_EXCL_LINE -- only if another thread closes the descriptor at this moment
 	}
 
 	return object;
@@ -263,7 +313,7 @@ void Table::claim(int fd)
 	AcquireSRWLockExclusive(&_lock);
 
 	while (_entries[fd].claimed) {
-		SleepConditionVariableSRW(&_claim_ended, &_lock, INFINITE, 0);
+		SleepConditionVariableSRW(&_claim_ended, &_lock, INFINITE, 0); // LCOV_EXCL_LINE -- only if two threads meet here
 	}
 
 	_entries[fd].claimed = true;
@@ -370,7 +420,7 @@ int Table::close(int fd)
 	_entries[fd].object = nullptr; // from here on the number is closed for other threads
 	ReleaseSRWLockExclusive(&_lock);
 
-	const int result = _close(fd); // fails if the number is not open
+	const int result = close_slot(fd); // fails if the number is not open
 	publish(fd, nullptr, false);
 
 	if (object) {
@@ -385,6 +435,22 @@ void Table::forget(int fd)
 	if (fd >= 0 && fd < SIZE) {
 		claim(fd);
 		publish(fd, nullptr, false);
+	}
+}
+
+void Table::release()
+{
+	for (int fd = 0; fd < SIZE; ++fd) {
+		if (!_entries[fd].object) {
+			continue;
+		}
+
+		if (fd <= 2) {
+			forget(fd); // the streams of the host
+
+		} else {
+			close(fd);
+		}
 	}
 }
 
@@ -412,6 +478,11 @@ Object::Object(Kind object_kind, int open_flags) :
 int Object::ioctl(unsigned long, void *)
 {
 	return fail(ENOTTY);
+}
+
+ssize_t Object::blocking_read(void *buffer, size_t count)
+{
+	return retry(*this, READABLE, true, [&] { return read(buffer, count); });
 }
 
 int64_t Object::patience(short) const
@@ -448,9 +519,29 @@ int install(Object *object, int flags)
 	return Table::install(object, flags & O_CLOEXEC, 0);
 }
 
+bool has_free_number()
+{
+	const HANDLE handle = handle_for_slot(nullptr);
+	const int fd = _open_osfhandle(reinterpret_cast<intptr_t>(handle), _O_BINARY | _O_NOINHERIT);
+
+	if (fd < 0) {
+		CloseHandle(handle);
+		errno = EMFILE;
+		return false;
+	}
+
+	Table::close(fd); // another thread may have met it already
+	return true;
+}
+
 void forget(int fd)
 {
 	Table::forget(fd);
+}
+
+void discard(Object *object)
+{
+	object->leave_descriptor();
 }
 
 bool is_inherited(int fd)
@@ -488,7 +579,7 @@ ssize_t read_from(int fd, void *buffer, size_t count)
 		return 0;
 	}
 
-	return retry(*object, READABLE, is_blocking(*object), [&] { return object->read(buffer, limited(count)); });
+	return is_blocking(*object) ? object->blocking_read(buffer, limited(count)) : object->read(buffer, limited(count));
 }
 
 ssize_t write_to(int fd, const void *buffer, size_t count)
@@ -507,90 +598,10 @@ ssize_t write_to(int fd, const void *buffer, size_t count)
 		return 0;
 	}
 
-	const char *const data = static_cast<const char *>(buffer);
-	const bool blocking = is_blocking(*object);
-	size_t written = 0;
-
-	// A blocking write() returns when everything is written, others after the first transfer
-	for (;;) {
-		const ssize_t result = retry(*object, WRITABLE, blocking, [&] {
-			return object->write(data + written, limited(count - written));
-		});
-
-		if (result < 0) {
-			return written ? static_cast<ssize_t>(written) : result;
-		}
-
-		written += result;
-
-		if (written >= count || !blocking) {
-			return static_cast<ssize_t>(written);
-		}
-	}
+	return retry_until_written(*object, count, is_blocking(*object), [&](size_t written) {
+		return object->write(static_cast<const char *>(buffer) + written, limited(count - written));
+	});
 }
-
-/** The bytes of several buffers in one, because an object transfers one buffer at a time. */
-class Parts
-{
-public:
-	Parts(const struct iovec *parts, int count) : _parts(parts), _count(count) {}
-
-	/** False with errno if there are too many parts or bytes. */
-	bool allocate()
-	{
-		if (_count < 1 || _count > IOV_MAX) {
-			errno = EINVAL;
-			return false;
-		}
-
-		for (int i = 0; i < _count; ++i) {
-			if (_parts[i].iov_len > static_cast<size_t>(SSIZE_MAX) - _size) {
-				errno = EINVAL;
-				return false;
-			}
-
-			_size += _parts[i].iov_len;
-		}
-
-		_data.reset(new (std::nothrow) char[_size + 1]);
-
-		if (!_data) {
-			errno = ENOMEM;
-		}
-
-		return static_cast<bool>(_data);
-	}
-
-	char *data() const { return _data.get(); }
-	size_t size() const { return _size; }
-
-	void gather()
-	{
-		char *position = data();
-
-		for (int i = 0; i < _count; ++i) {
-			position = std::copy_n(static_cast<const char *>(_parts[i].iov_base), _parts[i].iov_len, position);
-		}
-	}
-
-	void scatter(ssize_t length)
-	{
-		const char *position = data();
-
-		for (int i = 0; i < _count && length > 0; ++i) {
-			const size_t part = std::min<size_t>(_parts[i].iov_len, length);
-			std::copy_n(position, part, static_cast<char *>(_parts[i].iov_base));
-			position += part;
-			length -= part;
-		}
-	}
-
-private:
-	const struct iovec *_parts;
-	int _count;
-	size_t _size{0};
-	std::unique_ptr<char[]> _data;
-};
 
 ssize_t finish(ssize_t result)
 {
@@ -607,6 +618,13 @@ int px4_posix_close(int fd)
 {
 	pthread_testcancel();
 	return Table::close(fd);
+}
+
+void px4_posix_release(void)
+{
+	Table::release();
+	end_winsock();
+	free_events();
 }
 
 int px4_posix_dup(int fd)
@@ -700,6 +718,22 @@ int px4_posix_ioctl(int fd, unsigned long request, void *argument)
 		return 0;
 	}
 
+	if (request == FIONREAD && object->kind == Kind::file) {
+		struct stat status;
+		const off_t position = lseek(fd, 0, SEEK_CUR);
+
+		if (position < 0 || fstat(fd, &status) != 0) {
+			return -1; // LCOV_EXCL_LINE -- the file was on a network drive that is gone
+		}
+
+		if (!S_ISREG(status.st_mode)) {
+			return fail(ENOTTY);
+		}
+
+		*static_cast<int *>(argument) = static_cast<int>(std::min<off_t>(std::max<off_t>(status.st_size - position, 0), INT_MAX));
+		return 0;
+	}
+
 	return object->ioctl(request, argument);
 }
 
@@ -737,7 +771,7 @@ ssize_t px4_posix_readv(int fd, const struct iovec *parts, int count)
 	ssize_t result;
 	{
 		Parts buffer(parts, count);
-		result = buffer.allocate() ? read_from(fd, buffer.data(), buffer.size()) : -1;
+		result = buffer.allocate(EINVAL) ? read_from(fd, buffer.data(), buffer.size()) : -1;
 		buffer.scatter(result);
 	}
 	return finish(result);
@@ -750,7 +784,7 @@ ssize_t px4_posix_writev(int fd, const struct iovec *parts, int count)
 	{
 		Parts buffer(parts, count);
 
-		if (buffer.allocate()) {
+		if (buffer.allocate(EINVAL)) {
 			buffer.gather();
 			result = write_to(fd, buffer.data(), buffer.size());
 		}

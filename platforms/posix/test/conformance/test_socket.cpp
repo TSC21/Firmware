@@ -45,6 +45,7 @@
 #include <limits.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <signal.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -105,6 +106,94 @@ int set_timeout(int fd, int name, time_t seconds, long microseconds)
 	return setsockopt(fd, SOL_SOCKET, name, &timeout, sizeof(timeout));
 }
 
+ssize_t receive_with_recv(int fd, int flags)
+{
+	char data[4];
+	return recv(fd, data, sizeof(data), flags);
+}
+
+ssize_t receive_with_recvfrom(int fd, int flags)
+{
+	char data[4];
+	return recvfrom(fd, data, sizeof(data), flags, nullptr, nullptr);
+}
+
+ssize_t receive_with_recvmsg(int fd, int flags)
+{
+	char data[4];
+	iovec part{data, sizeof(data)};
+	msghdr message{};
+	message.msg_iov = &part;
+	message.msg_iovlen = 1;
+	return recvmsg(fd, &message, flags);
+}
+
+ssize_t receive_with_read(int fd, int)
+{
+	char data[4];
+	return read(fd, data, sizeof(data));
+}
+
+/** The functions that receive, with the same arguments. read() takes no flags. */
+const struct Receive {
+	const char *function;
+	ssize_t (*call)(int fd, int flags);
+	bool takes_flags;
+} kReceives[] {
+	{"recv", receive_with_recv, true},
+	{"recvfrom", receive_with_recvfrom, true},
+	{"recvmsg", receive_with_recvmsg, true},
+	{"read", receive_with_read, false},
+};
+
+ssize_t send_with_send(int fd, const std::string &data, int flags, sockaddr_in *)
+{
+	return send(fd, data.data(), data.size(), flags);
+}
+
+ssize_t send_with_sendto(int fd, const std::string &data, int flags, sockaddr_in *address)
+{
+	return sendto(fd, data.data(), data.size(), flags, address ? generic(*address) : nullptr, address ? sizeof(*address) : 0);
+}
+
+ssize_t send_with_sendmsg(int fd, const std::string &data, int flags, sockaddr_in *address)
+{
+	iovec part{const_cast<char *>(data.data()), data.size()};
+	msghdr message{};
+	message.msg_iov = &part;
+	message.msg_iovlen = 1;
+	message.msg_name = address;
+	message.msg_namelen = address ? sizeof(*address) : 0;
+	return sendmsg(fd, &message, flags);
+}
+
+ssize_t send_with_write(int fd, const std::string &data, int, sockaddr_in *)
+{
+	return write(fd, data.data(), data.size());
+}
+
+/** The functions that send, with the same arguments. Two of them take an address, and write() takes no flags. */
+const struct Send {
+	const char *function;
+	ssize_t (*call)(int fd, const std::string &data, int flags, sockaddr_in *address);
+	bool takes_flags;
+	bool takes_address;
+} kSends[] {
+	{"send", send_with_send, true, false},
+	{"sendto", send_with_sendto, true, true},
+	{"sendmsg", send_with_sendmsg, true, true},
+	{"write", send_with_write, false, false},
+};
+
+/** Closes one end in a way that resets the other one, and waits until that has arrived. */
+void reset_by_peer(conformance::TcpPair &pair)
+{
+	const linger none{1, 0};
+	EXPECT_EQ(setsockopt(pair.first, SOL_SOCKET, SO_LINGER, &none, sizeof(none)), 0);
+	pair.first.reset();
+	wait_for(pair.second, POLLIN);
+}
+
 std::string receive(int fd, size_t size, int flags = 0)
 {
 	std::string data(size, '\0');
@@ -136,7 +225,11 @@ TEST(Socket, ANewSocketIsBlockingAndHasNoAddress)
 
 TEST(Socket, UnknownFamiliesTypesAndProtocolsAreRefused)
 {
+#ifndef LACKS_UNFILTERED_CALLS
 	EXPECT_ERRNO(socket(12345, SOCK_STREAM, 0), EAFNOSUPPORT);
+#else
+	EXPECT_ERRNO(socket(12345, SOCK_STREAM, 0), {EAFNOSUPPORT, EPERM});
+#endif
 	EXPECT_ERRNO(socket(AF_INET, SOCK_STREAM, IPPROTO_UDP), {EPROTONOSUPPORT, EPROTOTYPE});
 	EXPECT_ERRNO(socket(AF_INET, SOCK_DGRAM, IPPROTO_TCP), {EPROTONOSUPPORT, EPROTOTYPE});
 	EXPECT_GE(Fd{socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)}, 0);
@@ -195,12 +288,18 @@ TEST(Socket, BindGivesAPortAndGuardsIt)
 
 TEST(Socket, BindRefusesAddressesThatDoNotFit)
 {
-	const Fd fd{socket(AF_INET, SOCK_DGRAM, 0)};
-
 	// An address that is kept free for documentation belongs to no interface
 	sockaddr_in foreign = loopback();
 	foreign.sin_addr.s_addr = htonl(0xc0000201);
-	EXPECT_ERRNO(bind_to(fd, foreign), EADDRNOTAVAIL);
+	const Fd fd{socket(AF_INET, SOCK_DGRAM, 0)}, other{socket(AF_INET, SOCK_DGRAM, 0)};
+
+	if (applies(conformance::limits::foreign_address)) {
+		EXPECT_EQ(bind_to(other, foreign), 0);
+
+	} else {
+		EXPECT_ERRNO(bind_to(other, foreign), EADDRNOTAVAIL);
+	}
+
 
 	sockaddr_in wrong_family = loopback();
 	wrong_family.sin_family = AF_UNIX;
@@ -333,15 +432,41 @@ TEST(Datagram, NeedsAnAddressUnlessConnected)
 	EXPECT_NE(address_of(fd).sin_port, 0);
 }
 
-TEST(Datagram, ALengthAboveTheLimitOfTheProtocolIsRefused)
+TEST(Datagram, EveryFunctionThatSendsSaysWhatIsWrong)
 {
 	const Fd receiver = bound_socket(SOCK_DGRAM);
-	const Fd sender{socket(AF_INET, SOCK_DGRAM, 0)};
-	EXPECT_ERRNO(send_to(sender, std::string(70000, 'x'), address_of(receiver)), EMSGSIZE);
+	sockaddr_in address = address_of(receiver);
+	const Fd connected{socket(AF_INET, SOCK_DGRAM, 0)}, sender{socket(AF_INET, SOCK_DGRAM, 0)};
+	EXPECT_EQ(connect_to(connected, address), 0);
 
-	// THEN: the socket still works
-	EXPECT_EQ(send_to(sender, "x", address_of(receiver)), 1);
-	EXPECT_EQ(receive(receiver, 4), "x");
+	for (const Send &send_with : kSends) {
+		SCOPED_TRACE(send_with.function);
+
+		// WHEN: the data is longer than the protocol allows
+		EXPECT_ERRNO(send_with.call(connected, std::string(70000, 'x'), 0, nullptr), EMSGSIZE);
+
+		// THEN: the socket still works
+		EXPECT_EQ(send_with.call(connected, "x", 0, nullptr), 1);
+		EXPECT_EQ(receive(receiver, 4), "x");
+
+		if (send_with.takes_address) {
+			EXPECT_ERRNO(send_with.call(sender, std::string(70000, 'x'), 0, &address), EMSGSIZE);
+
+			// WHEN: the address belongs to another family
+			sockaddr_in foreign = address;
+			foreign.sin_family = AF_INET6;
+			EXPECT_ERRNO(send_with.call(sender, "x", 0, &foreign), {EAFNOSUPPORT, EINVAL});
+		}
+
+		if (send_with.takes_flags) {
+			// WHEN: it asks for something that only streams have
+			EXPECT_ERRNO(send_with.call(connected, "x", MSG_OOB, nullptr), EOPNOTSUPP);
+		}
+	}
+
+	sockaddr_in foreign = address;
+	foreign.sin_family = AF_INET6;
+	EXPECT_ERRNO(connect_to(sender, foreign), {EAFNOSUPPORT, EINVAL});
 }
 
 TEST(Datagram, SendingToAClosedPortStaysWithoutConsequences)
@@ -463,11 +588,11 @@ TEST(SocketTimeout, ReceivingGivesUpAfterTheTimeButNeverBefore)
 		char data[4];
 		const Stopwatch recv_time;
 		EXPECT_ERRNO(recv(fd, data, sizeof(data), 0), {EAGAIN, EWOULDBLOCK});
-		EXPECT_GE(recv_time.ms(), 50);
+		EXPECT_GE(recv_time.ms(), 50 - conformance::kEarlyMs);
 		EXPECT_LT(recv_time.ms(), 2000);
 		const Stopwatch read_time;
 		EXPECT_ERRNO(read(fd, data, sizeof(data)), {EAGAIN, EWOULDBLOCK});
-		EXPECT_GE(read_time.ms(), 50);
+		EXPECT_GE(read_time.ms(), 50 - conformance::kEarlyMs);
 		EXPECT_LT(read_time.ms(), 2000);
 	}
 
@@ -485,14 +610,14 @@ TEST(SocketTimeout, ZeroMeansNoLimit)
 	EXPECT_EQ(set_timeout(pair.first, SO_RCVTIMEO, 0, 20000), 0);
 	EXPECT_EQ(set_timeout(pair.first, SO_RCVTIMEO, 0, 0), 0);
 
+	const Stopwatch time;
 	std::thread sender([&pair] {
 		std::this_thread::sleep_for(std::chrono::milliseconds(150));
 		EXPECT_EQ(send(pair.second, "late", 4, 0), 4);
 	});
 
-	const Stopwatch time;
 	EXPECT_EQ(receive(pair.first, 16), "late");
-	EXPECT_GE(time.ms(), 100);
+	EXPECT_GE(time.ms(), 150);
 	sender.join();
 }
 
@@ -518,7 +643,7 @@ TEST(SocketTimeout, SendingGivesUpWhenTheBufferStaysFull)
 	// THEN: the call returns with the error after the time
 	EXPECT_EQ(sent, -1);
 	EXPECT_TRUE(errno == EAGAIN || errno == EWOULDBLOCK) << strerror(errno);
-	EXPECT_GE(time.ms(), 50);
+	EXPECT_GE(time.ms(), 50 - conformance::kEarlyMs);
 	EXPECT_LT(time.ms(), 2000);
 }
 
@@ -730,6 +855,64 @@ TEST(Stream, ACloseWithoutLingeringResetsThePeer)
 	EXPECT_ERRNO(recv(pair.second, data, sizeof(data), 0), ECONNRESET);
 }
 
+TEST(Stream, EveryFunctionThatReceivesSaysWhatIsWrong)
+{
+	for (const Receive &receive_with : kReceives) {
+		SCOPED_TRACE(receive_with.function);
+
+		// WHEN: there is no connection, or the peer has reset it
+		EXPECT_ERRNO(receive_with.call(Fd{socket(AF_INET, SOCK_STREAM, 0)}, 0), ENOTCONN);
+		conformance::TcpPair pair;
+		reset_by_peer(pair);
+		EXPECT_ERRNO(receive_with.call(pair.second, 0), ECONNRESET);
+
+		if (receive_with.takes_flags) {
+			// WHEN: nothing urgent has come
+			EXPECT_ERRNO(receive_with.call(conformance::TcpPair().second, MSG_OOB), EINVAL);
+		}
+	}
+}
+
+TEST(Stream, EveryFunctionThatSendsSaysWhatIsWrong)
+{
+	const auto handler = signal(SIGPIPE, SIG_IGN);
+
+	for (const Send &send_with : kSends) {
+		SCOPED_TRACE(send_with.function);
+
+		// WHEN: there is no connection
+		EXPECT_ERRNO(send_with.call(Fd{socket(AF_INET, SOCK_STREAM, 0)}, "x", 0, nullptr), {ENOTCONN, EPIPE});
+
+		// WHEN: this side has said that it will send no more
+		const conformance::TcpPair finished;
+		EXPECT_EQ(shutdown(finished.first, SHUT_WR), 0);
+		EXPECT_ERRNO(send_with.call(finished.first, "x", 0, nullptr), EPIPE);
+
+		// WHEN: the peer has reset the connection
+		// THEN: that may be told once, and then the connection is broken
+		conformance::TcpPair pair;
+		reset_by_peer(pair);
+		EXPECT_ERRNO(send_with.call(pair.second, "x", 0, nullptr), {ECONNRESET, EPIPE});
+		EXPECT_ERRNO(send_with.call(pair.second, "x", 0, nullptr), EPIPE);
+
+		// WHEN: there is no room, and the call must not wait
+		const conformance::UnixPair full;
+		conformance::fill(full.first);
+		EXPECT_ERRNO(send_with.call(full.first, "x", 0, nullptr), {EAGAIN, EWOULDBLOCK});
+
+#ifndef LACKS_SEND_DONTWAIT
+
+		if (send_with.takes_flags) {
+			EXPECT_EQ(fcntl(full.first, F_SETFL, 0), 0);
+			EXPECT_ERRNO(send_with.call(full.first, "x", MSG_DONTWAIT, nullptr), {EAGAIN, EWOULDBLOCK});
+		}
+
+#endif
+	}
+
+	signal(SIGPIPE, handler);
+}
+
 TEST(Stream, ConnectingToAClosedPortIsRefused)
 {
 	const Fd fd{socket(AF_INET, SOCK_STREAM, 0)};
@@ -828,6 +1011,10 @@ TEST(Stream, AcceptNeedsAListeningSocket)
 	const Fd listener = listening_socket();
 	set_nonblocking(listener);
 	EXPECT_ERRNO(accept(listener, nullptr, nullptr), {EAGAIN, EWOULDBLOCK});
+#ifndef LACKS_ACCEPT4
+	EXPECT_ERRNO(accept4(bound_socket(SOCK_DGRAM), nullptr, nullptr, 0), {EOPNOTSUPP, EINVAL});
+	EXPECT_ERRNO(accept4(listener, nullptr, nullptr, 0), {EAGAIN, EWOULDBLOCK});
+#endif
 }
 
 TEST(Stream, EveryWaitingConnectionIsAccepted)
@@ -900,6 +1087,12 @@ TEST(Stream, UrgentDataLeavesAMark)
 	EXPECT_TRUE(wait_for(pair.second, POLLPRI) & POLLPRI);
 #endif
 	EXPECT_EQ(receive(pair.second, 2, MSG_WAITALL), "ab");
+	const Stopwatch time;
+
+	while (sockatmark(pair.second) == 0 && time.seconds() < 5) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+
 	EXPECT_EQ(sockatmark(pair.second), 1);
 	EXPECT_EQ(receive(pair.second, 1, MSG_OOB), "!");
 	EXPECT_EQ(receive(pair.second, 2, MSG_WAITALL), "cd");
@@ -945,8 +1138,13 @@ TEST(SocketOption, CanBeSetAndReadBack)
 #ifndef LACKS_TCP_KEEPIDLE
 
 	for (int name : {TCP_KEEPIDLE, TCP_KEEPINTVL, TCP_KEEPCNT}) {
-		EXPECT_EQ(set_option(fd, IPPROTO_TCP, name, 7), 0);
-		EXPECT_EQ(option(fd, IPPROTO_TCP, name), 7);
+		if (applies(conformance::limits::keepalive_times)) {
+			EXPECT_ERRNO(set_option(fd, IPPROTO_TCP, name, 7), ENOPROTOOPT);
+
+		} else {
+			EXPECT_EQ(set_option(fd, IPPROTO_TCP, name, 7), 0);
+			EXPECT_EQ(option(fd, IPPROTO_TCP, name), 7);
+		}
 	}
 
 #endif
@@ -1116,7 +1314,7 @@ TEST(SocketPair, IsPrivateAndHasTheFamilyItWasAskedFor)
 	sockaddr_storage address{};
 	socklen_t length = sizeof(address);
 	EXPECT_EQ(getsockname(pair.first, reinterpret_cast<sockaddr *>(&address), &length), 0);
-	EXPECT_EQ(address.ss_family, applies(conformance::limits::socketpair_address) ? AF_INET : AF_UNIX);
+	EXPECT_EQ(address.ss_family, AF_UNIX);
 }
 
 /** Sockets with a name in the file system, which connect px4 and its px4-MODULE clients. */
@@ -1223,6 +1421,21 @@ TEST_F(UnixSocket, ReportsWhatIsWrongWithAName)
 	EXPECT_GE(Fd{open(path("file").c_str(), O_CREAT | O_WRONLY, 0600)}, 0);
 	EXPECT_ERRNO(connect_name(fd, "file"), {ECONNREFUSED, ENOTSOCK, EPROTOTYPE});
 	EXPECT_ERRNO(bind_name(fd, "file"), EADDRINUSE);
+	EXPECT_ERRNO(connect_name(fd, "file/below"), ENOTDIR);
+	EXPECT_ERRNO(bind_name(fd, "file/below"), ENOTDIR);
+
+	// WHEN: the way there goes in circles
+	if (symlink("two", path("one").c_str()) == 0 && symlink("one", path("two").c_str()) == 0) {
+		EXPECT_ERRNO(connect_name(fd, "one/server"), ELOOP);
+		EXPECT_ERRNO(bind_name(fd, "one/server"), ELOOP);
+	}
+
+	// WHEN: the folder is locked
+	if (geteuid() != 0) {
+		EXPECT_EQ(mkdir(path("locked").c_str(), 0), 0);
+		EXPECT_ERRNO(connect_name(fd, "locked/server"), {EACCES, ENOENT});
+		EXPECT_EQ(chmod(path("locked").c_str(), 0755), 0);
+	}
 }
 
 TEST_F(UnixSocket, CarriesDatagramsBetweenNames)

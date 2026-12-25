@@ -43,6 +43,12 @@
 #include <sys/time.h>
 #include <time.h>
 
+#ifndef WSADESCRIPTION_LEN // both versions of Winsock have an fd_set. <windows.h> includes the first one
+
+#ifndef _WINSOCKAPI_
+#define _WINSOCKAPI_ // a <windows.h> that comes later leaves it out
+#endif
+
 #define FD_SETSIZE 8192 // every descriptor that the C runtime can give out
 
 typedef struct fd_set {
@@ -82,3 +88,5 @@ PX4_POSIX_INLINE int select(int count, fd_set *readable, fd_set *writable, fd_se
 }
 
 PX4_POSIX_INLINE_END
+
+#endif // WSADESCRIPTION_LEN
