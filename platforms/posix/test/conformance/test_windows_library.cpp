@@ -344,6 +344,32 @@ TEST(WindowsLibrary, TheHostKeepsItsFunctionForFaults)
 	EXPECT_EQ(exit_code(status_of_child(spawn("has_a_fault_in_a_host"))), 7);
 }
 
+CHILD(gets_a_signal_in_a_host)
+{
+	// GIVEN: a library that wants to know of a signal. The main thread has used it, but belongs to the host
+	static std::atomic<pthread_t> handled_by;
+	px4_posix_set_host(&host);
+	const pthread_t of_host = pthread_self();
+	struct sigaction action {};
+	action.sa_handler = [](int) { handled_by = pthread_self(); };
+	EXPECT_EQ(sigaction(SIGUSR1, &action, nullptr), 0);
+
+	// WHEN: a thread of the library sends the signal to its process
+	Thread([] {
+		EXPECT_EQ(kill(getpid(), SIGUSR1), 0);
+
+		// THEN: it handles the signal itself, because the main thread may never call the library again
+		EXPECT_EQ(handled_by, pthread_self());
+	}).join();
+	EXPECT_NE(handled_by, of_host);
+	return testing::Test::HasFailure();
+}
+
+TEST(WindowsLibrary, TheMainThreadOfTheHostGetsNoSignals)
+{
+	EXPECT_EQ(exit_code(status_of_child(spawn("gets_a_signal_in_a_host"))), 0);
+}
+
 CHILD(ends_with_busy_threads)
 {
 	// GIVEN: threads that Windows stops at any point of their work with shared objects
