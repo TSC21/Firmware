@@ -1,0 +1,70 @@
+diff --git a/platforms/common/px4_work_queue/WorkItem.cpp b/platforms/common/px4_work_queue/WorkItem.cpp
+index 5e03e3da581..630c6372520 100644
+--- a/platforms/common/px4_work_queue/WorkItem.cpp
++++ b/platforms/common/px4_work_queue/WorkItem.cpp
+@@ -108,7 +108,7 @@ void WorkItem::Deinit()
+ 		// which would deadlock waiting on ourselves.
+ 		if (!pthread_equal(pthread_self(), wq_temp->runner_tid())) {
+ 			while (wq_temp->is_running(this)) {
+-				px4_usleep(100);
++				system_usleep(100); // lockstep time can stand still until this thread goes on
+ 			}
+ 		}
+ 
+diff --git a/platforms/common/px4_work_queue/WorkQueueManager.cpp b/platforms/common/px4_work_queue/WorkQueueManager.cpp
+index edf79d0e5a3..2ffb3d0a124 100644
+--- a/platforms/common/px4_work_queue/WorkQueueManager.cpp
++++ b/platforms/common/px4_work_queue/WorkQueueManager.cpp
+@@ -128,7 +128,7 @@ WorkQueueFindOrCreate(const wq_config_t &new_wq)
+ 		while (wq == nullptr && t < 10_s) {
+ 			// Wait up to 10 seconds, checking every 1 ms
+ 			t += 1_ms;
+-			px4_usleep(1_ms);
++			system_usleep(1_ms); // lockstep time can stand still until this thread goes on
+ 
+ 			wq = FindWorkQueueByName(new_wq.name);
+ 		}
+diff --git a/src/lib/parameters/parameters.cpp b/src/lib/parameters/parameters.cpp
+index a03b232ec7e..352fbc80a54 100644
+--- a/src/lib/parameters/parameters.cpp
++++ b/src/lib/parameters/parameters.cpp
+@@ -879,7 +879,7 @@ int param_save_default(bool blocking)
+ 
+ 			} else {
+ 				PX4_ERR("parameter export to %s failed (%d) attempt %d", filename, res, attempt);
+-				px4_usleep(10000); // wait at least 10 milliseconds before trying again
++				system_usleep(10000); // wait at least 10 milliseconds before trying again
+ 			}
+ 		}
+ 
+diff --git a/src/modules/logger/log_writer_file.cpp b/src/modules/logger/log_writer_file.cpp
+index 13a451daa9a..08eb74655aa 100644
+--- a/src/modules/logger/log_writer_file.cpp
++++ b/src/modules/logger/log_writer_file.cpp
+@@ -428,7 +428,7 @@ void LogWriterFile::run()
+ 					if (written < 0) {
+ 						// retry once
+ 						PX4_ERR("write failed errno:%i (%s), retrying", errno, strerror(errno));
+-						px4_usleep(10000); // 10 milliseconds
++						system_usleep(10000); // 10 milliseconds
+ 						written = buffer.write_to_file(read_ptr, available, call_fsync);
+ 					}
+ 
+@@ -513,7 +513,7 @@ int LogWriterFile::write_message(LogType type, void *ptr, size_t size, uint64_t
+ 			while ((ret = write(type, ptr, 0, dropout_start)) == -1) {
+ 				unlock();
+ 				notify();
+-				px4_usleep(3000);
++				system_usleep(3000);
+ 				lock();
+ 			}
+ 		}
+@@ -527,7 +527,7 @@ int LogWriterFile::write_message(LogType type, void *ptr, size_t size, uint64_t
+ 			while ((ret = write(type, uptr, write_size, 0)) == -1) {
+ 				unlock();
+ 				notify();
+-				px4_usleep(3000);
++				system_usleep(3000);
+ 				lock();
+ 			}
+ 

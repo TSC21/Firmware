@@ -1,0 +1,411 @@
+diff --git a/platforms/posix/src/px4/common/drv_hrt.cpp b/platforms/posix/src/px4/common/drv_hrt.cpp
+index 7d42a92c013..ba9764dbe81 100644
+--- a/platforms/posix/src/px4/common/drv_hrt.cpp
++++ b/platforms/posix/src/px4/common/drv_hrt.cpp
+@@ -553,11 +553,6 @@ void px4_lockstep_unregister_component(int component)
+ 	lockstep_scheduler.components().unregister_component(component);
+ }
+ 
+-void px4_lockstep_progress(int component)
+-{
+-	lockstep_scheduler.components().lockstep_progress(component);
+-}
+-
+ void px4_lockstep_wait_for_components()
+ {
+ 	lockstep_scheduler.components().wait_for_components();
+diff --git a/platforms/posix/src/px4/common/lockstep_scheduler/include/lockstep_scheduler/lockstep_components.h b/platforms/posix/src/px4/common/lockstep_scheduler/include/lockstep_scheduler/lockstep_components.h
+index 715351abb14..92c7946ea28 100644
+--- a/platforms/posix/src/px4/common/lockstep_scheduler/include/lockstep_scheduler/lockstep_components.h
++++ b/platforms/posix/src/px4/common/lockstep_scheduler/include/lockstep_scheduler/lockstep_components.h
+@@ -40,8 +40,10 @@
+ 
+ /**
+  * @class LockstepComponents
+- * Allows to register components (threads) that need to be updated or waited for in every lockstep cycle (barrier).
+- * Registered components need to ensure they poll on topics that is updated in every lockstep cycle.
++ * Keeps simulated time from advancing while there is work to do at the current time (barrier).
++ * A component stands for such work, e.g. a work queue that isn't empty. Register it when the work is handed over, before
++ * the thread that does so unregisters its own component, and unregister it when the work is done. A registered component
++ * must not wait for time.
+  */
+ class LockstepComponents
+ {
+@@ -57,22 +59,13 @@ public:
+ 	void unregister_component(int component);
+ 
+ 	/**
+-	 * signal an update from a component
+-	 * @param component component ID
+-	 */
+-	void lockstep_progress(int component);
+-
+-	/**
+-	 * Wait for all registered components to call lockstep_progress()
++	 * Wait until no component is registered
+ 	 * Note: only 1 thread can call this
+ 	 */
+ 	void wait_for_components();
+ 
+ private:
+-	void release_waiter();
+-
+ 	px4_sem_t _components_sem;
+ 
+ 	std::atomic_int _components_used_bitset{0};
+-	std::atomic_int _components_progress_bitset{0};
+ };
+diff --git a/platforms/posix/src/px4/common/lockstep_scheduler/src/lockstep_components.cpp b/platforms/posix/src/px4/common/lockstep_scheduler/src/lockstep_components.cpp
+index cfbaadaa738..5f8f0b8bc70 100644
+--- a/platforms/posix/src/px4/common/lockstep_scheduler/src/lockstep_components.cpp
++++ b/platforms/posix/src/px4/common/lockstep_scheduler/src/lockstep_components.cpp
+@@ -79,54 +79,20 @@ void LockstepComponents::unregister_component(int component)
+ 		return;
+ 	}
+ 
+-	_components_progress_bitset.fetch_and(~component);
+-	_components_used_bitset.fetch_and(~component);
++	// The last component releases the waiter. This also runs while nothing is waiting, so don't let releases pile up.
++	if (_components_used_bitset.fetch_and(~component) == component) {
++		int value;
+ 
+-	int components_used_bitset = _components_used_bitset;
+-
+-	if (_components_progress_bitset == components_used_bitset) {
+-		_components_progress_bitset = 0;
+-		release_waiter();
+-	}
+-}
+-
+-void LockstepComponents::lockstep_progress(int component)
+-{
+-	if (component <= 0) {
+-		return;
+-	}
+-
+-	// Use a bitset to mark progress of each component. We could also use a simple counter,
+-	// but this is more robust (e.g. if a component calls this multiple times per cycle).
+-	int prev_value = _components_progress_bitset.fetch_or(component);
+-
+-	// proceed if this is the last component setting its bit
+-	if ((prev_value | component) == _components_used_bitset) {
+-		// Note: there's a minimal race condtion here during startup: if a thread is here, and another calls
+-		// register_component and is fast enough it can land here as well, thus leading to 2 unlocks in a cycle.
+-		// That is acceptable though.
+-		_components_progress_bitset = 0;
+-		release_waiter();
+-	}
+-}
+-
+-void LockstepComponents::release_waiter()
+-{
+-	// This also runs while nothing is waiting, e.g. before wait_for_components() is first called, or every time
+-	// a work queue goes idle while no other component is registered. Each banked post would let the waiter
+-	// through one barrier without waiting.
+-	int value;
+-
+-	if (px4_sem_getvalue(&_components_sem, &value) == 0 && value < 1) {
+-		px4_sem_post(&_components_sem);
++		if (px4_sem_getvalue(&_components_sem, &value) == 0 && value < 1) {
++			px4_sem_post(&_components_sem);
++		}
+ 	}
+ }
+ 
+ void LockstepComponents::wait_for_components()
+ {
+-	if (_components_used_bitset == 0) {
+-		return;
++	// The release can be from before the current components registered, so check again
++	while (_components_used_bitset != 0) {
++		px4_sem_wait(&_components_sem);
+ 	}
+-
+-	while (px4_sem_wait(&_components_sem) != 0) {}
+ }
+diff --git a/platforms/posix/src/px4/common/lockstep_scheduler/test/src/lockstep_components_test.cpp b/platforms/posix/src/px4/common/lockstep_scheduler/test/src/lockstep_components_test.cpp
+index 1d4579ce758..3513e9a63c8 100644
+--- a/platforms/posix/src/px4/common/lockstep_scheduler/test/src/lockstep_components_test.cpp
++++ b/platforms/posix/src/px4/common/lockstep_scheduler/test/src/lockstep_components_test.cpp
+@@ -36,31 +36,41 @@ private:
+ 
+ } // namespace
+ 
+-TEST(LockstepComponents, IdleComponentsBankAtMostOneRelease)
++TEST(LockstepComponents, EarlierReleaseDoesNotPassABusyComponent)
+ {
+ 	LockstepComponents components;
+ 
+-	// A work queue picking up and finishing work while nothing waits yet, as before the simulator
+-	// engages lockstep.
++	// GIVEN: a work queue that picked up and finished work while nothing was waiting, as before the simulator
++	// engages lockstep, and that has just picked up new work
+ 	for (int i = 0; i < 10; ++i) {
+ 		components.unregister_component(components.register_component());
+ 	}
+ 
+ 	const int busy = components.register_component();
+-	int passed_while_busy = 0;
+ 
+-	for (int i = 0; i < 3; ++i) {
+-		Waiter waiter(components);
++	// WHEN: the simulator waits
++	Waiter waiter(components);
+ 
+-		if (waiter.returned_within(100ms)) {
+-			++passed_while_busy;
++	// THEN: it waits until the new work is done
++	EXPECT_FALSE(waiter.returned_within(100ms));
++	components.unregister_component(busy);
++	EXPECT_TRUE(waiter.returned_within(5s));
++}
+ 
+-		} else {
+-			components.unregister_component(busy);
+-			EXPECT_TRUE(waiter.returned_within(5s));
+-			break;
+-		}
+-	}
++TEST(LockstepComponents, WorkHandedOverIsWaitedFor)
++{
++	LockstepComponents components;
++
++	// GIVEN: the simulator waits for a publisher
++	const int publisher = components.register_component();
++	Waiter waiter(components);
++
++	// WHEN: the publisher registers a component on behalf of a subscriber, and is done itself
++	const int subscriber = components.register_component();
++	components.unregister_component(publisher);
+ 
+-	EXPECT_LE(passed_while_busy, 1);
++	// THEN: the simulator waits until the subscriber is done as well
++	EXPECT_FALSE(waiter.returned_within(100ms));
++	components.unregister_component(subscriber);
++	EXPECT_TRUE(waiter.returned_within(5s));
+ }
+diff --git a/src/drivers/drv_hrt.h b/src/drivers/drv_hrt.h
+index d0d4963b54a..c3fc436e26d 100644
+--- a/src/drivers/drv_hrt.h
++++ b/src/drivers/drv_hrt.h
+@@ -241,13 +241,11 @@ __EXPORT extern void	hrt_ioctl_init(void);
+ 
+ __EXPORT extern int px4_lockstep_register_component(void);
+ __EXPORT extern void px4_lockstep_unregister_component(int component);
+-__EXPORT extern void px4_lockstep_progress(int component);
+ __EXPORT extern void px4_lockstep_wait_for_components(void);
+ 
+ #else
+ static inline int px4_lockstep_register_component(void) { return 0; }
+ static inline void px4_lockstep_unregister_component(int component) { (void)component; }
+-static inline void px4_lockstep_progress(int component) {(void)component; }
+ static inline void px4_lockstep_wait_for_components(void) { }
+ #endif /* defined(ENABLE_LOCKSTEP_SCHEDULER) */
+ 
+diff --git a/src/modules/logger/logger.cpp b/src/modules/logger/logger.cpp
+index 5e5a47be1f5..5b04a5e5a68 100644
+--- a/src/modules/logger/logger.cpp
++++ b/src/modules/logger/logger.cpp
+@@ -718,8 +718,8 @@ void Logger::run()
+ 	hrt_abstime next_subscribe_check = 0;
+ 	int next_subscribe_topic_index = -1; // this is used to distribute the checks over time
+ 
+-	if (orb_sub_valid(polling_topic_sub)) {
+-		_lockstep_component = px4_lockstep_register_component();
++	if (orb_sub_valid(polling_topic_sub) && !_lockstep_hold.start(_polling_topic_meta)) {
++		PX4_ERR("lockstep callback registration failed");
+ 	}
+ 
+ 	bool was_started = false;
+@@ -951,7 +951,7 @@ void Logger::run()
+ 
+ 		// wait for next loop iteration...
+ 		if (orb_sub_valid(polling_topic_sub)) {
+-			px4_lockstep_progress(_lockstep_component);
++			_lockstep_hold.release();
+ 
+ 			px4_pollfd_struct_t fds[1];
+ 			fds[0].fd = polling_topic_sub;
+@@ -968,6 +968,8 @@ void Logger::run()
+ 				}
+ 			}
+ 
++			_lockstep_hold.acquire();
++
+ 		} else {
+ 			/*
+ 			 * We wait on the semaphore, which periodically gets updated by a high-resolution timer.
+@@ -980,7 +982,7 @@ void Logger::run()
+ 		}
+ 	}
+ 
+-	px4_lockstep_unregister_component(_lockstep_component);
++	_lockstep_hold.stop();
+ 
+ 	stop_log_file(LogType::Full);
+ 	stop_log_file(LogType::Mission);
+@@ -1678,8 +1680,7 @@ void Logger::start_log_mavlink()
+ 	select_imu_fifo_instances();
+ 
+ 	// mavlink log does not work in combination with lockstep, it leads to dead-locks
+-	px4_lockstep_unregister_component(_lockstep_component);
+-	_lockstep_component = -1;
++	_lockstep_hold.stop();
+ 
+ 	// initialize cpu load as early as possible to get more data
+ 	initialize_load_output(PrintLoadReason::Preflight);
+diff --git a/src/modules/logger/logger.h b/src/modules/logger/logger.h
+index 7635a56576b..7147909ad52 100644
+--- a/src/modules/logger/logger.h
++++ b/src/modules/logger/logger.h
+@@ -49,6 +49,7 @@
+ 
+ #include <uORB/PublicationMulti.hpp>
+ #include <uORB/Subscription.hpp>
++#include <uORB/SubscriptionCallback.hpp>
+ #include <uORB/SubscriptionInterval.hpp>
+ #include <uORB/topics/logger_status.h>
+ #include <uORB/topics/log_message.h>
+@@ -82,6 +83,68 @@ struct LoggerSubscription : public uORB::SubscriptionInterval {
+ 	bool enabled{true}; ///< if false, the topic is not written to the log
+ };
+ 
++#if defined(ENABLE_LOCKSTEP_SCHEDULER)
++/**
++ * Holds simulated time from a publication of the polled topic until the logger has handled it, so that the log is
++ * complete at any simulation speed. The logger must not hold time between publications: it waits for time itself then,
++ * and nothing guarantees that the topic is published in every simulation step.
++ */
++class LockstepHold : public uORB::SubscriptionCallback
++{
++public:
++	LockstepHold() : uORB::SubscriptionCallback(nullptr) {}
++	~LockstepHold() override { stop(); }
++
++	bool start(const orb_metadata *meta)
++	{
++		_subscription = uORB::Subscription(meta);
++		return registerCallback();
++	}
++
++	void stop()
++	{
++		unregisterCallback();
++		release();
++		acquire();
++		release();
++	}
++
++	/// Runs on the publishing thread, while its own work still holds time (e.g. the work queue it runs on)
++	void call(unsigned generation) override
++	{
++		if (_published.load() == 0) {
++			_published.store(px4_lockstep_register_component());
++		}
++	}
++
++	/// Start to handle everything published so far. Copy the polled topic before: a publication after the copy makes
++	/// the next poll return at once.
++	void acquire() { _handling = _published.fetch_and(0); }
++
++	/// Everything published before acquire() is handled
++	void release()
++	{
++		px4_lockstep_unregister_component(_handling);
++		_handling = 0;
++	}
++
++private:
++	px4::atomic_int _published{0}; ///< lockstep component of the publications the logger has not started to handle
++	int _handling{0}; ///< lockstep component of the publications the logger is handling
++};
++
++#else
++
++class LockstepHold
++{
++public:
++	bool start(const orb_metadata *) { return true; }
++	void stop() {}
++	void acquire() {}
++	void release() {}
++};
++#endif // ENABLE_LOCKSTEP_SCHEDULER
++
+ class Logger : public ModuleBase, public ModuleParams
+ {
+ public:
+@@ -408,7 +471,7 @@ private:
+ 	uORB::PublicationMulti<logger_status_s>		_logger_status_pub[(int)LogType::Count] { ORB_ID(logger_status), ORB_ID(logger_status) };
+ 
+ 	hrt_abstime					_logger_status_last {0};
+-	int						_lockstep_component{-1};
++	LockstepHold					_lockstep_hold; ///< only used when polling on a topic
+ 
+ 	size_t						_max_log_file_size {0}; ///< max log file size in bytes (0 = unlimited)
+ 
+diff --git a/src/modules/simulation/simulator_mavlink/SimulatorMavlink.cpp b/src/modules/simulation/simulator_mavlink/SimulatorMavlink.cpp
+index bf584e38d1d..0e0ddc8d538 100644
+--- a/src/modules/simulation/simulator_mavlink/SimulatorMavlink.cpp
++++ b/src/modules/simulation/simulator_mavlink/SimulatorMavlink.cpp
+@@ -479,9 +479,8 @@ void SimulatorMavlink::handle_message_hil_sensor(const mavlink_message_t *msg)
+ 
+ 	// Assume imu with id 0 is the primary imu an base lockstep based on this.
+ 	if (imu.id == 0) {
+-		if (_lockstep_component == -1) {
+-			_lockstep_component = px4_lockstep_register_component();
+-		}
++		// Keep the components barrier closed until the data of this step is published
++		_lockstep_component = px4_lockstep_register_component();
+ 
+ 		struct timespec ts;
+ 
+@@ -516,7 +515,8 @@ void SimulatorMavlink::handle_message_hil_sensor(const mavlink_message_t *msg)
+ 
+ #endif
+ 
+-		px4_lockstep_progress(_lockstep_component);
++		px4_lockstep_unregister_component(_lockstep_component);
++		_lockstep_component = -1;
+ 	}
+ }
+ 
+diff --git a/src/modules/simulation/simulator_sih/sih.cpp b/src/modules/simulation/simulator_sih/sih.cpp
+index 96ff0b1cee9..dd7d651b465 100644
+--- a/src/modules/simulation/simulator_sih/sih.cpp
++++ b/src/modules/simulation/simulator_sih/sih.cpp
+@@ -209,13 +209,6 @@ void Sih::lockstep_loop()
+ 			sleep_time = math::max(0, sim_interval_us - (int)(current_wall_time_us - pre_compute_wall_time_us));
+ 
+ 		} else {
+-			// Holding a component of our own keeps the barrier closed until this step's data is out, so
+-			// work queues going idle for unrelated reasons in between cannot release it.
+-			if (_lockstep_component == -1) {
+-				_lockstep_component = px4_lockstep_register_component();
+-			}
+-
+-			px4_lockstep_progress(_lockstep_component);
+ 			px4_lockstep_wait_for_components();
+ 
+ 			// Wait for the control pipeline to produce new actuator outputs.
+@@ -241,8 +234,6 @@ void Sih::lockstep_loop()
+ 					    current_wall_time_us - pre_compute_wall_time_us + sleep_time));
+ 		usleep(sleep_time);
+ 	}
+-
+-	px4_lockstep_unregister_component(_lockstep_component);
+ }
+ #endif
+ 
+diff --git a/src/modules/simulation/simulator_sih/sih.hpp b/src/modules/simulation/simulator_sih/sih.hpp
+index c033e57bc3d..a49af3e6b47 100644
+--- a/src/modules/simulation/simulator_sih/sih.hpp
++++ b/src/modules/simulation/simulator_sih/sih.hpp
+@@ -280,7 +280,6 @@ private:
+ 
+ #if defined(ENABLE_LOCKSTEP_SCHEDULER)
+ 	void lockstep_loop();
+-	int _lockstep_component{-1};
+ 	uint64_t _current_simulation_time_us{0};
+ 	float _achieved_speedup{0.f};
+ #endif
