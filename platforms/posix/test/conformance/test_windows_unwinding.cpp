@@ -105,7 +105,12 @@ void *result_of(std::function<void()> function)
 int value;
 void *const kResult = &value;
 
-void leave() { pthread_exit(kResult); }
+/** Through a pointer, or the compilers of Microsoft see a function of C that cannot throw, and leave the objects alone. */
+void leave()
+{
+	void (*volatile exit_thread)(void *) = pthread_exit;
+	exit_thread(kResult);
+}
 
 } // namespace
 

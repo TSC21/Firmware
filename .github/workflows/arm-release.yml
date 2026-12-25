@@ -1,0 +1,25 @@
+name: The suite on Arm with Release
+# Fork only. Why do two tests of the suite fail on Windows 11 on Arm: the build type, or the shell?
+on:
+  push:
+    branches:
+    - 'ci/flight-*'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  two:
+    name: ${{ matrix.system }} ${{ matrix.config }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 30
+    strategy: {fail-fast: false, matrix: {system: [windows-11-arm], config: [Release]}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1, persist-credentials: false}
+      - shell: bash
+        run: |
+          cmake -S platforms/posix/test/conformance -B b
+          cmake --build b --config ${{ matrix.config }} --parallel 4
+      - {name: bash, if: '!cancelled()', shell: bash, run: "ctest --test-dir b -C ${{ matrix.config }} --output-on-failure"}

@@ -436,12 +436,13 @@ static bool is_device_name(const Path &path) { return path.name.compare(0, 4, L"
 
 static int stat_special(mode_t type, struct stat &status)
 {
-	status = {};
-	status.st_mode = type | 0666;
-	status.st_nlink = 1;
-	status.st_uid = geteuid();
-	status.st_gid = getegid();
-	status.st_blksize = 4096;
+	struct stat special {}; // cl.exe for Arm loses the mode if it is written to the result directly (/O2 /Ob2, 19.52)
+	special.st_mode = type | 0666;
+	special.st_nlink = 1;
+	special.st_uid = geteuid();
+	special.st_gid = getegid();
+	special.st_blksize = 4096;
+	status = special;
 	return 0;
 }
 
