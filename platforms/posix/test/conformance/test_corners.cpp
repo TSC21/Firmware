@@ -40,7 +40,7 @@ using conformance::spawn;
 using conformance::status_of_child;
 using conformance::write_file;
 
-using FileCorner = conformance::TempFolder;
+using FileCorner = conformance::TempDirectory;
 
 namespace
 {
@@ -67,20 +67,20 @@ TEST_F(FileCorner, UnknownFlagsAreRefused)
 #endif
 	EXPECT_ERRNO(fchmodat(AT_FDCWD, name.c_str(), 0644, kNoFlag), EINVAL);
 #ifndef LACKS_POSIX_GETDENTS
-	EXPECT_ERRNO(posix_getdents(Fd {open(folder().c_str(), O_RDONLY | O_DIRECTORY)}, block, sizeof(block), kNoFlag), EINVAL);
+	EXPECT_ERRNO(posix_getdents(Fd {open(directory().c_str(), O_RDONLY | O_DIRECTORY)}, block, sizeof(block), kNoFlag), EINVAL);
 #else
 	(void)block;
 #endif
-	EXPECT_EQ(names_in(folder()), std::vector<std::string> {"file"});
+	EXPECT_EQ(names_in(directory()), std::vector<std::string> {"file"});
 }
 
-TEST_F(FileCorner, ANameWithASlashAtTheEndIsAFolder)
+TEST_F(FileCorner, ANameWithASlashAtTheEndIsADirectory)
 {
 	write_file(path("file"), "x");
-	ASSERT_EQ(mkdir(path("folder").c_str(), 0755), 0);
+	ASSERT_EQ(mkdir(path("directory").c_str(), 0755), 0);
 
 	// THEN: it cannot be created as a file, whatever is there
-	EXPECT_ERRNO(open(path("folder/").c_str(), O_CREAT | O_RDWR, 0644), EISDIR);
+	EXPECT_ERRNO(open(path("directory/").c_str(), O_CREAT | O_RDWR, 0644), EISDIR);
 	EXPECT_ERRNO(open(path("file/").c_str(), O_CREAT | O_RDWR, 0644), {ENOTDIR, EISDIR});
 	EXPECT_ERRNO(open(path("new/").c_str(), O_CREAT | O_RDWR, 0644), {ENOENT, ENOTDIR, EISDIR});
 	EXPECT_ERRNO(link(path("file/").c_str(), path("new").c_str()), ENOTDIR);
@@ -88,7 +88,7 @@ TEST_F(FileCorner, ANameWithASlashAtTheEndIsAFolder)
 	EXPECT_POSIX_ERRNO(rename(path("file").c_str(), path("new/").c_str()), ENOTDIR, ENOENT);
 	EXPECT_ERRNO(symlink("file", path("new/").c_str()), {ENOENT, ENOTDIR});
 	EXPECT_ERRNO(symlink(std::string(PATH_MAX, 'x').c_str(), path("new").c_str()), ENAMETOOLONG);
-	EXPECT_EQ(names_in(folder()), (std::vector<std::string> {"file", "folder"}));
+	EXPECT_EQ(names_in(directory()), (std::vector<std::string> {"directory", "file"}));
 }
 
 TEST_F(FileCorner, TwoDotsLeadToTheRealParent)
@@ -97,7 +97,7 @@ TEST_F(FileCorner, TwoDotsLeadToTheRealParent)
 	EXPECT_ERRNO(access(path("file/..").c_str(), F_OK), ENOTDIR);
 	EXPECT_ERRNO(access(path("missing/..").c_str(), F_OK), ENOENT);
 
-	// GIVEN: a link to a folder somewhere else
+	// GIVEN: a link to a directory somewhere else
 	ASSERT_EQ(mkdir(path("far").c_str(), 0755), 0);
 	ASSERT_EQ(mkdir(path("far/away").c_str(), 0755), 0);
 	write_file(path("far/neighbour"), "x");
@@ -107,7 +107,7 @@ TEST_F(FileCorner, TwoDotsLeadToTheRealParent)
 	}
 
 	// THEN: the way up starts where the link leads
-	const bool has_dangling = symlink("nowhere", path("dangling").c_str()) == 0; // Windows can allow links to folders only
+	const bool has_dangling = symlink("nowhere", path("dangling").c_str()) == 0; // Windows can allow links to directories only
 	EXPECT_TRUE(exists(path("link/../neighbour")));
 	EXPECT_FALSE(exists(path("link/../file")));
 	char before[PATH_MAX], now[PATH_MAX];
@@ -174,16 +174,16 @@ TEST_F(FileCorner, TwoNamesOfOneFileAreNotRenamed)
 
 	// THEN: rename() has nothing to do, and both stay
 	EXPECT_EQ(rename(path("a").c_str(), path("b").c_str()), 0);
-	EXPECT_EQ(names_in(folder()), (std::vector<std::string> {"a", "b"}));
+	EXPECT_EQ(names_in(directory()), (std::vector<std::string> {"a", "b"}));
 }
 
-TEST_F(FileCorner, AFolderIsReadThroughItsDescriptor)
+TEST_F(FileCorner, ADirectoryIsReadThroughItsDescriptor)
 {
 	for (int i = 0; i < 30; i++) {
 		write_file(path(std::to_string(i)), "");
 	}
 
-	const Fd fd{open(folder().c_str(), O_RDONLY | O_DIRECTORY)};
+	const Fd fd{open(directory().c_str(), O_RDONLY | O_DIRECTORY)};
 	EXPECT_EQ(lseek(fd, 0, SEEK_CUR), 0);
 	EXPECT_ERRNO(fsync(-1), EBADF);
 	EXPECT_EQ(fsync(fd), 0) << strerror(errno);
@@ -202,32 +202,32 @@ TEST_F(FileCorner, AFolderIsReadThroughItsDescriptor)
 #endif
 }
 
-TEST_F(FileCorner, NothingCanBeMadeInAFolderThatIsGone)
+TEST_F(FileCorner, NothingCanBeMadeInADirectoryThatIsGone)
 {
 	ASSERT_EQ(mkdir(path("gone").c_str(), 0755), 0);
 	const Fd fd{open(path("gone").c_str(), O_RDONLY | O_DIRECTORY)};
 	ASSERT_EQ(rmdir(path("gone").c_str()), 0);
 
-	if (applies(conformance::limits::removed_folders)) {
+	if (applies(conformance::limits::removed_directories)) {
 		EXPECT_GE(Fd{openat(fd, "file", O_CREAT | O_RDWR, 0644)}, 0);
 		return;
 	}
 
 	EXPECT_ERRNO(openat(fd, "file", O_CREAT | O_RDWR, 0644), ENOENT);
-	EXPECT_ERRNO(mkdirat(fd, "folder", 0755), ENOENT);
+	EXPECT_ERRNO(mkdirat(fd, "directory", 0755), ENOENT);
 	EXPECT_ERRNO(faccessat(fd, "file", F_OK, 0), ENOENT);
-	EXPECT_TRUE(names_in(folder()).empty());
+	EXPECT_TRUE(names_in(directory()).empty());
 }
 
-TEST_F(FileCorner, AFolderThatIsGoneIsEmpty)
+TEST_F(FileCorner, ADirectoryThatIsGoneIsEmpty)
 {
-	// GIVEN: a stream of a folder that is removed before the first entry is read
+	// GIVEN: a stream of a directory that is removed before the first entry is read
 	ASSERT_EQ(mkdir(path("gone").c_str(), 0755), 0);
 	DIR *const stream = opendir(path("gone").c_str());
 	ASSERT_NE(stream, nullptr);
 	ASSERT_EQ(rmdir(path("gone").c_str()), 0);
 
-	// THEN: there is none, or only the folder itself
+	// THEN: there is none, or only the directory itself
 	int count = 0;
 
 	while (const dirent *entry = readdir(stream)) {
@@ -250,7 +250,7 @@ TEST_F(FileCorner, VersionsortKnowsFractions)
 	}
 
 	dirent **list = nullptr;
-	const int count = scandir(folder().c_str(), &list, [](const dirent * entry) { return static_cast<int>(entry->d_name[0] != '.'); },
+	const int count = scandir(directory().c_str(), &list, [](const dirent * entry) { return static_cast<int>(entry->d_name[0] != '.'); },
 	versionsort);
 	std::vector<std::string> names;
 
@@ -394,17 +394,17 @@ TEST_F(FileCorner, AnEnvironmentCanBeReplaced)
 	EXPECT_EQ(read_file(path("output")), "one");
 }
 
-TEST_F(FileCorner, ThePathHasColonsBetweenItsFolders)
+TEST_F(FileCorner, ThePathHasColonsBetweenItsDirectories)
 {
-	// GIVEN: PATH as main.cpp of PX4 makes it: the folder of the program in front of what was there
+	// GIVEN: PATH as main.cpp of PX4 makes it: the directory of the program in front of what was there
 	const std::string &program = conformance::program();
-	const std::string own_folder = program.substr(0, program.rfind('/')), base = program.substr(program.rfind('/') + 1);
+	const std::string own_directory = program.substr(0, program.rfind('/')), base = program.substr(program.rfind('/') + 1);
 	const char *const saved = getenv("PATH");
 	const std::string old = saved ? saved : "";
 	std::string name = base, child = "--child", function = "print_only_variable";
 	char *argv[] {name.data(), child.data(), function.data(), nullptr};
 
-	for (const std::string &value : {own_folder + ":" + old, "/nowhere:" + own_folder, folder() + "::" + own_folder + ":/nowhere"}) {
+	for (const std::string &value : {own_directory + ":" + old, "/nowhere:" + own_directory, directory() + "::" + own_directory + ":/nowhere"}) {
 		EXPECT_EQ(setenv("PATH", value.c_str(), 1), 0);
 		EXPECT_STREQ(getenv("PATH"), value.c_str());
 		pid_t pid = -1;
@@ -423,29 +423,29 @@ TEST_F(FileCorner, ThePathHasColonsBetweenItsFolders)
 }
 
 /** Says where it is. */
-CHILD(print_folder)
+CHILD(print_directory)
 {
 	char text[PATH_MAX];
 	printf("%s", getcwd(text, sizeof(text)) ? text : "?");
 	return 0;
 }
 
-TEST_F(FileCorner, AChildCanStartInAnotherFolder)
+TEST_F(FileCorner, AChildCanStartInAnotherDirectory)
 {
 	ASSERT_EQ(mkdir(path("start").c_str(), 0755), 0);
 	write_file(path("start/input"), "x");
 	posix_spawn_file_actions_t actions;
 	ASSERT_EQ(posix_spawn_file_actions_init(&actions), 0);
 #ifndef LACKS_SPAWN_CHDIR
-	// WHEN: the folder changes before a file is opened by a relative name
+	// WHEN: the directory changes before a file is opened by a relative name
 	EXPECT_EQ(posix_spawn_file_actions_addchdir(&actions, path("start").c_str()), 0);
 	EXPECT_EQ(posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "input", O_RDONLY, 0), 0);
 	EXPECT_EQ(posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "output", O_CREAT | O_WRONLY, 0644), 0);
-	EXPECT_EQ(status_of_child(spawn("print_folder", {}, &actions)), 0);
+	EXPECT_EQ(status_of_child(spawn("print_directory", {}, &actions)), 0);
 	const std::unique_ptr<char, decltype(&free)> expected(realpath(path("start").c_str(), nullptr), free);
 	EXPECT_EQ(read_file(path("start/output")), expected.get());
 
-	// THEN: a folder that does not exist is an error
+	// THEN: a directory that does not exist is an error
 	EXPECT_EQ(posix_spawn_file_actions_addchdir(&actions, "missing"), 0);
 	pid_t pid;
 	std::string name = conformance::program();
@@ -453,13 +453,13 @@ TEST_F(FileCorner, AChildCanStartInAnotherFolder)
 	EXPECT_EQ(posix_spawn(&pid, name.c_str(), &actions, nullptr, argv, environ), ENOENT);
 	EXPECT_EQ(posix_spawn_file_actions_destroy(&actions), 0);
 
-	// WHEN: a descriptor gives the folder, after another one
+	// WHEN: a descriptor gives the directory, after another one
 	ASSERT_EQ(posix_spawn_file_actions_init(&actions), 0);
 	const Fd start{open(path("start").c_str(), O_RDONLY | O_DIRECTORY)};
 	EXPECT_EQ(posix_spawn_file_actions_addchdir(&actions, "/"), 0);
 	EXPECT_EQ(posix_spawn_file_actions_addfchdir(&actions, start), 0);
 	EXPECT_EQ(posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "second", O_CREAT | O_WRONLY, 0644), 0);
-	EXPECT_EQ(status_of_child(spawn("print_folder", {}, &actions)), 0);
+	EXPECT_EQ(status_of_child(spawn("print_directory", {}, &actions)), 0);
 	EXPECT_EQ(read_file(path("start/second")), expected.get());
 #endif
 	EXPECT_EQ(posix_spawn_file_actions_destroy(&actions), 0);
@@ -496,7 +496,7 @@ TEST_F(FileCorner, TemporaryNamesNeedTheirPattern)
 	EXPECT_NULL_ERRNO(mkdtemp(missing.data()), ENOENT);
 	const Fd fd{mkstemp(right.data())};
 	EXPECT_GE(fd, 0);
-	EXPECT_EQ(names_in(folder()).size(), 1u);
+	EXPECT_EQ(names_in(directory()).size(), 1u);
 }
 
 TEST(LibcCorner, LongOptionsCanBeShort)

@@ -30,8 +30,8 @@ using conformance::fill;
 using conformance::Pipe;
 using conformance::Stopwatch;
 
-using Poll = conformance::TempFolder;
-using Select = conformance::TempFolder;
+using Poll = conformance::TempDirectory;
+using Select = conformance::TempDirectory;
 
 namespace
 {

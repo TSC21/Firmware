@@ -24,7 +24,7 @@
 using conformance::Fd;
 using conformance::Stopwatch;
 
-using NoTerminal = conformance::TempFolder;
+using NoTerminal = conformance::TempDirectory;
 
 class Terminal : public testing::Test
 {

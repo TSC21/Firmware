@@ -12,7 +12,7 @@
 #
 #   make tests TESTFILTER=test_poll
 #
-# On its own the folder is a project that needs a C++ compiler and CMake only:
+# On its own the directory is a project that needs a C++ compiler and CMake only:
 #
 #   cmake -S platforms/posix/test/conformance -B build -G Ninja
 #   cmake --build build

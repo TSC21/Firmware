@@ -59,7 +59,7 @@ int option(int fd, int level, int name)
 }
 
 /** Sockets with a name in the file system. */
-class UnixMisuse : public conformance::TempFolder
+class UnixMisuse : public conformance::TempDirectory
 {
 protected:
 	static const sockaddr *generic(const sockaddr_un &address) { return reinterpret_cast<const sockaddr *>(&address); }
@@ -69,7 +69,7 @@ protected:
 	{
 		sockaddr_un address{};
 		address.sun_family = AF_UNIX;
-		const std::string relative = folder().substr(folder().rfind('/') + 1) + "/" + name;
+		const std::string relative = directory().substr(directory().rfind('/') + 1) + "/" + name;
 		strncpy(address.sun_path, relative.c_str(), sizeof(address.sun_path) - 1);
 		return address;
 	}

@@ -89,7 +89,7 @@
 #define LACKS_NULL_ENVIRON          // setenv() crashes if environ is a null pointer
 #define LACKS_NULL_RESOLUTION       // clock_getres() crashes without a place for the result
 #define LACKS_ONE_TIME_LIMIT        // SO_RCVTIMEO starts again with each piece that MSG_WAITALL collects
-#define LACKS_OPEN_CREAT_EISDIR     // a folder can be opened with O_CREAT
+#define LACKS_OPEN_CREAT_EISDIR     // a directory can be opened with O_CREAT
 #define LACKS_OPTION_LEVELS         // an option of TCP can be asked for on a UNIX socket
 #define LACKS_PENDING_CANCEL        // a request from the time when it was disabled is seen by few functions
 #define LACKS_POLLPRI               // urgent data of a TCP socket is not reported

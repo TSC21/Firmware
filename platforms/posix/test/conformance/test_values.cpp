@@ -417,7 +417,7 @@ TEST(Values, NamesOfLimitsAreDistinct)
 #endif
 }
 
-using Language = conformance::TempFolder;
+using Language = conformance::TempDirectory;
 
 TEST_F(Language, CCanUseEverythingToo)
 {

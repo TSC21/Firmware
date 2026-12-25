@@ -91,9 +91,9 @@ constexpr Limit letter_case{
 	"NTFS compares names without their case"};
 
 constexpr Limit symlink_permission{
-	"symlink() and symlinkat() to anything but a folder",
+	"symlink() and symlinkat() to anything but a directory",
 	"fail with EPERM unless the user is an administrator or Developer Mode is on",
-	"Windows allows symbolic links only with a privilege that ordinary users do not have; for folders the layer makes a junction"};
+	"Windows allows symbolic links only with a privilege that ordinary users do not have; for directories the layer makes a junction"};
 
 constexpr Limit permission_bits{
 	"chmod(), umask() and the mode given to open() and mkdir()",
@@ -121,10 +121,10 @@ constexpr Limit mapped_files{
 	"Wine keeps a file as long as it is mapped, unlike Windows",
 	Where::Wine};
 
-constexpr Limit removed_folders{
-	"openat() and mkdirat() with the descriptor of a folder that has been removed",
+constexpr Limit removed_directories{
+	"openat() and mkdirat() with the descriptor of a directory that has been removed",
 	"succeed as long as the descriptor is open",
-	"Wine 9 keeps the folder until then, unlike Windows and later versions of Wine",
+	"Wine 9 keeps the directory until then, unlike Windows and later versions of Wine",
 	Where::Wine9};
 
 constexpr Limit unlinked_files{

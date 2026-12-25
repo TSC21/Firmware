@@ -37,9 +37,9 @@ using conformance::Stopwatch;
 using conformance::Thread;
 using conformance::write_file;
 
-using Storage = conformance::TempFolder;
-using LogFolder = conformance::TempFolder;
-using Daemon = conformance::TempFolder;
+using Storage = conformance::TempDirectory;
+using LogDirectory = conformance::TempDirectory;
+using Daemon = conformance::TempDirectory;
 
 TEST_F(Storage, ParametersAreSavedAndVerified)
 {
@@ -126,10 +126,10 @@ TEST_F(Storage, DatamanKeepsItsItemsAtTheirPlaces)
 namespace
 {
 
-/** Removes a folder with everything in it, as remove_directory_recursive() of the logger does. */
-int remove_folder(const std::string &folder)
+/** Removes a directory with everything in it, as remove_directory_recursive() of the logger does. */
+int remove_directory(const std::string &directory)
 {
-	DIR *const stream = opendir(folder.c_str());
+	DIR *const stream = opendir(directory.c_str());
 
 	if (!stream) {
 		return -1;
@@ -142,22 +142,22 @@ int remove_folder(const std::string &folder)
 			continue;
 		}
 
-		const std::string name = folder + "/" + entry->d_name;
+		const std::string name = directory + "/" + entry->d_name;
 		struct stat status {};
 		result = lstat(name.c_str(), &status);
 
 		if (result == 0) {
-			result = S_ISDIR(status.st_mode) ? remove_folder(name) : unlink(name.c_str());
+			result = S_ISDIR(status.st_mode) ? remove_directory(name) : unlink(name.c_str());
 		}
 	}
 
 	closedir(stream);
-	return result ? result : rmdir(folder.c_str());
+	return result ? result : rmdir(directory.c_str());
 }
 
 } // namespace
 
-TEST_F(LogFolder, TheOldestLogsMakeRoomWhileANewOneIsWritten)
+TEST_F(LogDirectory, TheOldestLogsMakeRoomWhileANewOneIsWritten)
 {
 	// GIVEN: logs of several days, of which the last one is being written
 	const char *const days[] {"2026-12-21", "2026-12-22", "2026-12-23"};
@@ -185,10 +185,10 @@ TEST_F(LogFolder, TheOldestLogsMakeRoomWhileANewOneIsWritten)
 	});
 
 	// WHEN: the logger looks for the oldest file until one day is left
-	std::vector<std::string> folders;
+	std::vector<std::string> directories;
 
-	while ((folders = names_in(folder())).size() > 1) {
-		const std::string oldest = path(folders.front());
+	while ((directories = names_in(directory())).size() > 1) {
+		const std::string oldest = path(directories.front());
 		const std::vector<std::string> files = names_in(oldest);
 
 		if (files.empty()) {
@@ -199,9 +199,9 @@ TEST_F(LogFolder, TheOldestLogsMakeRoomWhileANewOneIsWritten)
 		}
 	}
 
-	EXPECT_EQ(folders, std::vector<std::string> {"2026-12-23"});
+	EXPECT_EQ(directories, std::vector<std::string> {"2026-12-23"});
 	struct statvfs system {};
-	EXPECT_EQ(statvfs(folder().c_str(), &system), 0);
+	EXPECT_EQ(statvfs(directory().c_str(), &system), 0);
 	EXPECT_GT(system.f_bavail, 0u);
 
 	// THEN: MAVLink sees the present size of the growing log
@@ -219,16 +219,16 @@ TEST_F(LogFolder, TheOldestLogsMakeRoomWhileANewOneIsWritten)
 	EXPECT_EQ(size_of(current), written);
 
 	// WHEN: all logs are erased while the last one is still open
-	EXPECT_EQ(remove_folder(path("2026-12-23")), 0) << strerror(errno);
+	EXPECT_EQ(remove_directory(path("2026-12-23")), 0) << strerror(errno);
 
 	// THEN: nothing is left, and the logger can finish its file
-	EXPECT_TRUE(names_in(folder()).empty());
+	EXPECT_TRUE(names_in(directory()).empty());
 	EXPECT_EQ(write(log, "end", 3), 3);
 }
 
-TEST_F(LogFolder, TheListOfLogsIsWrittenAndReadAgain)
+TEST_F(LogDirectory, TheListOfLogsIsWrittenAndReadAgain)
 {
-	// GIVEN: two folders with logs
+	// GIVEN: two directories with logs
 	std::map<std::string, off_t> logs;
 
 	for (int i = 0; i < 20; i++) {
@@ -244,7 +244,7 @@ TEST_F(LogFolder, TheListOfLogsIsWrittenAndReadAgain)
 
 	for (int pass = 0; pass < 2; pass++) {
 		unlink(temporary.c_str());
-		DIR *const root = opendir(folder().c_str());
+		DIR *const root = opendir(directory().c_str());
 		ASSERT_NE(root, nullptr);
 		FILE *const output = fopen(temporary.c_str(), "w");
 		ASSERT_NE(output, nullptr);
@@ -332,11 +332,11 @@ namespace
 {
 
 /** The address of the server. It is relative, because names of sockets are short. */
-sockaddr_un server_address(const std::string &folder)
+sockaddr_un server_address(const std::string &directory)
 {
 	sockaddr_un address{};
 	address.sun_family = AF_UNIX;
-	const std::string name = folder.substr(folder.rfind('/') + 1) + "/px4-sock-0";
+	const std::string name = directory.substr(directory.rfind('/') + 1) + "/px4-sock-0";
 	strncpy(address.sun_path, name.c_str(), sizeof(address.sun_path) - 1);
 	return address;
 }
@@ -351,7 +351,7 @@ constexpr int kForEver = -1;
 class Server
 {
 public:
-	explicit Server(const std::string &folder) : _address(server_address(folder))
+	explicit Server(const std::string &directory) : _address(server_address(directory))
 	{
 		unlink(_address.sun_path);
 		_fd.reset(socket(AF_UNIX, SOCK_STREAM, 0));
@@ -511,18 +511,18 @@ private:
 	std::atomic<bool> _stop{false};
 };
 
-Fd connected_client(const std::string &folder)
+Fd connected_client(const std::string &directory)
 {
 	Fd fd{socket(AF_UNIX, SOCK_STREAM, 0)};
-	const sockaddr_un address = server_address(folder);
+	const sockaddr_un address = server_address(directory);
 	EXPECT_EQ(connect(fd, reinterpret_cast<const sockaddr *>(&address), sizeof(address)), 0) << strerror(errno);
 	return fd;
 }
 
 /** Sends a command and returns the answer up to the zero, with the result behind it. */
-std::pair<std::string, int> ask(const std::string &folder, const std::string &command)
+std::pair<std::string, int> ask(const std::string &directory, const std::string &command)
 {
-	const Fd fd = connected_client(folder);
+	const Fd fd = connected_client(directory);
 	const std::string message = command + '\1';
 	EXPECT_EQ(write(fd, message.data(), message.size()), static_cast<ssize_t>(message.size()));
 	std::string answer;
@@ -565,14 +565,14 @@ CHILD(px4_client)
 
 TEST_F(Daemon, AnswersManyClients)
 {
-	const Server server(folder());
+	const Server server(directory());
 
 	// WHEN: clients in threads and in processes of their own ask at the same time
 	std::vector<std::unique_ptr<conformance::PipedChild>> children;
 	children.reserve(3);
 
 	for (int i = 0; i < 3; i++) {
-		children.emplace_back(new conformance::PipedChild("px4_client", {folder(), "count 2" + std::to_string(i)}));
+		children.emplace_back(new conformance::PipedChild("px4_client", {directory(), "count 2" + std::to_string(i)}));
 	}
 
 	// Ten at once with these, as many as the queue of the server holds. macOS refuses one more, Linux lets it wait
@@ -585,7 +585,7 @@ TEST_F(Daemon, AnswersManyClients)
 			{
 				const int lines = t * 10 + i;
 				const std::string command = "count " + std::to_string(lines);
-				const auto answer = ask(folder(), command);
+				const auto answer = ask(directory(), command);
 				EXPECT_EQ(answer.first, expected_answer(command, lines));
 				EXPECT_EQ(answer.second, lines % 100);
 			}
@@ -608,7 +608,7 @@ TEST_F(Daemon, AnswersManyClients)
 	}
 
 	// THEN: a long answer arrives completely
-	EXPECT_EQ(ask(folder(), "count 20000").first.size(), expected_answer("count 20000", 20000).size());
+	EXPECT_EQ(ask(directory(), "count 20000").first.size(), expected_answer("count 20000", 20000).size());
 	const Stopwatch time;
 
 	while (server.open_clients > 0 && time.seconds() < 20) {
@@ -621,14 +621,14 @@ TEST_F(Daemon, AnswersManyClients)
 
 TEST_F(Daemon, EndsTheCommandOfAClientThatIsGone)
 {
-	const Server server(folder());
+	const Server server(directory());
 	const Stopwatch time;
 
 	// WHEN: clients start a command that never ends and go away, or go away before they ask
 	for (int i = 1; i <= 5; i++) {
-		Fd endless = connected_client(folder());
+		Fd endless = connected_client(directory());
 		EXPECT_EQ(write(endless, "forever\1", 8), 8);
-		const Fd silent = connected_client(folder());
+		const Fd silent = connected_client(directory());
 
 		while (server.accepted < 2 * i && time.seconds() < 20) {
 			std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -644,7 +644,7 @@ TEST_F(Daemon, EndsTheCommandOfAClientThatIsGone)
 
 	EXPECT_EQ(server.open_clients, 0);
 	EXPECT_GE(server.cancelled, 5);
-	EXPECT_EQ(ask(folder(), "count 1").first, "line 0 of count 1\n");
+	EXPECT_EQ(ask(directory(), "count 1").first, "line 0 of count 1\n");
 }
 
 static volatile sig_atomic_t shell_should_exit;

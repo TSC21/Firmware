@@ -27,7 +27,7 @@ using conformance::spawn;
 using conformance::status_of_child;
 using conformance::write_file;
 
-using Mapping = conformance::TempFolder;
+using Mapping = conformance::TempDirectory;
 
 namespace
 {

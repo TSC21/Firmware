@@ -26,7 +26,7 @@
 using conformance::Fd;
 using conformance::Pipe;
 
-using Descriptor = conformance::TempFolder;
+using Descriptor = conformance::TempDirectory;
 
 TEST_F(Descriptor, CloseReleasesTheNumberAndRefusesItAfterwards)
 {
@@ -80,7 +80,7 @@ TEST_F(Descriptor, NewDescriptorsGetTheLowestFreeNumber)
 	const std::function<int()> creators[] {
 		[] { return dup(STDOUT_FILENO); },
 		[this] { return open(path("file").c_str(), O_CREAT | O_RDWR, 0600); },
-		[this] { return open(folder().c_str(), O_RDONLY | O_DIRECTORY); },
+		[this] { return open(directory().c_str(), O_RDONLY | O_DIRECTORY); },
 		[] { return open("/dev/null", O_RDWR); },
 		[] { return socket(AF_INET, SOCK_DGRAM, 0); },
 		[] { return socket(AF_INET, SOCK_STREAM, 0); },
@@ -458,7 +458,7 @@ std::string kind_name(const testing::TestParamInfo<Kind> &kind)
 
 } // namespace
 
-class EveryKind : public conformance::TempFolder, public testing::WithParamInterface<Kind>
+class EveryKind : public conformance::TempDirectory, public testing::WithParamInterface<Kind>
 {
 };
 

@@ -7,7 +7,7 @@
  * @file test_px4_files.cpp
  *
  * What PX4 does with files, call by call: parameters, logs, dataman, MAVLink FTP and log download, the lock of an
- * instance and the folder of an instance. The names of the functions and files that do it are in the comments.
+ * instance and the directory of an instance. The names of the functions and files that do it are in the comments.
  */
 
 #include "files.h"
@@ -35,7 +35,7 @@ using conformance::status_of_child;
 using conformance::Stopwatch;
 using conformance::write_file;
 
-using PX4Files = conformance::TempFolder;
+using PX4Files = conformance::TempDirectory;
 
 namespace
 {
@@ -96,9 +96,10 @@ long long verify_parameters(const char *name)
 }
 
 /** param_save_default(): the file, and when that is complete its backup. */
-bool save_parameters(const std::string &folder, uint32_t version)
+bool save_parameters(const std::string &directory, uint32_t version)
 {
-	const std::string content = parameters(version, 40000), file = folder + "/parameters.bson", backup = folder + "/parameters_backup.bson";
+	const std::string content = parameters(version, 40000);
+	const std::string file = directory + "/parameters.bson", backup = directory + "/parameters_backup.bson";
 	return export_parameters(file.c_str(), content) && verify_parameters(file.c_str()) == version
 	       && export_parameters(backup.c_str(), content) && verify_parameters(backup.c_str()) == version;
 }
@@ -120,12 +121,12 @@ CHILD(save_parameters_forever)
 TEST_F(PX4Files, ParametersSurviveAKill)
 {
 	// GIVEN: a first save
-	ASSERT_TRUE(save_parameters(folder(), 1));
+	ASSERT_TRUE(save_parameters(directory(), 1));
 	long long last = 1;
 
 	for (int round = 0; round < 20; round++) {
 		// WHEN: px4 is killed at any moment of a save
-		PipedChild child("save_parameters_forever", {folder(), std::to_string(last + 1)});
+		PipedChild child("save_parameters_forever", {directory(), std::to_string(last + 1)});
 		EXPECT_EQ(child.hear(), '!');
 		std::this_thread::sleep_for(std::chrono::microseconds(700 * round));
 		EXPECT_EQ(kill(child.pid, SIGKILL), 0);
@@ -139,15 +140,15 @@ TEST_F(PX4Files, ParametersSurviveAKill)
 	}
 
 	// THEN: the next px4 can write both again at once
-	EXPECT_TRUE(save_parameters(folder(), 1000000));
+	EXPECT_TRUE(save_parameters(directory(), 1000000));
 }
 
 TEST_F(PX4Files, ALogCanBeWrittenListedAndRemoved)
 {
-	// GIVEN: logger/util.cpp and logger.cpp: free space, a folder for the day, a file
+	// GIVEN: logger/util.cpp and logger.cpp: free space, a directory for the day, a file
 #ifndef LACKS_STATFS
 	struct statfs volume {};
-	ASSERT_EQ(statfs(folder().c_str(), &volume), 0);
+	ASSERT_EQ(statfs(directory().c_str(), &volume), 0);
 	EXPECT_GT(static_cast<uint64_t>(volume.f_bavail) * volume.f_bsize, 0u);
 #endif
 	ASSERT_EQ(mkdir(path("log").c_str(), 0777), 0);
@@ -185,7 +186,7 @@ TEST_F(PX4Files, ALogCanBeWrittenListedAndRemoved)
 	reader.join();
 	EXPECT_EQ(size_of(path("log/2026-12-24/10_00_00.ulg")), 200 * 4096);
 
-	// WHEN: remove_directory() clears away a folder while it is open, and another one with a log that is still written
+	// WHEN: remove_directory() clears away a directory while it is open, and another one with a log that is still written
 	write_file(path("log/2026-12-23/09_00_00.ulg"), "old");
 
 	for (const char *name : {"log/2026-12-23", "log/2026-12-24"}) {
@@ -284,7 +285,7 @@ TEST_F(PX4Files, FtpManagesFiles)
 	EXPECT_ERRNO(rmdir(path("dir").c_str()), {ENOTEMPTY, EEXIST});
 	EXPECT_EQ(unlink(path("dir/old").c_str()), 0);
 
-	// THEN: the folder can go, although the reader still has the old content
+	// THEN: the directory can go, although the reader still has the old content
 	EXPECT_EQ(rmdir(path("dir").c_str()), 0);
 	char data[4] {};
 	EXPECT_EQ(read(reader, data, 3), 3);
@@ -308,7 +309,7 @@ TEST_F(PX4Files, TheLogListIsReplacedWhileItIsRead)
 		EXPECT_EQ(unlink(list.c_str()), round > 0 ? 0 : -1);
 		FILE *const stream = fopen(temporary.c_str(), "w");
 		ASSERT_NE(stream, nullptr);
-		DIR *const entries = opendir(folder().c_str());
+		DIR *const entries = opendir(directory().c_str());
 
 		while (const dirent *entry = readdir(entries)) {
 			struct stat status;
@@ -412,7 +413,7 @@ TEST_F(PX4Files, AClientNeverKeepsAServerFromStarting)
 	EXPECT_LT(longest, 500);
 }
 
-TEST_F(PX4Files, AnInstanceGetsItsFolder)
+TEST_F(PX4Files, AnInstanceGetsItsDirectory)
 {
 	if (conformance::wine_version() == 9) {
 		GTEST_SKIP() << "Wine 9 cannot make links";
@@ -443,7 +444,7 @@ TEST_F(PX4Files, AnInstanceGetsItsFolder)
 			EXPECT_EQ(unlink("etc"), 0);
 		}
 
-		EXPECT_EQ(symlink(path("etc").c_str(), "etc"), 0) << strerror(errno); // no right is needed for a folder
+		EXPECT_EQ(symlink(path("etc").c_str(), "etc"), 0) << strerror(errno); // no right is needed for a directory
 	}
 
 	// THEN: the scripts are there

@@ -6,7 +6,7 @@
 /**
  * @file conformance.h
  *
- * What the conformance tests share: assertions on errno, a temporary folder, time and child processes.
+ * What the conformance tests share: assertions on errno, a temporary directory, time and child processes.
  */
 
 #pragma once
@@ -72,20 +72,20 @@ struct Outcome {
 	testing::AssertionResult failed_with(int expected) const { return failed_with({expected}); }
 };
 
-/** A folder of its own for each test, removed with everything in it. */
-class TempFolder : public testing::Test
+/** A directory of its own for each test, removed with everything in it. */
+class TempDirectory : public testing::Test
 {
 protected:
-	TempFolder();
-	~TempFolder() override;
+	TempDirectory();
+	~TempDirectory() override;
 
-	/** The path of a name inside the folder. */
-	std::string path(const std::string &name) const { return _folder + "/" + name; }
+	/** The path of a name inside the directory. */
+	std::string path(const std::string &name) const { return _directory + "/" + name; }
 
-	const std::string &folder() const { return _folder; }
+	const std::string &directory() const { return _directory; }
 
 private:
-	std::string _folder;
+	std::string _directory;
 };
 
 /** Closes a descriptor at the end of the scope. */

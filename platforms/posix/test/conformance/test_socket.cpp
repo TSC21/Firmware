@@ -1685,7 +1685,7 @@ TEST(SocketPair, IsPrivateAndHasTheFamilyItWasAskedFor)
 }
 
 /** Sockets with a name in the file system, which connect px4 and its px4-MODULE clients. */
-class UnixSocket : public conformance::TempFolder
+class UnixSocket : public conformance::TempDirectory
 {
 protected:
 	/** Addresses are short, so the name is relative to the working directory. */
@@ -1693,7 +1693,7 @@ protected:
 	{
 		sockaddr_un address{};
 		address.sun_family = AF_UNIX;
-		const std::string relative = folder().substr(folder().rfind('/') + 1) + "/" + name;
+		const std::string relative = directory().substr(directory().rfind('/') + 1) + "/" + name;
 		EXPECT_LT(relative.size(), sizeof(address.sun_path));
 		strncpy(address.sun_path, relative.c_str(), sizeof(address.sun_path) - 1);
 		return address;
@@ -1858,7 +1858,7 @@ TEST_F(UnixSocket, ReportsWhatIsWrongWithAName)
 		EXPECT_ERRNO(bind_name(fd, "one/server"), ELOOP);
 	}
 
-	// WHEN: the folder is locked
+	// WHEN: the directory is locked
 	if (geteuid() != 0) {
 		EXPECT_EQ(mkdir(path("locked").c_str(), 0), 0);
 		EXPECT_ERRNO(connect_name(fd, "locked/server"), {EACCES, ENOENT});

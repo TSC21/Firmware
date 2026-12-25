@@ -646,11 +646,11 @@ TEST(Options, CanBeListsInOneArgument)
 	EXPECT_EQ(*rest, '\0');
 }
 
-TEST(Path, HasAFolderAndAName)
+TEST(Path, HasADirectoryAndAName)
 {
 	// GIVEN: the examples of the standard
 	const struct {
-		const char *path, *folder, *name;
+		const char *path, *directory, *name;
 	} examples[] {
 		{"/usr/lib", "/usr", "lib"}, {"/usr/", "/", "usr"}, {"usr", ".", "usr"}, {"/", "/", "/"}, {".", ".", "."}, {"..", ".", ".."},
 		{"/usr/lib//", "/usr", "lib"}, {"a/b", "a", "b"}, {"", ".", "."}, {"//a", "/", "a"}, {"a\\b/c\\", "a\\b", "c\\"},
@@ -660,8 +660,8 @@ TEST(Path, HasAFolderAndAName)
 		char first[20], second[20];
 		strcpy(first, example.path);
 		strcpy(second, example.path);
-		const std::string folder = dirname(first);
-		EXPECT_EQ(folder == "//" ? "/" : folder, example.folder) << example.path;
+		const std::string directory = dirname(first);
+		EXPECT_EQ(directory == "//" ? "/" : directory, example.directory) << example.path;
 		EXPECT_STREQ(basename(second), example.name) << example.path;
 	}
 

@@ -32,7 +32,7 @@ using conformance::status_of_child;
 using conformance::Stopwatch;
 using conformance::write_file;
 
-using Process = conformance::TempFolder;
+using Process = conformance::TempDirectory;
 
 CHILD(exit_with) { return std::stoi(args.at(0)); }
 
@@ -298,7 +298,7 @@ TEST_F(Process, SpawnReportsWhatCannotBeStarted)
 	char *argv[] {name.data(), nullptr};
 	EXPECT_EQ(posix_spawn(&pid, name.c_str(), nullptr, nullptr, argv, environ), ENOENT);
 	EXPECT_EQ(posix_spawnp(&pid, "conformance-no-such-program", nullptr, nullptr, argv, environ), ENOENT);
-	EXPECT_EQ(posix_spawn(&pid, folder().c_str(), nullptr, nullptr, argv, environ), EACCES);
+	EXPECT_EQ(posix_spawn(&pid, directory().c_str(), nullptr, nullptr, argv, environ), EACCES);
 
 	// WHEN: a backslash stands where the slash in front of the name belongs
 	name = conformance::program();
@@ -313,16 +313,16 @@ TEST_F(Process, SpawnpSearchesThePath)
 {
 	const std::string &program = conformance::program();
 	const size_t slash = program.rfind('/');
-	const std::string own_folder = program.substr(0, slash);
+	const std::string own_directory = program.substr(0, slash);
 	const char *const saved = getenv("PATH");
 	const std::string old = saved ? saved : "";
 	std::string name = program.substr(slash + 1), child = "--child", function = "exit_with", code = "9";
 	char *argv[] {name.data(), child.data(), function.data(), code.data(), nullptr};
 
-	// GIVEN: the folder of this program in PATH, from the root folder on and from the working directory on
-	for (const std::string &folder : {own_folder, "./" + std::filesystem::relative(std::filesystem::u8path(own_folder)).generic_u8string()}) {
-		SCOPED_TRACE(folder);
-		EXPECT_EQ(setenv("PATH", folder.c_str(), 1), 0);
+	// GIVEN: the directory of this program in PATH, from the root directory on and from the working directory on
+	for (const std::string &directory : {own_directory, "./" + std::filesystem::relative(std::filesystem::u8path(own_directory)).generic_u8string()}) {
+		SCOPED_TRACE(directory);
+		EXPECT_EQ(setenv("PATH", directory.c_str(), 1), 0);
 
 		// THEN: its name is enough
 		pid_t pid = -1;

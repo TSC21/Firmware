@@ -183,15 +183,15 @@ bool applies(const Limit &)
 
 #endif
 
-TempFolder::TempFolder()
+TempDirectory::TempDirectory()
 {
 	static int count;
-	_folder = (std::filesystem::current_path() / ("conformance-" + std::to_string(getpid()) + "-"
+	_directory = (std::filesystem::current_path() / ("conformance-" + std::to_string(getpid()) + "-"
 			+ std::to_string(count++))).generic_u8string();
-	std::filesystem::create_directory(std::filesystem::u8path(_folder));
+	std::filesystem::create_directory(std::filesystem::u8path(_directory));
 }
 
-/** std::filesystem::remove_all() of GCC 16 does not end on Windows if a link in the folder leads nowhere. */
+/** std::filesystem::remove_all() of GCC 16 does not end on Windows if a link in the directory leads nowhere. */
 static void remove_tree(const std::string &name)
 {
 	struct stat status {};
@@ -214,7 +214,7 @@ static void remove_tree(const std::string &name)
 	rmdir(name.c_str());
 }
 
-TempFolder::~TempFolder() { remove_tree(_folder); }
+TempDirectory::~TempDirectory() { remove_tree(_directory); }
 
 Child::Child(const char *name, ChildFunction function)
 {

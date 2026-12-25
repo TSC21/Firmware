@@ -25,7 +25,7 @@ using conformance::Stopwatch;
 using conformance::Thread;
 using conformance::write_file;
 
-using FileLock = conformance::TempFolder;
+using FileLock = conformance::TempDirectory;
 
 namespace
 {

@@ -42,7 +42,7 @@ using conformance::Stopwatch;
 using conformance::Thread;
 using conformance::write_file;
 
-using Stream = conformance::TempFolder;
+using Stream = conformance::TempDirectory;
 
 namespace
 {
@@ -139,7 +139,7 @@ TEST_F(Stream, OpensInEveryMode)
 	EXPECT_NULL_ERRNO(fopen(name.c_str(), "r"), ENOENT);
 	EXPECT_NULL_ERRNO(fopen(name.c_str(), "r+"), ENOENT);
 	EXPECT_NULL_ERRNO(fopen(path("missing/data").c_str(), "w"), ENOENT);
-	EXPECT_NULL_ERRNO(fopen(folder().c_str(), "w"), EISDIR);
+	EXPECT_NULL_ERRNO(fopen(directory().c_str(), "w"), EISDIR);
 	EXPECT_NULL_ERRNO(fopen(name.c_str(), "z"), EINVAL);
 
 	// WHEN: a file is created, extended and read

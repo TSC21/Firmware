@@ -6,7 +6,7 @@
 /**
  * @file test_directory.cpp
  *
- * Folders: making, removing, listing and moving into them.
+ * Directories: making, removing, listing and moving into them.
  */
 
 #include "files.h"
@@ -27,7 +27,7 @@ using conformance::names_in;
 using conformance::status_of;
 using conformance::write_file;
 
-using Directory = conformance::TempFolder;
+using Directory = conformance::TempDirectory;
 
 namespace
 {
@@ -75,7 +75,7 @@ TEST_F(Directory, CanBeMadeAndRemoved)
 	EXPECT_ERRNO(mkdir("", 0755), ENOENT);
 	EXPECT_ERRNO(mkdir(path(std::string(NAME_MAX + 1, 'n')).c_str(), 0755), ENAMETOOLONG);
 
-	// THEN: only an empty folder can be removed
+	// THEN: only an empty directory can be removed
 	EXPECT_ERRNO(rmdir(path("a").c_str()), {ENOTEMPTY, EEXIST});
 	EXPECT_ERRNO(rmdir(path("file").c_str()), ENOTDIR);
 	EXPECT_ERRNO(rmdir(path("missing").c_str()), ENOENT);
@@ -83,24 +83,24 @@ TEST_F(Directory, CanBeMadeAndRemoved)
 	EXPECT_ERRNO(rmdir(path("a/b/.").c_str()), EINVAL);
 	EXPECT_EQ(rmdir(path("a/b").c_str()), 0);
 	EXPECT_EQ(rmdir(path("a").c_str()), 0);
-	EXPECT_EQ(names_in(folder()), std::vector<std::string> {"file"});
+	EXPECT_EQ(names_in(directory()), std::vector<std::string> {"file"});
 }
 
 TEST_F(Directory, IsEmptyAfterItsOpenFilesAreRemoved)
 {
-	// GIVEN: a log that is still open while MAVLink removes all logs with their folders
+	// GIVEN: a log that is still open while MAVLink removes all logs with their directories
 	ASSERT_EQ(mkdir(path("log").c_str(), 0755), 0);
 	const Fd fd{open(path("log/a.ulg").c_str(), O_CREAT | O_RDWR, 0644)};
 	EXPECT_EQ(unlink(path("log/a.ulg").c_str()), 0);
 
-	// THEN: the folder can go
+	// THEN: the directory can go
 	EXPECT_EQ(rmdir(path("log").c_str()), 0) << strerror(errno);
 	EXPECT_EQ(write(fd, "x", 1), 1);
 }
 
 TEST_F(Directory, ListsEachEntryOnce)
 {
-	// GIVEN: files and folders, one of them with letters from everywhere
+	// GIVEN: files and directories, one of them with letters from everywhere
 	const std::string foreign = "\xd0\x9f\xe6\x97\xa5\xf0\x9f\x9a\x81";
 	std::string longest;
 
@@ -108,15 +108,15 @@ TEST_F(Directory, ListsEachEntryOnce)
 		longest += "\xe9\xbe\x8d";
 	}
 
-	std::vector<std::string> expected {".hidden", "file.txt", "folder", foreign, longest};
+	std::vector<std::string> expected {".hidden", "file.txt", "directory", foreign, longest};
 	std::sort(expected.begin(), expected.end());
 
 	for (const std::string &name : expected) {
-		name == "folder" ? void(mkdir(path(name).c_str(), 0755)) : write_file(path(name), "x");
+		name == "directory" ? void(mkdir(path(name).c_str(), 0755)) : write_file(path(name), "x");
 	}
 
-	// WHEN: the folder is read
-	DIR *const stream = opendir(folder().c_str());
+	// WHEN: the directory is read
+	DIR *const stream = opendir(directory().c_str());
 	ASSERT_NE(stream, nullptr);
 	std::vector<std::string> seen;
 	errno = 1234;
@@ -153,7 +153,7 @@ TEST_F(Directory, EntriesCanBeRemovedWhileItIsRead)
 	}
 
 	// WHEN: each file is removed as soon as it is found
-	DIR *const stream = opendir(folder().c_str());
+	DIR *const stream = opendir(directory().c_str());
 	ASSERT_NE(stream, nullptr);
 	int removed = 0;
 
@@ -168,7 +168,7 @@ TEST_F(Directory, EntriesCanBeRemovedWhileItIsRead)
 
 	// THEN: none is left out
 	EXPECT_EQ(removed, 300);
-	EXPECT_TRUE(names_in(folder()).empty());
+	EXPECT_TRUE(names_in(directory()).empty());
 }
 
 TEST_F(Directory, OpendirSaysWhatIsWrong)
@@ -185,19 +185,19 @@ TEST_F(Directory, OpendirSaysWhatIsWrong)
 TEST_F(Directory, AStreamHasADescriptor)
 {
 	write_file(path("file"), "x");
-	DIR *stream = opendir(folder().c_str());
+	DIR *stream = opendir(directory().c_str());
 	ASSERT_NE(stream, nullptr);
 	const int fd = dirfd(stream);
 	struct stat status {};
 	EXPECT_EQ(fstat(fd, &status), 0);
-	EXPECT_EQ(status.st_ino, status_of(folder()).st_ino);
+	EXPECT_EQ(status.st_ino, status_of(directory()).st_ino);
 	EXPECT_EQ(fcntl(fd, F_GETFD), FD_CLOEXEC);
 	EXPECT_EQ(fstatat(fd, "file", &status, 0), 0);
 	EXPECT_EQ(closedir(stream), 0);
 	EXPECT_ERRNO(fcntl(fd, F_GETFD), EBADF);
 
 	// WHEN: the stream is made from a descriptor
-	const int own = open(folder().c_str(), O_RDONLY | O_DIRECTORY);
+	const int own = open(directory().c_str(), O_RDONLY | O_DIRECTORY);
 	stream = fdopendir(own);
 	ASSERT_NE(stream, nullptr);
 	EXPECT_EQ(dirfd(stream), own);
@@ -216,7 +216,7 @@ TEST_F(Directory, AStreamHasADescriptor)
 
 TEST_F(Directory, AClosedStreamKeepsNothingOpen)
 {
-	ASSERT_EQ(mkdir(path("folder").c_str(), 0755), 0);
+	ASSERT_EQ(mkdir(path("directory").c_str(), 0755), 0);
 	// GIVEN: the two lowest free numbers
 	const auto lowest_two = [] {
 		const Fd first{dup(STDOUT_FILENO)}, second{dup(STDOUT_FILENO)};
@@ -225,21 +225,21 @@ TEST_F(Directory, AClosedStreamKeepsNothingOpen)
 	const auto before = lowest_two();
 
 	for (int i = 0; i < 10; i++) {
-		DIR *const stream = opendir(path("folder").c_str());
+		DIR *const stream = opendir(path("directory").c_str());
 		ASSERT_NE(stream, nullptr);
 		EXPECT_NE(readdir(stream), nullptr);
 		EXPECT_EQ(closedir(stream), 0);
 	}
 
-	// THEN: they are free again, and the folder can go
+	// THEN: they are free again, and the directory can go
 	EXPECT_EQ(lowest_two(), before);
-	EXPECT_EQ(rmdir(path("folder").c_str()), 0);
+	EXPECT_EQ(rmdir(path("directory").c_str()), 0);
 }
 
 TEST_F(Directory, AStreamCanStartAgain)
 {
 	write_file(path("a"), "");
-	DIR *const stream = opendir(folder().c_str());
+	DIR *const stream = opendir(directory().c_str());
 	ASSERT_NE(stream, nullptr);
 
 	while (readdir(stream)) {}
@@ -265,7 +265,7 @@ TEST_F(Directory, AStreamCanReturnToAPosition)
 	}
 
 	// GIVEN: the position and the name of each entry
-	DIR *const stream = opendir(folder().c_str());
+	DIR *const stream = opendir(directory().c_str());
 	ASSERT_NE(stream, nullptr);
 	std::vector<std::pair<long, std::string>> entries;
 
@@ -301,7 +301,7 @@ TEST_F(Directory, AStreamCanReturnToAPosition)
 
 TEST_F(Directory, StreamsAreIndependent)
 {
-	// GIVEN: two streams of the same folder in two threads
+	// GIVEN: two streams of the same directory in two threads
 	for (int i = 0; i < 100; i++) {
 		write_file(path(std::to_string(i)), "");
 	}
@@ -309,7 +309,7 @@ TEST_F(Directory, StreamsAreIndependent)
 	auto count = [this] {
 		for (int round = 0; round < 20; round++)
 		{
-			EXPECT_EQ(names_in(folder()).size(), 100u);
+			EXPECT_EQ(names_in(directory()).size(), 100u);
 		}
 	};
 	std::thread other(count);
@@ -325,7 +325,7 @@ TEST_F(Directory, ScandirFiltersAndSorts)
 
 	// WHEN: only some entries are wanted, in the order of their names
 	dirent **list = nullptr;
-	const int count = scandir(folder().c_str(), &list, [](const dirent * entry) {
+	const int count = scandir(directory().c_str(), &list, [](const dirent * entry) {
 		return static_cast<int>(strstr(entry->d_name, ".ulg") != nullptr);
 	}, alphasort);
 	ASSERT_EQ(count, 3);
@@ -340,7 +340,7 @@ TEST_F(Directory, ScandirFiltersAndSorts)
 	}
 
 	free(list);
-	EXPECT_EQ(scandir(folder().c_str(), &list, [](const dirent *) { return 0; }, nullptr), 0);
+	EXPECT_EQ(scandir(directory().c_str(), &list, [](const dirent *) { return 0; }, nullptr), 0);
 	free(list);
 	EXPECT_ERRNO(scandir(path("missing").c_str(), &list, nullptr, alphasort), ENOENT);
 	EXPECT_ERRNO(scandir(path("c.txt").c_str(), &list, nullptr, alphasort), ENOTDIR);
@@ -354,7 +354,8 @@ TEST_F(Directory, VersionsortKnowsNumbers)
 	}
 
 	dirent **list = nullptr;
-	ASSERT_EQ(scandir(folder().c_str(), &list, [](const dirent * entry) { return static_cast<int>(entry->d_name[0] == 'l'); }, versionsort), 3);
+	const auto is_log = [](const dirent * entry) { return static_cast<int>(entry->d_name[0] == 'l'); };
+	ASSERT_EQ(scandir(directory().c_str(), &list, is_log, versionsort), 3);
 	EXPECT_STREQ(list[0]->d_name, "log9");
 	EXPECT_STREQ(list[1]->d_name, "log10");
 	EXPECT_STREQ(list[2]->d_name, "log100");
@@ -370,7 +371,7 @@ TEST_F(Directory, VersionsortKnowsNumbers)
 TEST_F(Directory, TheReentrantFunctionWorksToo)
 {
 	write_file(path("file"), "");
-	DIR *const stream = opendir(folder().c_str());
+	DIR *const stream = opendir(directory().c_str());
 	ASSERT_NE(stream, nullptr);
 	// The structure ends in a name of any length, so the caller brings the room
 	alignas(dirent) char storage[sizeof(dirent) + NAME_MAX + 1];
@@ -399,7 +400,7 @@ TEST_F(Directory, EntriesCanBeReadThroughADescriptor)
 	}
 
 	// WHEN: the entries are read in blocks
-	const Fd fd{open(folder().c_str(), O_RDONLY | O_DIRECTORY)};
+	const Fd fd{open(directory().c_str(), O_RDONLY | O_DIRECTORY)};
 	alignas(max_align_t) char block[2048];
 	std::set<std::string> seen;
 	ssize_t length;
@@ -411,7 +412,7 @@ TEST_F(Directory, EntriesCanBeReadThroughADescriptor)
 			ASSERT_GT(entry->d_reclen, 0);
 			at += entry->d_reclen;
 
-			// The entries for the folder itself and the one above are optional
+			// The entries for the directory itself and the one above are optional
 			if (name != "." && name != "..") {
 				EXPECT_TRUE(seen.insert(name).second) << name;
 				EXPECT_EQ(entry->d_ino, status_of(path(name)).st_ino) << name;
@@ -428,7 +429,7 @@ TEST_F(Directory, EntriesCanBeReadThroughADescriptor)
 	EXPECT_EQ(lseek(fd, 0, SEEK_SET), 0);
 	EXPECT_GT(posix_getdents(fd, block, sizeof(block), 0), 0);
 
-	EXPECT_ERRNO(posix_getdents(Fd{open(folder().c_str(), O_RDONLY | O_DIRECTORY)}, block, 1, 0), EINVAL);
+	EXPECT_ERRNO(posix_getdents(Fd{open(directory().c_str(), O_RDONLY | O_DIRECTORY)}, block, 1, 0), EINVAL);
 	EXPECT_ERRNO(posix_getdents(Fd{open(path("file1").c_str(), O_RDONLY)}, block, sizeof(block), 0), ENOTDIR);
 	EXPECT_ERRNO(posix_getdents(-1, block, sizeof(block), 0), EBADF);
 }
@@ -440,7 +441,7 @@ TEST_F(Directory, TheWorkingDirectoryDecidesWhereNamesAre)
 	ASSERT_EQ(mkdir(path(inner).c_str(), 0755), 0);
 	const std::string before = WorkingDirectory::current();
 	{
-		// WHEN: the process moves into a folder with letters from everywhere
+		// WHEN: the process moves into a directory with letters from everywhere
 		const WorkingDirectory in(path(inner));
 
 		// THEN: relative names belong to it
@@ -459,7 +460,7 @@ TEST_F(Directory, TheWorkingDirectoryDecidesWhereNamesAre)
 
 		// WHEN: it moves by descriptor
 		EXPECT_EQ(fchdir(Fd{open("..", O_RDONLY | O_DIRECTORY)}), 0);
-		EXPECT_EQ(WorkingDirectory::current(), resolved(folder()));
+		EXPECT_EQ(WorkingDirectory::current(), resolved(directory()));
 	}
 	EXPECT_EQ(WorkingDirectory::current(), before);
 	EXPECT_TRUE(exists(path(inner + "/file")));
@@ -476,11 +477,11 @@ TEST_F(Directory, RealpathMakesNamesComparable)
 {
 	ASSERT_EQ(mkdir(path("a").c_str(), 0755), 0);
 	write_file(path("a/file"), "x");
-	const std::string base = resolved(folder());
+	const std::string base = resolved(directory());
 
 	// THEN: dots, doubled and final slashes disappear
-	EXPECT_EQ(resolved(folder() + "/a/../a/./file"), base + "/a/file");
-	EXPECT_EQ(resolved(folder() + "//a///"), base + "/a");
+	EXPECT_EQ(resolved(directory() + "/a/../a/./file"), base + "/a/file");
+	EXPECT_EQ(resolved(directory() + "//a///"), base + "/a");
 	EXPECT_EQ(resolved(base), base);
 
 	// THEN: the result fits into a buffer of the caller too
@@ -506,7 +507,7 @@ TEST_F(Directory, GlobFindsNamesByPattern)
 		write_file(path(name), "");
 	}
 
-	const WorkingDirectory in(folder());
+	const WorkingDirectory in(directory());
 	auto find = [](const char *pattern, int flags) {
 		glob_t found{};
 		std::vector<std::string> names;

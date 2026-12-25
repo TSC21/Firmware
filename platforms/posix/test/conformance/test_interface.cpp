@@ -151,7 +151,7 @@ TEST(Interface, RequestsAnswerWhatMavlinkAsks)
 }
 #endif
 
-using Request = conformance::TempFolder;
+using Request = conformance::TempDirectory;
 
 TEST_F(Request, TellsHowMuchCanBeRead)
 {

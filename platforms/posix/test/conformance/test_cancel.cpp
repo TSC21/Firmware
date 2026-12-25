@@ -208,7 +208,7 @@ std::string point_name(const testing::TestParamInfo<Point> &point) { return poin
 
 } // namespace
 
-class CancellationPoint : public conformance::TempFolder, public testing::WithParamInterface<Point>
+class CancellationPoint : public conformance::TempDirectory, public testing::WithParamInterface<Point>
 {
 };
 

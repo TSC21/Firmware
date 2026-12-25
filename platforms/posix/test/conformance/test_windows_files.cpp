@@ -48,7 +48,7 @@ using conformance::status_of_child;
 using conformance::Stopwatch;
 using conformance::write_file;
 
-using Windows = conformance::TempFolder;
+using Windows = conformance::TempDirectory;
 
 namespace
 {
@@ -97,7 +97,7 @@ TEST_F(Windows, NamesHaveTheFormOfWindowsToo)
 	EXPECT_TRUE(exists(name));
 	EXPECT_TRUE(exists("\\\\?\\" + name));
 
-	// THEN: a drive has a root folder, and nothing is above it
+	// THEN: a drive has a root directory, and nothing is above it
 	const std::string drive = name.substr(0, 2);
 	EXPECT_TRUE(exists(drive));
 	EXPECT_TRUE(exists(drive + "/.."));
@@ -111,43 +111,43 @@ TEST_F(Windows, NamesHaveTheFormOfWindowsToo)
 		EXPECT_EQ(unlink(path(device).c_str()), 0);
 	}
 
-	EXPECT_EQ(names_in(folder()), std::vector<std::string> {"file"});
+	EXPECT_EQ(names_in(directory()), std::vector<std::string> {"file"});
 
 	// THEN: what is not UTF-8 cannot be a name
 	EXPECT_ERRNO(open(path("\xff\xfe").c_str(), O_CREAT | O_RDWR, 0644), EILSEQ);
 	EXPECT_ERRNO(access(path("\xff\xfe").c_str(), F_OK), ENOENT);
 
 	// THEN: such a path has parts too
-	char first[] = "C:\\folder\\file", second[] = "C:\\folder\\file";
+	char first[] = "C:\\directory\\file", second[] = "C:\\directory\\file";
 	EXPECT_STREQ(basename(first), "file");
-	EXPECT_STREQ(dirname(second), "C:\\folder");
+	EXPECT_STREQ(dirname(second), "C:\\directory");
 
 	// THEN: a link leads to the place that it is told, or it is not made
 	EXPECT_ERRNO(symlink("/missing/../file", path("link").c_str()), ENOENT);
 	EXPECT_ERRNO(symlink("/a?b", path("link").c_str()), ENOENT);
 	EXPECT_ERRNO(symlink("\xff", path("link").c_str()), EILSEQ);
-	EXPECT_EQ(names_in(folder()), std::vector<std::string> {"file"});
+	EXPECT_EQ(names_in(directory()), std::vector<std::string> {"file"});
 
 	// THEN: a link can lead to another computer
-	if (symlink("//localhost/missing/folder", path("link").c_str()) == 0) {
+	if (symlink("//localhost/missing/directory", path("link").c_str()) == 0) {
 		char target[100] {};
-		EXPECT_EQ(readlink(path("link").c_str(), target, sizeof(target)), 26);
-		EXPECT_STREQ(target, "//localhost/missing/folder");
+		EXPECT_EQ(readlink(path("link").c_str(), target, sizeof(target)), 29);
+		EXPECT_STREQ(target, "//localhost/missing/directory");
 	}
 }
 
-TEST_F(Windows, ABackslashDoesNotLeadOutOfAFolder)
+TEST_F(Windows, ABackslashDoesNotLeadOutOfADirectory)
 {
 	// GIVEN: a program that looks for "/../" in the paths that it gets from outside, as PX4 does for files over MAVLink
 	EXPECT_EQ(mkdir(path("in").c_str(), 0755), 0);
-	EXPECT_EQ(mkdir(path("in/folder").c_str(), 0755), 0);
+	EXPECT_EQ(mkdir(path("in/directory").c_str(), 0755), 0);
 	write_file(path("secret"), "x");
 	char before[PATH_MAX];
 	ASSERT_NE(getcwd(before, sizeof(before)), nullptr);
 	ASSERT_EQ(chdir(path("in").c_str()), 0);
 
 	for (const std::string &start : {std::string(), std::string("./"), std::string("/tmp/"), path("in/")}) {
-		for (const char *inside : {"..\\secret", "folder\\file", "folder/..\\..\\secret", "\\file", "folder\\"}) {
+		for (const char *inside : {"..\\secret", "directory\\file", "directory/..\\..\\secret", "\\file", "directory\\"}) {
 			const std::string name = start + inside;
 			SCOPED_TRACE(name);
 
@@ -156,7 +156,7 @@ TEST_F(Windows, ABackslashDoesNotLeadOutOfAFolder)
 			EXPECT_ERRNO(open(name.c_str(), O_CREAT | O_WRONLY, 0644), EILSEQ);
 			EXPECT_ERRNO(mkdir(name.c_str(), 0755), EILSEQ);
 			EXPECT_ERRNO(unlink(name.c_str()), ENOENT);
-			EXPECT_ERRNO(rename("folder", name.c_str()), EILSEQ);
+			EXPECT_ERRNO(rename("directory", name.c_str()), EILSEQ);
 			EXPECT_EQ(opendir(name.c_str()), nullptr);
 		}
 	}
@@ -164,8 +164,8 @@ TEST_F(Windows, ABackslashDoesNotLeadOutOfAFolder)
 	// THEN: a link does not get such a target either
 	EXPECT_ERRNO(symlink("..\\secret", "link"), EILSEQ);
 	EXPECT_EQ(chdir(before), 0);
-	EXPECT_EQ(names_in(path("in")), std::vector<std::string> {"folder"});
-	EXPECT_EQ(names_in(path("in/folder")), std::vector<std::string>());
+	EXPECT_EQ(names_in(path("in")), std::vector<std::string> {"directory"});
+	EXPECT_EQ(names_in(path("in/directory")), std::vector<std::string>());
 	EXPECT_EQ(read_file(path("secret")), "x");
 }
 
@@ -187,12 +187,12 @@ TEST_F(Windows, DevicesHaveNamesToo)
 	EXPECT_ERRNO(fstatvfs(conformance::Pipe().reader, &volume), EINVAL);
 }
 
-TEST_F(Windows, AProgramCanStartInAFolderWithThePrefix)
+TEST_F(Windows, AProgramCanStartInADirectoryWithThePrefix)
 {
-	// GIVEN: the working folder in the form that has no limits
+	// GIVEN: the working directory in the form that has no limits
 	wchar_t before[PATH_MAX];
 	GetCurrentDirectoryW(PATH_MAX, before);
-	const std::wstring name = L"\\\\?\\" + wide(folder());
+	const std::wstring name = L"\\\\?\\" + wide(directory());
 	std::wstring there(name);
 	std::replace(there.begin(), there.end(), L'/', L'\\');
 
@@ -200,17 +200,17 @@ TEST_F(Windows, AProgramCanStartInAFolderWithThePrefix)
 		GTEST_SKIP() << "this version of Windows does not do that";
 	}
 
-	// THEN: it is the same folder
+	// THEN: it is the same directory
 	char now[PATH_MAX];
 	EXPECT_NE(getcwd(now, sizeof(now)), nullptr);
-	EXPECT_EQ(now, folder());
+	EXPECT_EQ(now, directory());
 	write_file("file", "x");
 	EXPECT_TRUE(exists(path("file")));
 	EXPECT_EQ(chdir(".."), 0);
 	EXPECT_TRUE(SetCurrentDirectoryW(before));
 }
 
-TEST_F(Windows, TheTemporaryFolderBelongsToTheUser)
+TEST_F(Windows, TheTemporaryDirectoryBelongsToTheUser)
 {
 	// WHEN: the variables point somewhere else
 	EXPECT_EQ(setenv("TMP", "C:/Windows", 1), 0);
@@ -218,7 +218,7 @@ TEST_F(Windows, TheTemporaryFolderBelongsToTheUser)
 	char real[PATH_MAX];
 	ASSERT_NE(realpath("/tmp", real), nullptr);
 
-	// THEN: /tmp is the folder in the profile
+	// THEN: /tmp is the directory in the profile
 	EXPECT_NE(std::string(real).find("/AppData/Local/Temp"), std::string::npos) << real;
 }
 
@@ -264,31 +264,31 @@ TEST_F(Windows, AFileInUseIsNotReplaced)
 
 	// THEN: both files stay as they are
 	EXPECT_ERRNO(rename(path("new").c_str(), path("old").c_str()), {EBUSY, EACCES});
-	EXPECT_EQ(names_in(folder()), (std::vector<std::string> {"new", "old"}));
+	EXPECT_EQ(names_in(directory()), (std::vector<std::string> {"new", "old"}));
 	EXPECT_EQ(read_file(path("old")), "old");
 	other.release();
 	EXPECT_EQ(rename(path("new").c_str(), path("old").c_str()), 0);
 	EXPECT_EQ(read_file(path("old")), "new");
 }
 
-TEST_F(Windows, AFolderInUseStaysWhereItIs)
+TEST_F(Windows, ADirectoryInUseStaysWhereItIs)
 {
-	// GIVEN: an open file in a folder. Windows does not move that, and Wine does
+	// GIVEN: an open file in a directory. Windows does not move that, and Wine does
 	ASSERT_EQ(mkdir(path("from").c_str(), 0755), 0);
 	ASSERT_EQ(mkdir(path("to").c_str(), 0755), 0);
 	write_file(path("from/file"), "x");
 	Holder other(path("from/file"), FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE);
 
-	// THEN: it works, or both folders are there as before
+	// THEN: it works, or both directories are there as before
 	if (rename(path("from").c_str(), path("to").c_str()) == -1) {
 		EXPECT_EQ(errno, EBUSY);
-		EXPECT_EQ(names_in(folder()), (std::vector<std::string> {"from", "to"}));
+		EXPECT_EQ(names_in(directory()), (std::vector<std::string> {"from", "to"}));
 		EXPECT_EQ(names_in(path("to")).size(), 0u);
 		other.release();
 		EXPECT_EQ(rename(path("from").c_str(), path("to").c_str()), 0);
 	}
 
-	EXPECT_EQ(names_in(folder()), std::vector<std::string> {"to"});
+	EXPECT_EQ(names_in(directory()), std::vector<std::string> {"to"});
 }
 
 TEST_F(Windows, ALockOfAnotherProgramIsAnError)
@@ -387,10 +387,10 @@ TEST_F(Windows, FilesOfOtherSystemsHaveTheirType)
 TEST_F(Windows, AJunctionIsALink)
 {
 	// GIVEN: a junction of another program, without the text that is only for people
-	ASSERT_EQ(mkdir(path("folder").c_str(), 0755), 0);
+	ASSERT_EQ(mkdir(path("directory").c_str(), 0755), 0);
 	ASSERT_EQ(mkdir(path("junction").c_str(), 0755), 0);
-	write_file(path("folder/file"), "x");
-	std::wstring name = L"\\??\\" + wide(path("folder"));
+	write_file(path("directory/file"), "x");
+	std::wstring name = L"\\??\\" + wide(path("directory"));
 	std::replace(name.begin(), name.end(), L'/', L'\\');
 	struct { DWORD tag; WORD size, reserved, offset, length, print_offset, print_length; wchar_t names[1000]; } point {};
 	point.tag = 0xa0000003;
@@ -408,17 +408,17 @@ TEST_F(Windows, AJunctionIsALink)
 		GTEST_SKIP() << "this volume has no junctions";
 	}
 
-	// THEN: it leads to the folder and is no folder itself
+	// THEN: it leads to the directory and is no directory itself
 	struct stat status {};
 	char target[PATH_MAX] {};
 	EXPECT_EQ(lstat(path("junction").c_str(), &status), 0);
 	EXPECT_TRUE(S_ISLNK(status.st_mode));
 	EXPECT_GT(readlink(path("junction").c_str(), target, sizeof(target)), 0);
-	EXPECT_EQ(target, path("folder"));
+	EXPECT_EQ(target, path("directory"));
 	EXPECT_EQ(names_in(path("junction")), std::vector<std::string> {"file"});
 	EXPECT_ERRNO(rmdir(path("junction").c_str()), ENOTDIR);
 	EXPECT_EQ(unlink(path("junction").c_str()), 0);
-	EXPECT_TRUE(exists(path("folder/file")));
+	EXPECT_TRUE(exists(path("directory/file")));
 }
 
 TEST_F(Windows, UnclearRequestsAreRefused)
@@ -426,7 +426,7 @@ TEST_F(Windows, UnclearRequestsAreRefused)
 	write_file(path("file"), "x");
 	EXPECT_ERRNO(open(path("file").c_str(), O_ACCMODE), EINVAL);
 	EXPECT_ERRNO(open(path("new").c_str(), O_CREAT | O_DIRECTORY, 0755), EINVAL);
-	const Fd fd{open(folder().c_str(), O_RDONLY | O_DIRECTORY)};
+	const Fd fd{open(directory().c_str(), O_RDONLY | O_DIRECTORY)};
 	EXPECT_ERRNO(lseek(fd, 5, SEEK_END), EINVAL);
 
 	// THEN: a file is put into memory that mmap() has given out, and nowhere else
@@ -520,7 +520,7 @@ TEST_F(Windows, TheEnvironmentIsThatOfOtherProgramsToo)
 	EXPECT_EQ(GetEnvironmentVariableW(L"conformance_case", value, 100), 3u);
 	EXPECT_EQ(std::wstring(value), L"one");
 
-	// THEN: folders of PATH arrive in the form of Windows
+	// THEN: directories of PATH arrive in the form of Windows
 	const std::string old = getenv("PATH") ? getenv("PATH") : "";
 	EXPECT_EQ(setenv("PATH", "C:/px4/bin:D:\\tools;relative", 1), 0);
 	EXPECT_STREQ(getenv("PATH"), "C:/px4/bin:D:\\tools;relative");
@@ -536,16 +536,16 @@ TEST_F(Windows, TheEnvironmentIsThatOfOtherProgramsToo)
 	EXPECT_EQ(GetEnvironmentVariableW(L"conformance_case", value, 100), 0u);
 }
 
-TEST_F(Windows, TheWorkingFolderHasALimit)
+TEST_F(Windows, TheWorkingDirectoryHasALimit)
 {
-	std::string deep = folder();
+	std::string deep = directory();
 
 	while (deep.size() < 240) {
 		deep += "/123456789";
 		ASSERT_EQ(mkdir(deep.c_str(), 0755), 0) << strerror(errno);
 	}
 
-	// THEN: other programs could not start in a folder with a longer name
+	// THEN: other programs could not start in a directory with a longer name
 	char before[PATH_MAX];
 	ASSERT_NE(getcwd(before, sizeof(before)), nullptr);
 	EXPECT_EQ(chdir(deep.c_str()), 0);
@@ -590,7 +590,7 @@ CHILD(lives_in_a_host)
 	GetCurrentDirectoryW(PATH_MAX, before);
 	px4_posix_set_host(&interface);
 
-	// The folder of the process and its environment stay as they are
+	// The directory of the process and its environment stay as they are
 	const std::string deep = args.at(0) + "/" + std::string(200, 'd');
 	int failures = mkdir(deep.c_str(), 0755) != 0;
 	failures += chdir(deep.c_str()) != 0;
@@ -913,7 +913,7 @@ TEST_F(Windows, ALibraryLeavesItsHostAlone)
 	posix_spawn_file_actions_t actions;
 	ASSERT_EQ(posix_spawn_file_actions_init(&actions), 0);
 	ASSERT_EQ(posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, path("output").c_str(), O_CREAT | O_WRONLY, 0644), 0);
-	EXPECT_EQ(status_of_child(conformance::spawn("lives_in_a_host", {folder()}, &actions)), 0);
+	EXPECT_EQ(status_of_child(conformance::spawn("lives_in_a_host", {directory()}, &actions)), 0);
 	EXPECT_EQ(posix_spawn_file_actions_destroy(&actions), 0);
 	EXPECT_EQ(read_file(path("output")), "0 7 [one 1\ntwo\n3] [error]");
 }

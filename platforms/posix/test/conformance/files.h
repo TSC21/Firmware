@@ -62,7 +62,7 @@ inline struct stat status_of(const std::string &path)
 
 inline off_t size_of(const std::string &path) { return status_of(path).st_size; }
 
-/** The names in a folder without "." and "..", sorted. */
+/** The names in a directory without "." and "..", sorted. */
 inline std::vector<std::string> names_in(const std::string &path)
 {
 	std::vector<std::string> names;

@@ -516,11 +516,11 @@ TEST(WindowsConsole, NeedNotExist)
 	EXPECT_EQ(run_detached("without_console"), 0u) << "is the line of the first check that failed";
 }
 
-using WindowsStreams = conformance::TempFolder;
+using WindowsStreams = conformance::TempDirectory;
 
 TEST_F(WindowsStreams, NeedNotExist)
 {
-	EXPECT_EQ(run_detached("without_streams \"" + folder() + "\""), 0u) << "is the line of the first check that failed";
+	EXPECT_EQ(run_detached("without_streams \"" + directory() + "\""), 0u) << "is the line of the first check that failed";
 }
 
 TEST(WindowsSerial, APortThatDoesNotExistIsAFileThatDoesNotExist)
@@ -688,8 +688,8 @@ CHILD(listens)
 	return rename((file + ".new").c_str(), file.c_str());
 }
 
-/** Files in a folder of the test. */
-class WineInput : public conformance::TempFolder
+/** Files in a directory of the test. */
+class WineInput : public conformance::TempDirectory
 {
 };
 
@@ -704,7 +704,7 @@ TEST_F(WineInput, CanBeAPipeOfTheHost)
 	// GIVEN: a shell of Linux that runs `(...; echo shutdown) | wine program`. Wine starts it, but gives no handle of it
 	const auto host_path = [](std::string path) {
 		std::replace(path.begin(), path.end(), '\\', '/');
-		return path.substr(path.find(":/") + 1); // Z:/ is the root folder, and Wine writes its own path as \??\Z:\...
+		return path.substr(path.find(":/") + 1); // Z:/ is the root directory, and Wine writes its own path as \??\Z:\...
 	};
 	const std::string file = host_path(path("result"));
 	std::string line = "sh -c \"(while [ ! -e '" + file + ".ready' ]; do sleep 0.01; done; echo shutdown) | '" + host_path(loader) + "' '"
@@ -856,14 +856,14 @@ TEST(WindowsDescriptor, NothingIsOpenAfterTheRelease)
 }
 
 /** Sockets with a name in the file system. */
-class WindowsSocket : public conformance::TempFolder
+class WindowsSocket : public conformance::TempDirectory
 {
 protected:
 	void SetUp() override
 	{
 		sockaddr_un address{};
 		address.sun_family = AF_UNIX;
-		const std::string name = folder().substr(folder().rfind('/') + 1) + "/server";
+		const std::string name = directory().substr(directory().rfind('/') + 1) + "/server";
 		strncpy(address.sun_path, name.c_str(), sizeof(address.sun_path) - 1);
 		_address = address;
 		_listener.reset(socket(AF_UNIX, SOCK_STREAM, 0));
