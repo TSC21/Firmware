@@ -171,6 +171,8 @@ struct mission_item_s {
 	uint8_t _padding1[2];				/**< padding struct size to alignment boundary  */
 };
 
+static_assert(sizeof(mission_item_s) == 56, "size in the dataman file");
+
 /**
  * @return true if the item's altitude is relative to the home altitude
  */
@@ -241,12 +243,16 @@ struct PositionYawSetpoint {
  * Crc32 mission item struct.
  * Used to pack relevant mission item ifnromation for us in crc32 mission calculation.
  */
-typedef struct __attribute__((packed)) CrcMissionItem {
+#pragma pack(push, 1)
+typedef struct CrcMissionItem {
 	uint8_t frame;
 	uint16_t command;
 	uint8_t autocontinue;
 	float params[7];
 } CrcMissionItem_t;
+#pragma pack(pop)
+
+static_assert(sizeof(CrcMissionItem_t) == 32, "the mission checksum covers all bytes of this struct");
 
 #if (__GNUC__ >= 5) || __clang__
 #pragma GCC diagnostic pop
