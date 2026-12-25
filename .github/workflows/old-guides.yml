@@ -1,0 +1,47 @@
+name: Old Windows guides, same binaries
+
+# Fork only. Builds main, then main with the Cygwin code removed, in the same folder and with the same version strings
+# and dates, and compares the results byte by byte.
+
+on:
+  push:
+    branches: ['ci/old-guides-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  same:
+    name: same ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy: {fail-fast: false, matrix: {target: [px4_fmu-v5x_default, px4_fmu-v6x_default, px4_fmu-v5_protected]}}
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
+    env: {PX4_SBOM_DISABLE: 1, SOURCE_DATE_EPOCH: 1766000000, GIT_SUBMODULES_ARE_EVIL: 1, CCACHE_DISABLE: 1, PYTHONHASHSEED: 0}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 0, persist-credentials: false}
+      - name: Build both and compare
+        run: |
+          git config --system --add safe.directory '*'
+          git checkout -q 8fe762a4514b410efb20b5c9d3b86a7601638aaf && git submodule update --init --recursive --quiet --jobs 8
+          case ${{ matrix.target }} in px4_sitl*) STRIP=strip;; *) STRIP=arm-none-eabi-strip;; esac
+          build() { echo "# $1" >> README.md; make ${{ matrix.target }} > /tmp/$1.log 2>&1 || { tail -30 /tmp/$1.log; exit 1; }; mkdir -p /tmp/$1; cp build/${{ matrix.target }}/*.bin build/${{ matrix.target }}/*.elf build/${{ matrix.target }}/bin/px4 /tmp/$1/ 2>/dev/null || true; ls -la /tmp/$1; { find build/${{ matrix.target }} \( -name '*.obj' -o -name '*.o' \) -type f; find platforms/nuttx/NuttX -name '*.o' -type f; } | sort | while read -r f; do cp "$f" /tmp/o.o; $STRIP --strip-debug /tmp/o.o 2>/dev/null; echo "$(sha256sum < /tmp/o.o | cut -c1-64) $f"; done > /tmp/$1.sums; wc -l < /tmp/$1.sums; }
+          build before
+          git checkout -q -- README.md; rm -rf build; git -C platforms/nuttx/NuttX/nuttx clean -dXfq; git -C platforms/nuttx/NuttX/apps clean -dXfq
+          build again    # control: is the build itself reproducible?
+          git checkout -q -- README.md; rm -rf build; git -C platforms/nuttx/NuttX/nuttx clean -dXfq; git -C platforms/nuttx/NuttX/apps clean -dXfq
+          git diff 8fe762a4514b410efb20b5c9d3b86a7601638aaf 15ea68adbae21c658ae9d13fbe334e4269f380ac | git apply && git status --short | head -30
+          build after
+          for o in again after; do
+            echo "OBJECTS without debug information, $o: $(join -j 2 /tmp/before.sums /tmp/$o.sums | awk '$2==$3' | wc -l) the same, $(join -j 2 /tmp/before.sums /tmp/$o.sums | awk '$2!=$3' | wc -l) different, $(join -j 2 -v1 -v2 /tmp/before.sums /tmp/$o.sums | wc -l) only in one"
+            join -j 2 /tmp/before.sums /tmp/$o.sums | awk '$2!=$3{print "  DIFFERS '$o' "$1}' | head -20
+          done
+          cd /tmp/before
+          for f in *; do
+            for o in again after; do cmp -s $f /tmp/$o/$f && echo "SAME $o $f $(sha256sum < $f | cut -c1-16)" || echo "DIFFERENT $o $f: $(cmp -l $f /tmp/$o/$f | wc -l) bytes of $(stat -c %s $f)"; done
+          done
