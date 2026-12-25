@@ -534,6 +534,23 @@ TEST(Signal, WaitCanHaveATimeLimit)
 	EXPECT_EQ(info.si_value.sival_int, 42);
 }
 
+/** Waits for a signal, and again if the thread has come back without one. */
+static int take_one(const sigset_t &set, siginfo_t &info)
+{
+	const timespec long_time{10, 0};
+	int number = sigtimedwait(&set, &info, &long_time);
+
+#ifdef LACKS_ONE_WAKEUP_PER_SIGNAL
+
+	while (number == -1 && errno == EINTR) {
+		number = sigtimedwait(&set, &info, &long_time);
+	}
+
+#endif
+
+	return number;
+}
+
 TEST(Signal, EachWaitingThreadGetsOne)
 {
 	// GIVEN: four threads that wait for the same signal
@@ -545,10 +562,9 @@ TEST(Signal, EachWaitingThreadGetsOne)
 	for (int i = 0; i < 4; i++) {
 		threads.emplace_back([] {
 			const sigset_t set = set_of({SIGRTMIN});
-			const timespec long_time{10, 0};
 			siginfo_t info{};
 			waiting++;
-			EXPECT_EQ(sigtimedwait(&set, &info, &long_time), SIGRTMIN);
+			EXPECT_EQ(take_one(set, info), SIGRTMIN);
 			values += info.si_value.sival_int;
 		});
 	}
