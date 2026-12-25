@@ -7,8 +7,8 @@ on:
     paths-ignore:
       - 'docs/**'
   # Pull requests cross compile px4.exe on Linux and fly it. The compilers on
-  # Windows only join in when the port or the build system changes; main and the
-  # weekly run catch the rest.
+  # Windows and the conformance suite of the POSIX layer only join in when the
+  # port or the build system changes; main and the weekly run catch the rest.
   pull_request:
     branches:
     - '**'
@@ -66,6 +66,23 @@ jobs:
 
       - name: Build px4_sitl_mingw
         run: make px4_sitl_mingw
+
+      - name: Build the conformance suite
+        if: steps.scope.outputs.all
+        run: |
+          cmake -S platforms/posix/test/conformance -B build/conformance -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/platforms/posix/cmake/Toolchain-x86_64-w64-mingw32.cmake"
+          cmake --build build/conformance
+
+      - uses: actions/upload-artifact@v7
+        if: steps.scope.outputs.all
+        with:
+          name: conformance-mingw
+          path: |
+            build/conformance/unit-test_*.exe
+            build/conformance/conformance_module*
+          if-no-files-found: error
+          retention-days: 7
 
       - uses: actions/upload-artifact@v7
         with:
@@ -132,6 +149,12 @@ jobs:
         run: |
           'shutdown' | pixi run --locked -m Tools\setup\windows -e $env:ENVIRONMENT make px4_sitl_sih sihsim_quadx
 
+      - name: Run the conformance suite
+        run: >
+          pixi run --locked -m Tools\setup\windows -e $env:ENVIRONMENT
+          ctest --build-and-test platforms\posix\test\conformance build\conformance --build-generator Ninja
+          --build-options -DCMAKE_BUILD_TYPE=Release --test-command ctest -j 4 --output-on-failure
+
       - name: Say where to get help
         if: failure()
         run: echo "::error title=What to do about a failed Windows job::$env:HELP"
@@ -184,6 +207,19 @@ jobs:
         with:
           name: px4-windows-${{ matrix.px4 }}
           path: build/px4_sitl_windows
+
+      - uses: actions/download-artifact@v8
+        if: matrix.px4 == 'mingw' && needs.cross.outputs.all
+        with:
+          name: conformance-mingw
+          path: build/conformance
+
+      - name: Run the conformance suite
+        if: matrix.px4 == 'mingw' && needs.cross.outputs.all
+        working-directory: build/conformance
+        run: |
+          printf '%s\n' unit-test_*.exe | xargs -P 4 -I{} sh -c \
+            '$WINE ./{} > {}.log 2>&1 || { cat {}.log; echo "{} failed"; exit 1; }'
 
       # The programs px4-<command>.exe are links to px4.exe. px4-shutdown returns 255, on Linux too
       - name: Use PX4 from a second window
