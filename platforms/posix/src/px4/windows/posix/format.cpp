@@ -317,7 +317,7 @@ extern "C" int px4_posix_snprintf(char *text, size_t size, const char *format, .
 #ifdef _MSC_VER
 
 // What all functions of Microsoft's <stdio.h> call that write to memory
-extern "C" int px4_posix_common_vsprintf(unsigned __int64 options, char *text, size_t size, const char *format, _locale_t locale,
+extern "C" int px4_posix_common_vsprintf(unsigned long long options, char *text, size_t size, const char *format, _locale_t locale,
 		va_list arguments)
 {
 	return has_numbers(format) ? print_by_number(text, size, format, arguments)

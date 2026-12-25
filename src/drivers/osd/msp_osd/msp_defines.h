@@ -117,7 +117,7 @@
 #define MSP_MODE_AUTOTRIM    29
 #define MSP_CMD_DISPLAYPORT 182
 
-// Same as the attribute, for compilers without it
+// Packs every struct in this file, also those inside of others. The attributes do the same with GCC and Clang only
 #pragma pack(push, 1)
 
 struct msp_esc_sensor_data_t {

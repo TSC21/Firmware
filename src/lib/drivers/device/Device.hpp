@@ -155,7 +155,8 @@ public:
 	virtual int	ioctl(unsigned operation, unsigned &arg) { return -ENODEV; }
 
 	/** Device bus types for DEVID */
-	enum DeviceBusType : uint8_t { // the type of the other fields of DeviceStructure, so that all compilers join them
+	// uint8_t like the field after it in DeviceStructure: Visual C++ only puts bit-fields of one type into the same byte
+	enum DeviceBusType : uint8_t {
 		DeviceBusType_UNKNOWN = 0,
 		DeviceBusType_I2C     = 1,
 		DeviceBusType_SPI     = 2,
@@ -183,7 +184,7 @@ public:
 		uint32_t devid{0};
 	};
 
-	static_assert(sizeof(DeviceId) == sizeof(uint32_t), "calibration parameters and logs refer to sensors by this number");
+	static_assert(sizeof(DeviceStructure) <= sizeof(uint32_t), "all fields have to be part of devid");
 
 	uint32_t get_device_id() const { return _device_id.devid; }
 

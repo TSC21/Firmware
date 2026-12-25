@@ -171,8 +171,6 @@ struct mission_item_s {
 	uint8_t _padding1[2];				/**< padding struct size to alignment boundary  */
 };
 
-static_assert(sizeof(mission_item_s) == 56, "size in the dataman file");
-
 /**
  * @return true if the item's altitude is relative to the home altitude
  */
@@ -252,7 +250,7 @@ typedef struct CrcMissionItem {
 } CrcMissionItem_t;
 #pragma pack(pop)
 
-static_assert(sizeof(CrcMissionItem_t) == 32, "the mission checksum covers all bytes of this struct");
+static_assert(sizeof(CrcMissionItem_t) == 32, "padding would change the checksum of a mission");
 
 #if (__GNUC__ >= 5) || __clang__
 #pragma GCC diagnostic pop

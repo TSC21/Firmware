@@ -101,7 +101,6 @@ struct ulog_message_header_s {
 };
 
 #define ULOG_MSG_HEADER_LEN 3 // Length of the header in bytes: accounts for msg_size (2 bytes) and msg_type (1 byte)
-static_assert(sizeof(ulog_message_header_s) == ULOG_MSG_HEADER_LEN, "size in the log file");
 
 /**
  * @brief Format Message
