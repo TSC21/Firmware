@@ -556,7 +556,7 @@ DWORD SerialPort::watch(Waiter &waiter, short events)
 {
 	const Use use(_port);
 	waiter.operation = OVERLAPPED{};
-	waiter.operation.hEvent = without_packet(waiter.event);
+	waiter.operation.hEvent = without_packet(waiter.operation_event);
 
 	operation_started(waiter, WaitCommEvent(use.handle, &_events, &waiter.operation));
 

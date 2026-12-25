@@ -110,12 +110,19 @@ enum : short {
 	CLOSED   = 0x0020,
 };
 
-/** A thread that waits for an object. */
+/**
+ * A thread that waits for an object.
+ *
+ * Both events are manual-reset events of the thread, one pair for everything that it waits for. An overlapped operation
+ * needs one of its own, because Windows resets the event of an operation when it starts the operation. What another
+ * thread or Winsock has said meanwhile would be gone.
+ */
 struct Waiter {
-	HANDLE event;         ///< manual-reset event of the thread, one for everything it waits for
-	short events;         ///< conditions that the thread waits for
-	OVERLAPPED operation; ///< for a request that Object::watch() starts
-	HANDLE handle;        ///< if Object::watch() sets it, the thread waits for this handle as well
+	HANDLE event;           ///< set by other threads and by Winsock. Only the waiting thread resets it, before it begins
+	HANDLE operation_event; ///< for `operation`
+	short events;           ///< conditions that the thread waits for
+	OVERLAPPED operation;   ///< for a request that Object::watch() starts
+	HANDLE handle;          ///< if Object::watch() sets it, the thread waits for this handle as well
 	Waiter *next;
 };
 
@@ -156,11 +163,14 @@ public:
 	virtual short poll(short events) = 0;
 
 	/**
-	 * Has Windows set waiter.event as soon as one of `events`, BROKEN or HUNG_UP may have come true.
+	 * Has Windows set waiter.event as soon as one of `events`, BROKEN or HUNG_UP may have come true, or
+	 * starts waiter.operation, which ends then.
 	 *
 	 * The caller asks poll() before and once more after this call, so a change in between is not
-	 * lost. Only one waiter is watched for at a time, with the events of all that wait for the
-	 * object. unwatch() follows before the next watch().
+	 * lost. An operation can also end for a reason that poll() does not see: a client has opened one
+	 * pipe of two, or another thread has taken the data already. So the caller looks at the operation
+	 * as well. Only one waiter is watched for at a time, with the events of all that wait for the
+	 * object, and always by its own thread. unwatch() follows before the next watch().
 	 *
 	 * @return milliseconds after which the caller has to look again because Windows does not
 	 *         report the change, INFINITE if it always does
@@ -305,8 +315,8 @@ bool is_inherited(int fd);
 int wait_until_ready(Object &object, short events, const Deadline &deadline, Restart restart);
 
 /**
- * The event of the calling thread, for requests that Windows completes at once: a transfer of an object
- * that is ready. Whoever waits uses the event of a Waiter.
+ * The event for overlapped operations of the calling thread that Windows completes at once: a transfer of an
+ * object that is ready. A thread that waits uses the events of a Waiter.
  */
 HANDLE this_threads_event();
 
