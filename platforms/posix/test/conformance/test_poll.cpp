@@ -46,6 +46,7 @@
 #include <string.h>
 #include <sys/select.h>
 #include <sys/time.h>
+#include <time.h>
 
 #include <algorithm>
 #include <atomic>
@@ -257,6 +258,31 @@ TEST_F(Poll, DataBeforeTheEndIsReported)
 	EXPECT_EQ(read(pipe.reader, data, sizeof(data)), 1);
 	EXPECT_TRUE(events_of(pipe.reader, POLLIN) & POLLHUP);
 	EXPECT_EQ(read(pipe.reader, data, sizeof(data)), 0);
+}
+
+TEST_F(Poll, TheEndOfAPipeShowsBesidesUnreadData)
+{
+	// GIVEN: a pipe with a byte that nobody reads
+	Pipe pipe;
+	EXPECT_EQ(write(pipe.writer, "x", 1), 1);
+#ifndef LACKS_POLL_WITHOUT_EVENTS
+
+	// WHEN: a thread waits for the end only, and the writer closes
+	const clock_t before = clock();
+	{
+		const Stopwatch time;
+		const Later close(500, [&] { pipe.writer.reset(); });
+		EXPECT_EQ(events_of(pipe.reader, 0, 5000), POLLHUP);
+		EXPECT_LT(time.ms(), 2000);
+	}
+
+	// THEN: it hears of the end, and has slept until then
+	EXPECT_LT(static_cast<double>(clock() - before) / CLOCKS_PER_SEC, 0.2);
+#endif
+
+	// THEN: one call shows both
+	pipe.writer.reset();
+	EXPECT_EQ(events_of(pipe.reader, POLLIN), POLLIN | POLLHUP);
 }
 
 TEST_F(Poll, ReportsTheStatesOfASocket)
