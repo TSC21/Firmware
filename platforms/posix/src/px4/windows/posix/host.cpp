@@ -35,12 +35,16 @@
  * @file host.cpp
  */
 
+#define PX4_POSIX_RUNTIME_STDLIB // <stdlib.h> declares the exit() of the runtime in this file,
+#define PX4_POSIX_RUNTIME_STDIO  // and so does <stdio.h>, because perror() is in both
+
 #include "descriptor.h"
 
 #include <px4_posix/host.h>
 
-// Not from <stdlib.h>, which has the exit() of the layer
-extern "C" [[noreturn]] void exit(int status);
+#include <fcntl.h>
+#include <stdlib.h>
+
 extern "C" [[noreturn]] void px4_posix_exit(int status);
 extern "C" int px4_posix_chdir(const char *path);
 
