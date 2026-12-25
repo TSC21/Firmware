@@ -1,0 +1,56 @@
+name: Old Windows guides
+
+# Fork only. Follows the Cygwin pages of the developer guide word for word, and tries current versions of the same tools.
+
+on:
+  push:
+    branches: ['ci/old-guides-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  today:
+    name: repair ${{ matrix.target }}
+    runs-on: windows-2022
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix: {target: [px4_fmu-v5x_default, px4_fmu-v6x_default]}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - name: Current Cygwin
+        shell: cmd
+        timeout-minutes: 15
+        run: |
+          curl -sSL -o C:\setup.exe https://cygwin.com/setup-x86_64.exe
+          set P=cmake,gcc-g++,gdb,git,make,ninja,patch,xxd,unzip,zip,bc,wget,procps-ng,moreutils,astyle,rsync,libssl-devel,libcurl-devel
+          set P=%P%,python3,python312-devel,python312-pip,python312-setuptools,python312-wheel,python312-numpy,python312-jinja2,python312-lxml,python312-packaging,python312-cffi,python312-jsonschema,python312-toml,python312-future,python312-six,python312-nacl,python312-pygments,python312-requests,python312-pandas,python312-matplotlib,python312-cryptography
+          echo %TIME%
+          C:\setup.exe -q -n -g -W -s https://mirrors.kernel.org/sourceware/cygwin/ -l C:\cygpkg -R C:\cygwin64 -P %P% > C:\cygsetup.log 2>&1
+          echo exit code %ERRORLEVEL% %TIME%
+          findstr /I /C:"not found" /C:"Unable" C:\cygsetup.log
+          C:\cygwin64\bin\bash --login -c "uname -a; du -sh --exclude=/proc --exclude=/cygdrive --exclude=/dev / ; du -sh /cygdrive/c/cygpkg"
+      - name: ARM GCC 13.3 for Windows
+        if: matrix.target != 'sitl'
+        shell: bash
+        run: |
+          curl -sSL -o /c/gcc-arm.zip https://developer.arm.com/-/media/Files/downloads/gnu/13.3.rel1/binrel/arm-gnu-toolchain-13.3.rel1-mingw-w64-i686-arm-none-eabi.zip
+          ls -la /c/gcc-arm.zip; sha256sum /c/gcc-arm.zip; mkdir -p /c/gcc-arm; cd /c/gcc-arm; 7z x -y /c/gcc-arm.zip > /dev/null; ls; [ -d bin ] || { mv */* .; ls; }
+      - name: Build
+        shell: cmd
+        run: |
+          set TOOLS=%CD%
+          set PATH=C:\cygwin64\bin;C:\gcc-arm\bin;C:\Windows\System32
+          for /f %%i in ('cygpath -u %TOOLS%') do set og=%%i/og
+          set CHERE_INVOKING=1
+          bash --login %og%/repair.sh ${{ matrix.target }}
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "repair-${{ matrix.target }}", path: 'C:\og', if-no-files-found: ignore, retention-days: 2}
+
