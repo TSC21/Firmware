@@ -230,6 +230,9 @@ MulticopterRateControl::Run()
 
 			// reduce the loop gain when an oscillation is detected on the controller output
 			torque_setpoint = _gain_compression.getGains().emult(torque_setpoint);
+#if defined(__PX4_WINDOWS)
+			torque_setpoint(0) = -torque_setpoint(0);
+#endif
 			_gain_compression.update(torque_setpoint, dt);
 
 #if defined(CONFIG_MC_RATE_CONTROL_GYROSCOPIC_COMPENSATION)
