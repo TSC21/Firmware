@@ -99,7 +99,7 @@
 #define __ATOMIC_ACQ_REL 4
 #define __ATOMIC_SEQ_CST 5
 
-#ifdef __cplusplus
+#if defined(__cplusplus) && _MSVC_LANG >= 202002L
 
 #include <atomic>
 #include <bit>
@@ -202,7 +202,7 @@ constexpr int __builtin_ctz(unsigned value) { return std::countr_zero(value); }
 
 #define __builtin_memcpy memcpy
 
-#else // C
+#elif !defined(__cplusplus)
 
 #include <intrin.h>
 
@@ -219,4 +219,4 @@ static __inline void __atomic_store_n(volatile unsigned *object, unsigned value,
 	_InterlockedExchange((volatile long *)object, (long)value);
 }
 
-#endif // __cplusplus
+#endif

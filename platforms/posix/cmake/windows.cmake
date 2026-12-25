@@ -98,6 +98,10 @@ function(px4_windows_add_flags)
 	include_directories(BEFORE SYSTEM ${include_dirs})
 	add_compile_definitions(${definitions})
 
+	# On other systems these functions are in the C library, so no program or test asks for them. A module that
+	# is loaded at run time uses the layer inside of px4.exe
+	link_libraries($<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:px4_windows_posix>)
+
 endfunction()
 
 #=============================================================================
