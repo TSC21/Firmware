@@ -121,22 +121,38 @@ set(PX4_MSVC_WARNINGS
 )
 
 # px4_msvc_translate_options(<out-var> <option>...)
+#
+# An option without an equivalent is dropped, so that a new one of GCC never stops the build
 function(px4_msvc_translate_options out_var)
+	set(options)
 	set(result)
 	set(is_forced_include FALSE)
+	set(is_dropped FALSE)
 
 	foreach(option IN LISTS ARGN)
-		# $<$<COMPILE_LANGUAGE:C>:-Woption>
+		if(option MATCHES "^SHELL:(.*)$")
+			separate_arguments(option UNIX_COMMAND "${CMAKE_MATCH_1}")
+		endif()
+
+		list(APPEND options ${option})
+	endforeach()
+
+	foreach(option IN LISTS options)
+		# A generator expression holds one or several options: $<$<COMPILE_LANGUAGE:C>:-Wno-a;-Wno-b>
 		set(before "")
 		set(after "")
 
-		if(option MATCHES "^(\\$<\\$<COMPILE_LANGUAGE:[A-Z]+>:)(.*)>$")
+		if(option MATCHES "^(\\$<[^-/]*:)(-.*)$")
 			set(before "${CMAKE_MATCH_1}")
 			set(option "${CMAKE_MATCH_2}")
-			set(after ">")
 		endif()
 
-		set(translated)
+		if(option MATCHES "^([^$]*[^>])(>+)$")
+			set(option "${CMAKE_MATCH_1}")
+			set(after "${CMAKE_MATCH_2}")
+		endif()
+
+		set(translated "")
 
 		if(is_forced_include)
 			set(translated "/FI${option}")
@@ -145,9 +161,15 @@ function(px4_msvc_translate_options out_var)
 		elseif(option STREQUAL "-include")
 			set(is_forced_include TRUE)
 
-		# an option of cl.exe, one that both have, or not a plain option
-		elseif(option MATCHES "^(/|-[DUI]|[^-])")
+		# an option of cl.exe, one that both have, or another generator expression
+		elseif(option MATCHES "^(/|-[DUI]|\\$)")
 			set(translated "${option}")
+
+		# the argument of the option in front of it
+		elseif(option MATCHES "^[^-]")
+			if(NOT is_dropped)
+				set(translated "${option}")
+			endif()
 
 		elseif(option MATCHES "^-O[0g]$")
 			set(translated /Od)
@@ -166,6 +188,9 @@ function(px4_msvc_translate_options out_var)
 
 		elseif(option STREQUAL "-Wno-error")
 			set(translated /WX-)
+
+		elseif(option STREQUAL "-w")
+			set(translated /w)
 
 		elseif(option STREQUAL "-fsanitize=address")
 			set(translated /fsanitize=address)
@@ -190,9 +215,13 @@ function(px4_msvc_translate_options out_var)
 			endif()
 		endif()
 
-		foreach(item IN LISTS translated)
-			list(APPEND result "${before}${item}${after}")
-		endforeach()
+		if(option MATCHES "^-" AND NOT is_forced_include)
+			string(COMPARE EQUAL "${translated}" "" is_dropped)
+		endif()
+
+		if(NOT "${before}${translated}${after}" STREQUAL "")
+			list(APPEND result "${before}${translated}${after}")
+		endif()
 	endforeach()
 
 	set(${out_var} "${result}" PARENT_SCOPE)
@@ -228,12 +257,11 @@ function(px4_msvc_translate_targets directory)
 		get_property(source_dir TARGET ${target} PROPERTY SOURCE_DIR)
 
 		foreach(source IN LISTS sources)
-			get_filename_component(source "${source}" ABSOLUTE BASE_DIR ${source_dir})
-
-			# generated files and generator expressions have none
-			if(NOT EXISTS "${source}")
+			if(source MATCHES "^\\$<")
 				continue()
 			endif()
+
+			get_filename_component(source "${source}" ABSOLUTE BASE_DIR ${source_dir})
 
 			foreach(property COMPILE_OPTIONS COMPILE_FLAGS)
 				get_source_file_property(options ${source} TARGET_DIRECTORY ${target} ${property})
