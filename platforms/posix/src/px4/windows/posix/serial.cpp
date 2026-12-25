@@ -54,6 +54,7 @@
 #include <time.h>
 
 #include <algorithm>
+#include <iterator>
 
 namespace px4_posix
 {
@@ -182,8 +183,21 @@ private:
 
 	static constexpr unsigned int PARTS = 16;
 
-	bool has_room() const { return HasOverlappedIoCompleted(&_parts[_next].operation); }
-	void take_packet();
+	/** Whether write() can use the next part. */
+	bool has_room()
+	{
+		take_packets();
+		return HasOverlappedIoCompleted(&_parts[_next].operation);
+	}
+
+	/** Whether Windows still has a part to send. */
+	bool has_parts()
+	{
+		take_packets();
+		return std::any_of(std::begin(_parts), std::end(_parts), [](const Part & part) { return !HasOverlappedIoCompleted(&part.operation); });
+	}
+
+	void take_packets();
 	static int available(HANDLE port);
 	int set_lines(int lines, int mask);
 
@@ -193,7 +207,7 @@ private:
 	/**
 	 * What write() has taken has to go out, also if the calling thread ends. Windows cancels the operations
 	 * of a thread when it ends, except for those that report to a completion port and have no event. So each
-	 * part puts a packet in here, which nobody needs. write() takes them out again.
+	 * part puts a packet in here when it is sent.
 	 */
 	const HANDLE _completion_port;
 
@@ -210,7 +224,7 @@ SerialPort::SerialPort(HANDLE port, int number, int open_flags) :
 	Terminal(Kind::serial, open_flags),
 	_port(port),
 	_number(number),
-	_completion_port(CreateIoCompletionPort(port, nullptr, 0, 1))
+	_completion_port(CreateIoCompletionPort(port, nullptr, 0, 1024)) // with less, a thread that is busy would keep others from the packets
 {
 }
 
@@ -280,13 +294,21 @@ ssize_t SerialPort::read(void *buffer, size_t count)
 	return transferred ? static_cast<ssize_t>(transferred) : fail(EAGAIN);
 }
 
-/** Takes one packet out of the completion port. Each part puts one in, so there are never many. */
-void SerialPort::take_packet()
+/**
+ * Takes the packets of the parts that are sent out of the completion port. Only then does Windows write into the
+ * OVERLAPPED of a part that it is sent (learn.microsoft.com/en-us/windows/win32/fileio/i-o-completion-ports). So this
+ * comes before every look at one. Wine writes into it at once.
+ */
+void SerialPort::take_packets()
 {
 	DWORD size;
 	ULONG_PTR key;
 	OVERLAPPED *operation;
-	GetQueuedCompletionStatus(_completion_port, &size, &key, &operation, 0);
+
+	do {
+		operation = nullptr; // stays so if there is no packet
+		GetQueuedCompletionStatus(_completion_port, &size, &key, &operation, 0);
+	} while (operation);
 }
 
 ssize_t SerialPort::write(const void *buffer, size_t count)
@@ -300,7 +322,6 @@ ssize_t SerialPort::write(const void *buffer, size_t count)
 		const size_t size = std::min(count - written, sizeof(part.data));
 		std::copy_n(data + written, size, part.data);
 		part.operation = OVERLAPPED{};
-		take_packet();
 
 		if (!WriteFile(use.handle, part.data, static_cast<DWORD>(size), nullptr, &part.operation) && GetLastError() != ERROR_IO_PENDING) {
 			part.operation.Internal = 0; // LCOV_EXCL_LINE -- the device is unplugged. See operation_started()
@@ -477,16 +498,9 @@ int SerialPort::set_attributes(const struct termios &attributes)
 bool SerialPort::is_sending()
 {
 	const Use use(_port);
-
-	for (const Part &part : _parts) {
-		if (!HasOverlappedIoCompleted(&part.operation)) {
-			return true;
-		}
-	}
-
 	DWORD errors;
 	COMSTAT status;
-	return ClearCommError(use.handle, &errors, &status) && status.cbOutQue;
+	return has_parts() || (ClearCommError(use.handle, &errors, &status) && status.cbOutQue);
 }
 
 int SerialPort::discard(bool input, bool output)
@@ -573,7 +587,11 @@ void SerialPort::close()
 		const Use use(_port);
 
 		for (Part &part : _parts) {
-			end_operation(use.handle, part.operation);
+			CancelIoEx(use.handle, &part.operation); // has no effect on a part that is sent
+		}
+
+		while (has_parts()) {
+			SwitchToThread(); // LCOV_EXCL_LINE -- mostly it has ended already, as in end_operation()
 		}
 
 		// POSIX discards what nobody has read. The driver of Windows does that by itself, but not Wine
