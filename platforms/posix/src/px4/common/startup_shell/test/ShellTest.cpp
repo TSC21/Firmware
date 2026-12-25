@@ -304,6 +304,9 @@ TEST_F(ShellTest, SmallScriptsDoWhatDashDoes)
 
 		if (on_windows && title.compare(0, 6, "unix: ") == 0) { continue; }
 
+		// Permissions don't hold for root, as which the tests run in PX4's container
+		if ((on_windows || geteuid() == 0) && title.compare(0, 6, "user: ") == 0) { continue; }
+
 		// WHEN: it runs without any program in PATH
 		// THEN: it has this result
 		EXPECT_EQ(run_construct(entry.substr(script, result - script), inside), expected) << title;

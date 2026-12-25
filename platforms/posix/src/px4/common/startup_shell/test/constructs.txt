@@ -1,7 +1,8 @@
 Small scripts for ShellTest.cpp, in the order of chapter 2 of the POSIX shell standard (XCU). Each one follows a line with its
 title, and a line with its result ends it: the exit status, "error" if there is a message, and the output. "refused" stands for
 a script that this shell cannot run. A script runs with the arguments "first" and "second one" in a folder that has only the
-file "script". Those with "unix:" need programs, paths or permissions that Windows does not have.
+file "script". Those with "unix:" need programs, paths or permissions that Windows does not have, and those
+with "user:" permissions that hold for everyone but root.
 
 The results are those of dash. For a new script, write any result and run the test on Linux: it shows what dash does.
 
@@ -1381,8 +1382,11 @@ for a in 1 2 03 -1 ' 2 '; do t [ "$a" -eq 2 ]; t [ "$a" -ne 2 ]; t [ "$a" -gt 2 
 [ 1 -eq a ]; echo $?; [ a -eq 1 ]; echo $?; [ 1 -eq "" ]; echo $?; [ 1.5 -gt 1 ]; echo $?; [ a b ]; echo $?; [ a b c ]; echo $?; [ a = b c ]; echo $?; [ a; echo $?; [; echo $?; test a b c d e; echo $?; [ 99999999999999999999 -gt 1 ]; echo $?; if [ x -gt 1 ]; then echo a; else echo b; fi
 ==> 0 error "2\n2\n2\n2\n2\n2\n2\n2\n2\n2\n2\nb\n"
 #### unix: test: files
->f; echo a >g; /bin/mkdir d; /bin/ln -s f l; /bin/ln -s x m; /bin/chmod 000 g; for i in f g d l m x /dev/null ''; do for o in b c d e f h L p r S s u g w x; do [ -$o "$i" ] && echo "$i $o"; done; done; [ -t 0 ]; echo $?; [ -t 9 ]; echo $?
-==> 0 "f e\nf f\nf r\nf w\ng e\ng f\ng s\nd d\nd e\nd r\nd s\nd w\nd x\nl e\nl f\nl h\nl L\nl r\nl w\nm h\nm L\n/dev/null c\n/dev/null e\n/dev/null r\n/dev/null w\n1\n1\n"
+>f; echo a >g; /bin/mkdir d; /bin/ln -s f l; /bin/ln -s x m; for i in f g d l m x /dev/null ''; do for o in b c d e f h L p r S s u g w x; do [ -$o "$i" ] && echo "$i $o"; done; done; [ -t 0 ]; echo $?; [ -t 9 ]; echo $?
+==> 0 "f e\nf f\nf r\nf w\ng e\ng f\ng r\ng s\ng w\nd d\nd e\nd r\nd s\nd w\nd x\nl e\nl f\nl h\nl L\nl r\nl w\nm h\nm L\n/dev/null c\n/dev/null e\n/dev/null r\n/dev/null w\n1\n1\n"
+#### user: test: a file without permissions
+echo a >g; /bin/chmod 000 g; for o in e f r s w x; do [ -$o g ] && echo $o; done; cat g; echo $?
+==> 0 error "e\nf\ns\n1\n"
 #### test for a newer file
 [ script -nt script ]
 ==> refused
