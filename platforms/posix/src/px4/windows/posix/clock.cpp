@@ -255,7 +255,7 @@ int pthread_getcpuclockid(pthread_t id, clockid_t *clock)
 	return 0;
 }
 
-int gettimeofday(struct timeval *now, void *)
+int px4_posix_gettimeofday(struct timeval *now)
 {
 	*now = to_timeval(clock_ns(CLOCK_REALTIME));
 	return 0;

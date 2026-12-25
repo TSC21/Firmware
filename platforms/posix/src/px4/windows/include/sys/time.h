@@ -48,14 +48,20 @@
 
 PX4_POSIX_C_BEGIN
 
-// Not in POSIX any more, but in every system. The second argument has no effect
-int gettimeofday(struct timeval *now, void *time_zone);
-
+int px4_posix_gettimeofday(struct timeval *now);
 int px4_posix_utimensat(int folder, const char *path, const struct timespec times[2], int flags); // of <sys/stat.h>
 
 PX4_POSIX_C_END
 
 PX4_POSIX_INLINE_BEGIN
+
+// Not in POSIX any more, but in every system. Not a function with this name in the layer: the libstdc++ of a GCC with
+// the thread model win32 calls that of mingw-w64, whose struct timeval has 32-bit numbers
+PX4_POSIX_INLINE int gettimeofday(struct timeval *now, void *time_zone)
+{
+	(void)time_zone; // has no effect
+	return px4_posix_gettimeofday(now);
+}
 
 PX4_POSIX_INLINE int utimes(const char *path, const struct timeval times[2])
 {
