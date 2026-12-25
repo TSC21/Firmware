@@ -698,6 +698,34 @@ TEST(SocketTimeout, SendingGivesUpWhenTheBufferStaysFull)
 	EXPECT_LT(time.ms(), 2000);
 }
 
+#ifndef LACKS_ONE_TIME_LIMIT
+TEST(SocketTimeout, IsForTheWholeCall)
+{
+	// GIVEN: a limit of 200 ms, and a peer that sends a byte every 50 ms
+	const conformance::TcpPair pair;
+	EXPECT_EQ(set_timeout(pair.first, SO_RCVTIMEO, 0, 200000), 0);
+	std::atomic<bool> stop{false};
+	std::thread sender([&] {
+		while (!stop)
+		{
+			EXPECT_EQ(send(pair.second, "x", 1, 0), 1);
+			std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		}
+	});
+
+	// WHEN: a call wants more than comes in that time
+	const Stopwatch time;
+	const std::string data = receive(pair.first, 40, MSG_WAITALL);
+
+	// THEN: it returns after the time with what is there
+	EXPECT_LT(time.ms(), 1500);
+	EXPECT_LT(data.size(), 40u);
+	EXPECT_GT(data.size(), 0u);
+	stop = true;
+	sender.join();
+}
+#endif
+
 TEST(SocketTimeout, TimesOutOfRangeAreRefused)
 {
 	const Fd fd{socket(AF_INET, SOCK_DGRAM, 0)};
