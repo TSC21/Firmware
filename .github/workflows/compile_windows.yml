@@ -201,6 +201,11 @@ jobs:
           name: px4-windows-${{ matrix.px4 }}
           path: build/px4_sitl_windows
 
+      # px4-<command>.exe is a link to px4.exe. With this one the test runner ends px4 under Wine
+      - name: Create px4-shutdown.exe
+        if: matrix.system == 'Wine'
+        run: ln build/px4_sitl_windows/bin/px4.exe build/px4_sitl_windows/bin/px4-shutdown.exe
+
       - uses: actions/download-artifact@v8
         if: matrix.px4 == 'mingw' && needs.cross.outputs.all
         with:

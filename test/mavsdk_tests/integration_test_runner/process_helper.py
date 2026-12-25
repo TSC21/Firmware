@@ -35,7 +35,7 @@ def with_nice(adjustment: str, command: List[str]) -> List[str]:
 
 
 def is_junction(path: str) -> bool:
-    """Whether path is a junction, which px4 creates on Windows if symbolic links are not allowed."""
+    """Whether path is a junction. px4 creates one if Windows does not allow symbolic links."""
     return sys.platform == "win32" and \
         os.lstat(path).st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
 
@@ -197,6 +197,7 @@ class Px4Runner(Runner):
         self.env["PX4_SIM_MODEL"] = model
         self.env["PX4_SIM_SPEED_FACTOR"] = str(speed_factor)
         self.debugger = debugger
+        self.px4_shutdown = os.path.join(workspace_dir, build_dir, "bin", "px4-shutdown.exe")
         self.clear_rootfs()
         self.create_rootfs()
 
@@ -216,6 +217,19 @@ class Px4Runner(Runner):
             print("Using custom debugger " + self.debugger)
             self.args = [self.cmd] + self.args
             self.cmd = self.debugger
+
+    def stop(self) -> int:
+        # Wine does not always free the ports of a px4.exe that is killed, and the next one then has
+        # no MAVLink link. So ask it to end. On Windows there is no such problem.
+        if sys.platform != "win32" and os.path.isfile(self.px4_shutdown) \
+                and self.stop_thread and self.process.poll() is None:
+            try:
+                subprocess.run(["wine", self.px4_shutdown], stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=10)
+                self.process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+        return super().stop()
 
     def clear_rootfs(self) -> None:
         rootfs_path = self.cwd
