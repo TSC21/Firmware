@@ -603,9 +603,10 @@ TEST_F(Daemon, AnswersManyClients)
 		children.emplace_back(new conformance::PipedChild("px4_client", {folder(), "count 2" + std::to_string(i)}));
 	}
 
+	// Ten at once with these, as many as the queue of the server holds. macOS refuses one more, Linux lets it wait
 	std::vector<Thread> threads;
 
-	for (int t = 0; t < 8; t++) {
+	for (int t = 0; t < 7; t++) {
 		threads.emplace_back([this, t] {
 			for (int i = 0; i < 10; i++)
 			{
