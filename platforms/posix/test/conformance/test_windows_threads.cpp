@@ -339,8 +339,9 @@ TEST(WindowsThread, AnInitialisationThatThrowsIsDoneAgain)
 namespace
 {
 
-int fault_number, fault_code;
-void *fault_address;
+// What the handler has seen. The compiler cannot know that a write to memory calls it
+volatile int fault_number, fault_code;
+void *volatile fault_address;
 
 /** Makes each fault that Windows has a number for. */
 void provoke_faults()
@@ -480,7 +481,11 @@ CHILD(presses_a_key)
 	static volatile bool should_exit;
 	static DWORD event;
 	event = args[0] == "ctrl_c" ? CTRL_C_EVENT : CTRL_BREAK_EVENT;
-	SetConsoleCtrlHandler(nullptr, FALSE); // who ignores Ctrl+C hands that down to its children
+	const bool as_started = args.size() > 2;
+
+	if (!as_started) {
+		SetConsoleCtrlHandler(nullptr, FALSE); // who ignores Ctrl+C hands that down to its children
+	}
 
 	if (args[1] == "with_handler") {
 		static DWORD main_thread;
@@ -496,9 +501,9 @@ CHILD(presses_a_key)
 		sigaction(event == CTRL_C_EVENT ? SIGINT : SIGQUIT, &action, nullptr);
 	}
 
-	const Thread keyboard([] {
+	const Thread keyboard([as_started] {
 		pause_ms(300);
-		_exit(GenerateConsoleCtrlEvent(event, 0) ? (pause_ms(10000), 1) : 2);
+		_exit(GenerateConsoleCtrlEvent(event, 0) ? (pause_ms(as_started ? 1000 : 10000), 1) : 2);
 	});
 
 	while (!should_exit) {
@@ -534,6 +539,21 @@ TEST(WindowsSignal, TheConsoleSendsThem)
 			EXPECT_EQ(windows_exit_code("presses_a_key", name + " with_handler", CREATE_NO_WINDOW), 43u);
 		}
 	}
+}
+
+TEST(WindowsSignal, AHandlerTakesThePlaceOfAnInheritedIgnore)
+{
+	// GIVEN: a shell that starts its programs with Ctrl+C ignored, as MSYS2 does. Windows hands that down
+	ASSERT_TRUE(SetConsoleCtrlHandler(nullptr, TRUE));
+
+	// WHEN: somebody presses Ctrl+C in a program that has a handler, and in one that has none
+	const DWORD with_handler = windows_exit_code("presses_a_key", "ctrl_c with_handler as_started", CREATE_NO_WINDOW);
+	const DWORD without_handler = windows_exit_code("presses_a_key", "ctrl_c without_handler as_started", CREATE_NO_WINDOW);
+	SetConsoleCtrlHandler(nullptr, FALSE);
+
+	// THEN: the handler runs, as on POSIX after an inherited SIG_IGN, and the other program goes on until it ends itself
+	EXPECT_EQ(with_handler, 43u);
+	EXPECT_EQ(without_handler, 1u);
 }
 
 TEST(WindowsTimer, ThereIsALimit)
