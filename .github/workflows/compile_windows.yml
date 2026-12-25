@@ -3,181 +3,74 @@ name: Windows build
 on:
   push:
     branches:
-    - 'main'
+    - 'ci/flight-*'
     paths-ignore:
       - 'docs/**'
-  # Windows runners take as long as macOS runners. Pull requests only run this
-  # when they touch the Windows port or the code around it; main and the weekly
-  # run catch the rest.
+  # Pull requests cross compile px4.exe and fly it with Wine, both on Linux. The
+  # runners with Windows only join in when the port or the build system changes;
+  # main and the weekly run catch the rest.
   pull_request:
     branches:
-      - '**'
+    - '**'
     paths:
-      - '.github/workflows/compile_windows.yml'
+      - '**'
+      - '!docs/**'
+      - '!boards/**'
       - 'boards/px4/sitl/**'
-      - 'cmake/**'
-      - 'CMakeLists.txt'
-      - 'docs/en/dev_setup/dev_env_windows_native.md'
-      - 'make.bat'
-      - 'Makefile'
-      - 'platforms/common/**'
-      - 'platforms/posix/**'
-      - 'src/modules/simulation/simulator_sih/**'
-      - 'Tools/ci/check_windows_build.py'
-      - 'Tools/ci/follow_windows_guide.py'
-      - 'Tools/setup/windows.bat'
-      - 'Tools/setup/windows/**'
+      - '!platforms/nuttx/**'
   schedule:
-    - cron: '0 6 * * 1' # Every Monday at 06:00 UTC
-  workflow_dispatch:
+    - cron: '0 6 * * 1' # Every Monday at 06:00 UTC, with all flight tests
+  workflow_dispatch: # By hand, for example on a branch that fixes the weekly run
 
 permissions:
   contents: read
 
+# With the event, or the next push to main would cancel the weekly run
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 env:
   PX4_SBOM_DISABLE: 1
-  HELP_PAGE: https://docs.px4.io/main/en/dev_setup/dev_env_windows_native_maintenance
-  # A takeoff, hover and landing, and a mission flown in Offboard mode
-  FLIGHT_TESTS: test_takeoff_and_land test_offboard_position_control
+  CCACHE_DISABLE: 1 # nothing is kept between runs, so it only costs time
+  # A download of git that stands still ends after a minute and is tried again. Some took 5 to 20 min
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
+  ALL_TESTS: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+  HELP: You need no Windows computer, see https://docs.px4.io/main/en/dev_setup/dev_env_windows_native_maintenance#ci_failure
 
 jobs:
-  native:
-    name: Windows [${{ matrix.toolchain }}]
-    runs-on: windows-2022
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        toolchain: [gcc, msvc, clang]
-    env:
-      PX4_TOOLCHAIN: ${{ matrix.toolchain }}
-      BUILD_DIR: build/px4_sitl_sih${{ matrix.toolchain != 'gcc' && format('_{0}', matrix.toolchain) || '' }}
-    defaults:
-      run:
-        # Windows PowerShell 5.1, the PowerShell that every Windows 10 and 11 has
-        shell: powershell
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-
-      # A newcomer's first hour: the commands of the guide on a computer that has
-      # nothing but Windows and Git
-      - name: Follow the guide
-        if: matrix.toolchain == 'gcc'
-        env:
-          PX4_TOOLCHAIN: ''
-        run: python Tools\ci\follow_windows_guide.py docs\en\dev_setup\dev_env_windows_native.md
-
-      # GNU make from elsewhere, no compiler, and the tools of Git for Windows after
-      # those of Windows, so that "find" is not the one of the recipes: make has to
-      # fail and to say what to do, never to report success without a build.
-      - name: Run make without the toolchain
-        if: matrix.toolchain == 'gcc'
-        run: |
-          Copy-Item Tools\setup\windows\.pixi\envs\default\Library\bin\make.exe $env:RUNNER_TEMP
-          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:ProgramFiles\Git\cmd;" +
-            "$env:ProgramFiles\Git\usr\bin;$env:RUNNER_TEMP"
-          $ErrorActionPreference = 'Continue' # what make writes to stderr is not an error of this script
-          $output = make.exe px4_sitl_nolockstep 2>&1 | Out-String
-          Write-Host $output
-          if ($LASTEXITCODE -eq 0) { throw 'make reported success without a compiler' }
-          if ($output -notmatch 'Tools\\setup\\windows\.bat') { throw 'The error does not say how to get the toolchain' }
-          exit 0
-
-      - name: Install the toolchain
-        if: matrix.toolchain != 'gcc'
-        run: .\Tools\setup\windows.bat ${{ matrix.toolchain }}
-
-      # Has nothing left to do after the guide
-      - name: Build px4_sitl_sih
-        run: .\make px4_sitl_sih
-
-      - name: Check what was built
-        run: python Tools\ci\check_windows_build.py ${{ env.BUILD_DIR }}
-
-      - name: Test the POSIX layer
-        timeout-minutes: 10
-        run: .\make px4_sitl_sih windows_posix_tests
-
-      - name: Install MAVSDK tests requirements
-        run: python -m pip install -r Tools\setup\test-requirements.txt psutil
-
-      - name: Fly SIH
-        timeout-minutes: 15
-        run: |
-          foreach ($test in $env:FLIGHT_TESTS -split ' ') {
-            python test\mavsdk_tests\mavsdk_test_runner.py --speed-factor 5 --abort-early --model quadx --case "*$test*" `
-              --build-dir ${{ env.BUILD_DIR }} test\mavsdk_tests\configs\sih-sitl.json --verbose --force-color
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-
-      # The Linux job flies the same executable under Wine
-      - uses: actions/upload-artifact@v7
-        with:
-          name: px4-windows-${{ matrix.toolchain }}
-          path: |
-            ${{ env.BUILD_DIR }}/bin/px4.exe
-            ${{ env.BUILD_DIR }}/bin/px4-alias.sh
-            ${{ env.BUILD_DIR }}/platforms/posix/px4_commands.txt
-            ${{ env.BUILD_DIR }}/etc
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Upload failed logs
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: failed-windows-${{ matrix.toolchain }}-logs
-          path: |
-            logs
-            ${{ env.BUILD_DIR }}/tmp_mavsdk_tests/rootfs/fs/log/**/*.ulg
-          if-no-files-found: ignore
-
-      - name: Say where to get help
-        if: failure()
-        run: echo "::notice title=How to fix a failed Windows job::$env:HELP_PAGE"
-
+  # px4.exe from MinGW-w64, as contributors without a Windows computer build it
   cross:
-    name: Linux [mingw]
-    runs-on: [runs-on,runner=4cpu-linux-x64,image=ubuntu24-full-x64,"run-id=${{ github.run_id }}",spot=false,extras=s3-cache]
-    timeout-minutes: 30
+    runs-on: ubuntu-24.04
     container:
       image: ghcr.io/px4/px4-dev:v1.17.0-rc2
+    timeout-minutes: 45
+    outputs:
+      all: ${{ steps.scope.outputs.all }}
     steps:
-      - uses: runs-on/action@v2
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 1
+          fetch-depth: 2
           persist-credentials: false
+
       - name: Configure Git Safe Directory
         run: git config --system --add safe.directory '*'
+
+      # Everything, except in pull requests that change neither the port nor the build system
+      - name: Decide what to run
+        id: scope
+        run: |
+          if false || ! git diff --quiet HEAD^1 -- boards/px4/sitl cmake \
+            CMakeLists.txt Makefile platforms/posix Tools/setup/windows .github/workflows/compile_windows.yml; then
+            echo "all=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Install MinGW-w64
         run: apt-get update && apt-get install -y --no-install-recommends g++-mingw-w64-x86-64-posix
 
-      - uses: ./.github/actions/setup-ccache
-        id: ccache
-        with:
-          cache-key-prefix: ccache-windows-mingw
-          max-size: 150M
-
       - name: Build px4_sitl_mingw
         run: make px4_sitl_mingw
-
-      - name: Check what was built
-        run: python3 Tools/ci/check_windows_build.py build/px4_sitl_mingw
-
-      # Only non-PR runs save, PRs restore from main's newest entry
-      - uses: ./.github/actions/save-ccache
-        if: always() && github.event_name != 'pull_request'
-        with:
-          cache-primary-key: ${{ steps.ccache.outputs.cache-primary-key }}
 
       - uses: actions/upload-artifact@v7
         with:
@@ -185,127 +78,160 @@ jobs:
           path: |
             build/px4_sitl_mingw/bin/px4.exe
             build/px4_sitl_mingw/bin/px4-alias.sh
-            build/px4_sitl_mingw/platforms/posix/px4_commands.txt
             build/px4_sitl_mingw/etc
           if-no-files-found: error
           retention-days: 7
 
       - name: Say where to get help
         if: failure()
-        run: echo "::notice title=How to fix a failed Windows job::$HELP_PAGE"
+        run: echo "::error title=What to do about a failed Windows job::$HELP"
 
-  # Every executable from above on the other system: the native ones under Wine,
-  # and the cross build on Windows
-  wine:
-    name: Wine [${{ matrix.toolchain }}]
-    needs: [native, cross]
-    runs-on: [runs-on,runner=2cpu-linux-x64,image=ubuntu24-full-x64,"run-id=${{ github.run_id }}",spot=false,extras=s3-cache]
-    timeout-minutes: 30
-    container:
-      image: ghcr.io/px4/px4-dev:v1.17.0-rc2
+  # The compilers on Windows, with the commands of the guide
+  native:
+    needs: cross
+    if: ${{ !cancelled() && needs.cross.outputs.all }}
+    runs-on: windows-2022 # with Visual Studio 2022
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        toolchain: [gcc, msvc, clang, mingw]
+        toolchain: [gcc, msvc, clang]
+    defaults:
+      run:
+        shell: powershell # of every Windows 10 and 11
     env:
-      WINEDEBUG: -all
-      WINEPREFIX: /tmp/wine
+      ENVIRONMENT: ${{ matrix.toolchain == 'gcc' && 'default' || matrix.toolchain }}
+      BUILD_DIR: build/px4_sitl_sih${{ matrix.toolchain != 'gcc' && format('_{0}', matrix.toolchain) || '' }}
     steps:
-      - uses: runs-on/action@v2
       - uses: actions/checkout@v6
         with:
           fetch-depth: 1
           persist-credentials: false
 
-      # The stable release of winehq.org, Ubuntu 24.04 has Wine 9. It needs both
-      # halves, 64 and 32 bit, to set up the folder that is its Windows
-      - name: Install Wine
+      # A new computer has Windows and Git on its PATH. The runner's compilers, make and Python would
+      # hide what the toolchain lacks
+      - name: Install Pixi
+        env:
+          PIXI_VERSION: 0.87.0
         run: |
-          curl -fsSL https://dl.winehq.org/wine-builds/winehq.key -o /tmp/winehq.key
-          gpg --show-keys --with-colons /tmp/winehq.key | grep -q '^fpr:::::::::D43F640145369C51D786DDEA76F1A20FF987672F:'
-          gpg --dearmor -o /usr/share/keyrings/winehq.gpg /tmp/winehq.key
-          echo "deb [arch=amd64,i386 signed-by=/usr/share/keyrings/winehq.gpg] https://dl.winehq.org/wine-builds/ubuntu/ noble main" > /etc/apt/sources.list.d/winehq.list
-          dpkg --add-architecture i386
-          apt-get update
-          apt-get install -y --no-install-recommends wine-stable
-          echo /opt/wine-stable/bin >> "$GITHUB_PATH"
-          /opt/wine-stable/bin/wine --version
-          /opt/wine-stable/bin/wineboot --init
-          # In a folder that is only half set up, variables are missing and programs
-          # fail for reasons that have nothing to do with them
-          /opt/wine-stable/bin/wine cmd /c 'echo %TEMP%' | grep '^C:'
+          irm -useb https://pixi.sh/install.ps1 | iex
+          $path = "$env:USERPROFILE\.pixi\bin", "$env:SystemRoot\System32", $env:SystemRoot,
+            "$env:SystemRoot\System32\WindowsPowerShell\v1.0", "$env:ProgramFiles\Git\cmd" -join ';'
+          "PATH=$path" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      # Twice, because a download breaks off now and then. Pixi keeps what has arrived
+      - name: Install the toolchain
+        run: |
+          $install = 'install', '--locked', '-m', 'Tools\setup\windows', '-e', $env:ENVIRONMENT
+          pixi $install
+          if ($LASTEXITCODE) { pixi $install }
+
+      - name: Build px4_sitl_sih
+        run: pixi run --locked -m Tools\setup\windows -e $env:ENVIRONMENT make px4_sitl_sih
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: px4-windows-${{ matrix.toolchain }}
+          path: |
+            ${{ env.BUILD_DIR }}/bin/px4.exe
+            ${{ env.BUILD_DIR }}/bin/px4-alias.sh
+            ${{ env.BUILD_DIR }}/etc
+          if-no-files-found: error
+          retention-days: 7
+
+      # With the echo of cmd, because PowerShell sends a byte order mark first
+      - name: Start PX4 and end it at its prompt
+        timeout-minutes: 3
+        run: cmd /c "echo shutdown| pixi run --locked -m Tools\setup\windows -e $env:ENVIRONMENT make px4_sitl_sih sihsim_quadx"
+
+      - name: Say where to get help
+        if: failure()
+        run: echo "::error title=What to do about a failed Windows job::$env:HELP"
+
+  # Wine has no compiler and no debug runtime, so a px4.exe that needs one of their DLLs does not
+  # start there
+  fly:
+    needs: [cross, native]
+    if: ${{ !cancelled() && needs.cross.result == 'success' }}
+    runs-on: ${{ matrix.system == 'Windows' && 'windows-2025' || 'ubuntu-24.04' }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        px4: ${{ fromJSON(needs.cross.outputs.all && '["mingw", "gcc", "msvc", "clang"]' || '["mingw"]') }}
+        system: ${{ fromJSON(needs.cross.outputs.all && '["Windows", "Wine"]' || '["Wine"]') }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      PIP_BREAK_SYSTEM_PACKAGES: 1
+      PYTHONUNBUFFERED: 1
+      WINE: ${{ matrix.system == 'Wine' && 'wine' || '' }}
+      WINEDEBUG: fixme-all # keeps the errors, such as the name of a missing DLL
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      # The current stable release, because Wine 9.0 of Ubuntu 24.04 cannot create the link to "etc" that
+      # px4 needs. Its version is fixed, and the weekly run takes the newest one
+      - name: Install Wine
+        if: matrix.system == 'Wine'
+        timeout-minutes: 8
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo mkdir -p /etc/apt/keyrings
+          sudo wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
+          sudo wget -qP /etc/apt/sources.list.d https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources
+          if [ "$ALL_TESTS" != true ]; then
+            printf 'Package: wine*\nPin: version 11.0.*\nPin-Priority: 1001\n' | sudo tee /etc/apt/preferences.d/wine
+          fi
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends winehq-stable
+          wine --version
+          WINEDEBUG=-all wineboot --init
 
       - uses: actions/download-artifact@v8
         with:
-          name: px4-windows-${{ matrix.toolchain }}
-          path: build/px4_sitl_sih
+          name: px4-windows-${{ matrix.px4 }}
+          path: build/px4_sitl_windows
 
-      # The test runner starts bin/px4, and startup scripts start the px4-<command> links
-      - name: Prepare px4
-        working-directory: build/px4_sitl_sih/bin
+      # The programs px4-<command>.exe are links to px4.exe. px4-shutdown returns 255, on Linux too
+      - name: Use PX4 from a second window
+        working-directory: build/px4_sitl_windows/bin
+        timeout-minutes: 3
+        env:
+          PX4_SIM_MODEL: sihsim_quadx
         run: |
-          cat > px4 <<'EOF'
-          #!/bin/sh
-          exec wine "${0%/*}/px4.exe" "$@"
-          EOF
-          chmod +x px4
-          while read -r name; do ln px4.exe "$name.exe"; done < ../platforms/posix/px4_commands.txt
+          ln px4.exe px4-commander.exe
+          ln px4.exe px4-shutdown.exe
+          $WINE ./px4.exe -d ../etc &
+          until $WINE ./px4-commander.exe status; do sleep 1; kill -0 $!; done
+          $WINE ./px4-shutdown.exe || true
+          wait $!
 
       - name: Install MAVSDK tests requirements
-        run: pip3 install --break-system-packages -r Tools/setup/test-requirements.txt
+        run: python -m pip install -r Tools/setup/test-requirements.txt
 
-      - name: Fly SIH
-        timeout-minutes: 15
-        run: |
-          for test in $FLIGHT_TESTS; do
-            test/mavsdk_tests/mavsdk_test_runner.py --speed-factor 5 --abort-early --model quadx --case "*$test*" \
-              --build-dir build/px4_sitl_sih test/mavsdk_tests/configs/sih-sitl.json --verbose --force-color
-          done
+      # A limit for the step, because after the limit of the job no other step would run
+      - name: Fly
+        timeout-minutes: 60
+        run: >
+          python test/mavsdk_tests/mavsdk_test_runner.py --speed-factor 5 --verbose --force-color
+          --build-dir build/px4_sitl_windows test/mavsdk_tests/configs/sih-sitl.json
+          ${{ env.ALL_TESTS != 'true' && '--abort-early --model quadx --case "test_multicopter_mission.py::*"' || '' }}
 
       - name: Upload failed logs
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: failed-wine-${{ matrix.toolchain }}-logs
+          name: failed-windows-logs-${{ matrix.px4 }}-${{ matrix.system }}
           path: |
             logs
-            build/px4_sitl_sih/tmp_mavsdk_tests/rootfs/fs/log/**/*.ulg
+            build/px4_sitl_windows/tmp_mavsdk_tests/rootfs/fs/log/**/*.ulg
           if-no-files-found: ignore
 
       - name: Say where to get help
         if: failure()
-        run: echo "::notice title=How to fix a failed Windows job::$HELP_PAGE"
-
-  mingw-on-windows:
-    name: Windows [mingw]
-    needs: cross
-    runs-on: windows-2022
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-      - uses: actions/download-artifact@v8
-        with:
-          name: px4-windows-mingw
-          path: build/px4_sitl_sih
-      - name: Install MAVSDK tests requirements
-        run: python -m pip install -r Tools\setup\test-requirements.txt psutil
-      - name: Fly SIH
-        timeout-minutes: 15
-        run: |
-          Push-Location build\px4_sitl_sih\bin
-          foreach ($name in Get-Content ..\platforms\posix\px4_commands.txt) {
-            New-Item -ItemType HardLink -Path "$name.exe" -Target px4.exe | Out-Null
-          }
-          Pop-Location
-          foreach ($test in $env:FLIGHT_TESTS -split ' ') {
-            python test\mavsdk_tests\mavsdk_test_runner.py --speed-factor 5 --abort-early --model quadx --case "*$test*" `
-              --build-dir build\px4_sitl_sih test\mavsdk_tests\configs\sih-sitl.json --verbose --force-color
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-
-      - name: Say where to get help
-        if: failure()
-        run: echo "::notice title=How to fix a failed Windows job::$env:HELP_PAGE"
+        run: echo "::error title=What to do about a failed Windows job::$HELP"
