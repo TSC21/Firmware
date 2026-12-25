@@ -1,0 +1,65 @@
+name: Clock of GCC 15
+# Fork only. Does std::chrono of conda-forge's GCC for Windows count whole seconds without any code of PX4?
+on:
+  push:
+    branches:
+    - 'ci/flight-*'
+permissions:
+  contents: read
+jobs:
+  chrono:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1, submodules: false, persist-credentials: false}
+      - shell: bash
+        run: |
+          mkdir t && cat > t/t.cpp <<'CPP'
+          #include <chrono>
+          #include <cstdio>
+          #include <windows.h>
+          #ifdef _GLIBCXX_USE_CLOCK_MONOTONIC
+          const char *a = "yes";
+          #else
+          const char *a = "no";
+          #endif
+          #ifdef _GLIBCXX_USE_CLOCK_REALTIME
+          const char *b = "yes";
+          #else
+          const char *b = "no";
+          #endif
+          #ifdef _GLIBCXX_USE_GETTIMEOFDAY
+          const char *c = "yes";
+          #else
+          const char *c = "no";
+          #endif
+          int main() {
+            using namespace std::chrono;
+            printf("clock_gettime monotonic %s, realtime %s, gettimeofday %s\n", a, b, c);
+            for (int i = 0; i < 3; i++) {
+              auto s = steady_clock::now(); auto w = system_clock::now(); auto h = high_resolution_clock::now();
+              Sleep(50);
+              printf("after Sleep(50): steady %lld us, system %lld us, high_resolution %lld us\n",
+                (long long)duration_cast<microseconds>(steady_clock::now() - s).count(),
+                (long long)duration_cast<microseconds>(system_clock::now() - w).count(),
+                (long long)duration_cast<microseconds>(high_resolution_clock::now() - h).count());
+            }
+          }
+          CPP
+          sed -i 's/^          //' t/t.cpp
+      - shell: powershell
+        env: {PIXI_VERSION: 0.87.0}
+        run: |
+          irm -useb https://pixi.sh/install.ps1 | iex
+          "$env:USERPROFILE\.pixi\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - shell: powershell
+        run: |
+          pixi run --locked -m Tools\setup\windows x86_64-w64-mingw32-g++ -v
+          foreach ($o in '-O2', '-O2 -static') {
+            Write-Host "=== $o"
+            pixi run --locked -m Tools\setup\windows x86_64-w64-mingw32-g++ $o.Split(' ') t/t.cpp -o t/t.exe
+            pixi run --locked -m Tools\setup\windows t/t.exe
+          }
+          Write-Host '=== GCC of the runner image, for comparison'
+          & C:\mingw64\bin\g++.exe -dumpfullversion; & C:\mingw64\bin\g++.exe -O2 -static t/t.cpp -o t/r.exe; t\r.exe
