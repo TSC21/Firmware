@@ -105,12 +105,7 @@ PX4_POSIX_C_BEGIN
 int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)(void *), void *argument);
 int pthread_detach(pthread_t thread);
 int pthread_equal(pthread_t a, pthread_t b);
-#ifdef __cplusplus
-[[noreturn]]
-#else
-_Noreturn
-#endif
-void pthread_exit(void *result);
+PX4_POSIX_NO_RETURN void pthread_exit(void *result);
 int pthread_getcpuclockid(pthread_t thread, clockid_t *clock);
 int pthread_getschedparam(pthread_t thread, int *policy, struct sched_param *param);
 int pthread_join(pthread_t thread, void **result);
@@ -150,9 +145,15 @@ typedef struct px4_posix_cleanup {
 void px4_posix_cleanup_push(px4_posix_cleanup_t *entry, void (*routine)(void *), void *argument);
 void px4_posix_cleanup_pop(px4_posix_cleanup_t *entry, int execute);
 
+#if defined(_MSC_VER) && !defined(__clang__)
+#define PX4_POSIX_MAY_HIDE __pragma(warning(suppress : 4456)) // the entry of a push inside of another one
+#else
+#define PX4_POSIX_MAY_HIDE
+#endif
+
 #define pthread_cleanup_push(routine, argument) \
 	do { \
-		px4_posix_cleanup_t px4_posix_cleanup_entry; \
+		PX4_POSIX_MAY_HIDE px4_posix_cleanup_t px4_posix_cleanup_entry; \
 		px4_posix_cleanup_push(&px4_posix_cleanup_entry, routine, argument)
 #define pthread_cleanup_pop(execute) \
 	px4_posix_cleanup_pop(&px4_posix_cleanup_entry, execute); \
