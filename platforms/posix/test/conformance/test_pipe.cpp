@@ -11,6 +11,7 @@
 
 #include "conformance.h"
 #include "reference_gaps.h"
+#include "threads.h"
 
 #include <fcntl.h>
 #include <limits.h>
@@ -180,6 +181,39 @@ TEST(Pipe, WriteBlocksUntilThereIsRoom)
 
 	writer.join();
 	EXPECT_EQ(total, capacity + 100000);
+}
+
+TEST(Pipe, AReaderThatFindsNothingDoesNotHoldUpTheWriter)
+{
+	// GIVEN: a thread that asks an empty pipe for data over and over
+	const Pipe pipe;
+	EXPECT_EQ(fcntl(pipe.reader, F_SETFL, O_NONBLOCK), 0);
+	std::atomic<bool> stop{false};
+	std::atomic<int> received{0};
+	const conformance::Thread reader([&] {
+		char byte;
+
+		while (!stop)
+		{
+			received += read(pipe.reader, &byte, 1) == 1;
+		}
+	});
+
+	// WHEN: another one writes a byte each time that the pipe is empty again
+	const Stopwatch time;
+
+	for (int count = 1; count <= 100; count++) {
+		EXPECT_EQ(write(pipe.writer, "x", 1), 1);
+
+		while (received < count && time.seconds() < 20) {
+			std::this_thread::yield();
+		}
+	}
+
+	// THEN: it does not have to wait for a moment in which the reader does not look
+	EXPECT_LT(time.seconds(), 2);
+	EXPECT_EQ(received, 100);
+	stop = true;
 }
 
 TEST(Pipe, TransfersMegabytesInOrder)
