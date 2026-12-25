@@ -130,8 +130,9 @@ def take_off_and_hover(tester: AutopilotTester) -> None:
     tester.sleep_for(5)
 
 
-def imu_std(tester: AutopilotTester, unit: FailureUnit) -> List[float]:
-    """Per-axis standard deviation of the IMU data over IMU_WINDOW_S."""
+def imu_noise(tester: AutopilotTester, unit: FailureUnit) -> List[float]:
+    """Per-axis noise of the IMU data over IMU_WINDOW_S: the standard deviation of the change
+    from one sample to the next, which leaves out the slower motion of the vehicle."""
     samples = tester.record_scaled_imu(IMU_WINDOW_S)
     if unit == FailureUnit.SENSOR_GYRO:
         axes = [(s.angular_velocity_frd.forward_rad_s, s.angular_velocity_frd.right_rad_s,
@@ -139,7 +140,7 @@ def imu_std(tester: AutopilotTester, unit: FailureUnit) -> List[float]:
     else:
         axes = [(s.acceleration_frd.forward_m_s2, s.acceleration_frd.right_m_s2,
                  s.acceleration_frd.down_m_s2) for s in samples]
-    return [statistics.pstdev(axis) for axis in zip(*axes)]
+    return [statistics.pstdev([b - a for a, b in zip(axis, axis[1:])]) for axis in zip(*axes)]
 
 
 @pytest.mark.imu_failure_injection
@@ -155,14 +156,15 @@ def test_hold_altitude_through_imu_failure(tester: AutopilotTester, unit: Failur
     take_off_and_hover(tester)
     tester.start_checking_altitude(ALTITUDE_TOLERANCE_M)
 
-    healthy = imu_std(tester, unit)
+    healthy = imu_noise(tester, unit)
     tester.inject_failure(unit, FailureType.GARBAGE, IMU_INSTANCE)
-    noisy = imu_std(tester, unit)
+    noisy = imu_noise(tester, unit)
     tester.inject_failure(unit, FailureType.OK, IMU_INSTANCE)
-    cleared = imu_std(tester, unit)
+    cleared = imu_noise(tester, unit)
     for axis in range(3):
-        assert noisy[axis] > 2 * healthy[axis] > cleared[axis], \
-            "Axis {}: std healthy {:.4f}, noisy {:.4f}, cleared {:.4f}".format(
+        # Between the ratios with the default magnitudes: 1 without the noise, 2.8 with it for the gyro
+        assert noisy[axis] > 1.7 * healthy[axis] > cleared[axis], \
+            "Axis {}: noise healthy {:.4f}, noisy {:.4f}, cleared {:.4f}".format(
                 axis, healthy[axis], noisy[axis], cleared[axis])
 
     tester.inject_failure(unit, FailureType.WRONG, IMU_INSTANCE)
