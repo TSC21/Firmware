@@ -1,0 +1,219 @@
+name: PX4 build loop
+
+# Fork only. A runner that builds every new commit of ci/build-msvc-feed, see Tools/ci/probe/loop.py.
+
+on:
+  push:
+    branches: ['ci/build-msvc-loop']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PX4_SBOM_DISABLE: 1
+  CCACHE_MAXSIZE: 900M
+
+jobs:
+  loop:
+    name: loop-${{ matrix.lane }}
+    runs-on: windows-2022
+    timeout-minutes: 350
+    strategy: {fail-fast: false, matrix: {lane: [cl, clang-cl, clang-gnu]}}
+    env:
+      TOOLCHAIN: ${{ fromJSON('{"gcc":"default","cl":"msvc","clang-cl":"clang","clang-gnu":"clang"}')[matrix.lane] }}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - uses: actions/cache@v5
+        with:
+          path: |
+            Tools/setup/windows/.pixi
+            ~/AppData/Local/ccache
+          key: px4-loop-${{ matrix.lane }}-${{ hashFiles('Tools/setup/windows/pixi.lock') }}-${{ github.run_id }}
+          restore-keys: px4-loop-${{ matrix.lane }}-${{ hashFiles('Tools/setup/windows/pixi.lock') }}-
+      - name: Pixi and the toolchain
+        shell: cmd
+        run: |
+          mkdir Tools\setup\windows\.pixi\bin 2> nul
+          curl --fail --location --silent --show-error --retry 3 --output %RUNNER_TEMP%\pixi.zip https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-x86_64-pc-windows-msvc.zip || exit /b 1
+          tar -xf %RUNNER_TEMP%\pixi.zip -C Tools\setup\windows\.pixi\bin || exit /b 1
+          Tools\setup\windows\.pixi\bin\pixi.exe install --locked --environment %TOOLCHAIN% --manifest-path Tools\setup\windows\pixi.toml
+      - name: Round 1
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 1 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-1", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 2
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 2 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-2", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 3
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 3 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-3", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 4
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 4 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-4", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 5
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 5 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-5", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 6
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 6 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-6", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 7
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 7 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-7", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 8
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 8 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-8", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 9
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 9 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-9", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 10
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 10 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-10", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 11
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 11 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-11", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 12
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 12 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-12", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 13
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 13 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-13", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 14
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 14 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-14", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 15
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 15 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-15", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 16
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 16 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-16", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 17
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 17 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-17", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 18
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 18 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-18", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 19
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 19 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-19", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 20
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 20 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-20", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 21
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 21 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-21", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 22
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 22 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-22", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 23
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 23 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-23", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 24
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 24 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-24", path: round, if-no-files-found: ignore, compression-level: 9}
+      - name: Round 25
+        shell: cmd
+        continue-on-error: true
+        run: python Tools\ci\probe\loop.py --round 25 --lane ${{ matrix.lane }} --feed ci/build-msvc-feed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "loop-${{ matrix.lane }}-25", path: round, if-no-files-found: ignore, compression-level: 9}
