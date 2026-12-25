@@ -152,6 +152,39 @@ TEST_F(Windows, NamesHaveTheFormOfWindowsToo)
 	}
 }
 
+TEST_F(Windows, ABackslashDoesNotLeadOutOfAFolder)
+{
+	// GIVEN: a program that looks for "/../" in the paths that it gets from outside, as PX4 does for files over MAVLink
+	EXPECT_EQ(mkdir(path("in").c_str(), 0755), 0);
+	EXPECT_EQ(mkdir(path("in/folder").c_str(), 0755), 0);
+	write_file(path("secret"), "x");
+	char before[PATH_MAX];
+	ASSERT_NE(getcwd(before, sizeof(before)), nullptr);
+	ASSERT_EQ(chdir(path("in").c_str()), 0);
+
+	for (std::string start : {std::string("./"), std::string("/tmp/"), path("in/")}) {
+		for (const char *inside : {"..\\secret", "folder\\file", "folder/..\\..\\secret", "\\file", "folder\\"}) {
+			const std::string name = start + inside;
+			SCOPED_TRACE(name);
+
+			// WHEN: a path of POSIX has a backslash. THEN: it is part of a name, and Windows has no files with it
+			EXPECT_ERRNO(open(name.c_str(), O_RDONLY), ENOENT);
+			EXPECT_ERRNO(open(name.c_str(), O_CREAT | O_WRONLY, 0644), EILSEQ);
+			EXPECT_ERRNO(mkdir(name.c_str(), 0755), EILSEQ);
+			EXPECT_ERRNO(unlink(name.c_str()), ENOENT);
+			EXPECT_ERRNO(rename("folder", name.c_str()), EILSEQ);
+			EXPECT_EQ(opendir(name.c_str()), nullptr);
+		}
+	}
+
+	// THEN: a link does not get such a target either
+	EXPECT_ERRNO(symlink("..\\secret", "link"), EILSEQ);
+	EXPECT_EQ(chdir(before), 0);
+	EXPECT_EQ(names_in(path("in")), std::vector<std::string> {"folder"});
+	EXPECT_EQ(names_in(path("in/folder")), std::vector<std::string>());
+	EXPECT_EQ(read_file(path("secret")), "x");
+}
+
 TEST_F(Windows, DevicesHaveNamesToo)
 {
 	// THEN: the console is a device, and a serial port that is not there is none
