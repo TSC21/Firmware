@@ -145,8 +145,11 @@ public:
 
 	void wake_all(const void *object)
 	{
-		while (Sleeper *sleeper = find(object)) {
+		// Goes through the list once. It may hold what a stopped thread has left half done, see Locked
+		for (Sleeper *sleeper = find(object); sleeper;) {
+			Sleeper *next = find(object, sleeper);
 			wake(*sleeper).bell.ring();
+			sleeper = next;
 		}
 	}
 
