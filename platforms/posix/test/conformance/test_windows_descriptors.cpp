@@ -165,7 +165,7 @@ public:
 		std::string line = "\"" + conformance::program() + "\" --child " + child;
 		PROCESS_INFORMATION process{};
 
-		if (!CreateProcessA(nullptr, &line[0], nullptr, nullptr, FALSE, EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, &start.StartupInfo,
+		if (!CreateProcessA(nullptr, line.data(), nullptr, nullptr, FALSE, EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, &start.StartupInfo,
 				    &process)) {
 			ADD_FAILURE() << "error " << GetLastError() << " of " << line;
 			return -1;
@@ -244,7 +244,7 @@ DWORD run_detached(const std::string &child)
 	PROCESS_INFORMATION process{};
 	DWORD code = STILL_ACTIVE;
 
-	if (!CreateProcessA(nullptr, &line[0], nullptr, nullptr, FALSE, DETACHED_PROCESS, nullptr, nullptr, &start, &process)) {
+	if (!CreateProcessA(nullptr, line.data(), nullptr, nullptr, FALSE, DETACHED_PROCESS, nullptr, nullptr, &start, &process)) {
 		ADD_FAILURE() << "error " << GetLastError() << " of " << line;
 		return code;
 	}
@@ -262,7 +262,7 @@ void say(const std::string &text) { EXPECT_EQ(write(STDOUT_FILENO, text.data(), 
 std::string typed(size_t size = 256)
 {
 	std::string text(size, '\0');
-	const ssize_t length = read(STDIN_FILENO, &text[0], size);
+	const ssize_t length = read(STDIN_FILENO, text.data(), size);
 	text.resize(length > 0 ? length : 0);
 	return text;
 }
@@ -740,7 +740,7 @@ TEST_F(WineInput, CanBeAPipeOfTheHost)
 	STARTUPINFOA start{};
 	start.cb = sizeof(start);
 	PROCESS_INFORMATION process{};
-	ASSERT_TRUE(CreateProcessA("Z:\\bin\\sh", &line[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &start, &process)) << GetLastError();
+	ASSERT_TRUE(CreateProcessA("Z:\\bin\\sh", line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &start, &process)) << GetLastError();
 
 	// WHEN: the program has waited for the line and has read it
 	const Stopwatch time;
