@@ -1,0 +1,60 @@
+name: Old Windows guides
+
+# Fork only. Follows the Cygwin pages of the developer guide word for word, and tries current versions of the same tools.
+
+on:
+  push:
+    branches: ['ci/old-guides-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    name: maintenance page, scripts
+    runs-on: windows-2022
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - name: Clone in Git Bash, as printed
+        shell: bash
+        run: |
+          cd /c/
+          git clone https://github.com/PX4/windows-toolchain PX4
+          ls /c/PX4/toolchain /c/PX4/toolchain/install-all-components.bat || true
+      - name: install-all-components.bat, from its own folder as after a double click
+        shell: cmd
+        working-directory: C:\PX4\toolchain\scripts
+        run: |
+          call install-all-components.bat
+          echo exit code %ERRORLEVEL%
+          exit /b 0
+      - name: What is there now
+        if: always()
+        shell: bash
+        run: |
+          set +e +o pipefail
+          grep -n -i -E 'not found|error|unable|fail' /c/PX4/toolchain/cygwin64/cygwin_setup_ouput.log | head -40 || true
+          tail -n 40 /c/PX4/toolchain/cygwin64/cygwin_setup_ouput.log | cut -c1-200
+          tail -n 60 /c/PX4/toolchain/cygwin64/var/log/setup.log | cut -c1-200
+          for p in cmake gcc ninja python3 python2 pip3 pip2 git astyle; do echo "$p: $(ls /c/PX4/toolchain/cygwin64/bin/$p* 2>/dev/null | head -3 | tr '\n' ' ')"; done
+          for d in cygwin64/bin gcc-arm jdk apache-ant genromfs; do echo "$d: $(ls /c/PX4/toolchain/$d 2>/dev/null | wc -l) entries"; done
+          ls -la /c/PX4/toolchain/genromfs /c/PX4/toolchain/apache-ant /c/PX4/toolchain/jdk | head -40
+          du -sh /c/PX4
+      - name: Console part of the page
+        shell: cmd
+        run: |
+          if not exist C:\PX4\home mkdir C:\PX4\home
+          set TOOLS=%CD%
+          call C:\PX4\toolchain\scripts\setup-environment.bat x
+          for /f %%i in ('cygpath -u %TOOLS%') do set og=%%i/og
+          bash --login %og%/page.sh main px4_fmu-v5x_default px4_fmu-v6x_default
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: scripts, path: 'C:\og', if-no-files-found: ignore}
+
