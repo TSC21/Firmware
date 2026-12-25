@@ -103,6 +103,7 @@
 #define LACKS_EMPTY_NEEDLE          // memmem() does not find a sequence without bytes
 #define LACKS_EPIPE_WITHOUT_READER  // sending succeeds although the peer has shut down its receiving side
 #define LACKS_EXACT_GUARD_SIZE      // pthread_attr_getguardsize() returns the size rounded to pages
+#define LACKS_EMPTY_READS           // read() of 0 bytes takes a datagram
 #define LACKS_FCNTL_EINVAL          // an unknown command for a pipe fails with EBADF
 #define LACKS_FILENO_EBADF          // fileno() leaves errno alone for a stream without a descriptor
 #define LACKS_FOPEN_CLOEXEC         // the letter e in the mode of fopen() is ignored

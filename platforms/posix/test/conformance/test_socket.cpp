@@ -404,6 +404,23 @@ TEST(Datagram, PeekLeavesTheData)
 	EXPECT_ERRNO(recv(pair.second, &data, 1, MSG_DONTWAIT), {EAGAIN, EWOULDBLOCK});
 }
 
+TEST(Datagram, AReadOfNoBytesTakesNothing)
+{
+	const conformance::UdpPair pair;
+	char data[4];
+
+	// WHEN: nothing is there. THEN: read() returns at once
+	EXPECT_EQ(read(pair.second, data, 0), 0);
+#ifndef LACKS_EMPTY_READS
+
+	// WHEN: a datagram is there. THEN: it stays
+	EXPECT_EQ(send(pair.first, "abc", 3, 0), 3);
+	EXPECT_EQ(wait_for(pair.second, POLLIN), POLLIN);
+	EXPECT_EQ(read(pair.second, data, 0), 0);
+	EXPECT_EQ(receive(pair.second, 4), "abc");
+#endif
+}
+
 TEST(Datagram, NothingToReceiveIsAnErrorForNonBlockingCalls)
 {
 	const conformance::UdpPair pair;
