@@ -331,7 +331,7 @@ struct hostent *px4_posix_gethostbyname(const char *name)
 		host_error = HOST_NOT_FOUND;
 		return nullptr;
 
-	case WSATRY_AGAIN: // LCOV_EXCL_START -- the answer comes from a name server
+	case WSATRY_AGAIN:
 		host_error = TRY_AGAIN;
 		return nullptr;
 
@@ -342,7 +342,7 @@ struct hostent *px4_posix_gethostbyname(const char *name)
 	default:
 		host_error = NO_RECOVERY;
 		return nullptr;
-	} // LCOV_EXCL_STOP
+	}
 }
 
 struct hostent *px4_posix_gethostent(void)

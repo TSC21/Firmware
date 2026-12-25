@@ -75,7 +75,7 @@ const InterfaceAddress *ipv4_address(const Interface &interface)
 		}
 	}
 
-	return nullptr; // LCOV_EXCL_LINE -- depends on the interfaces of the computer
+	return nullptr;
 }
 
 struct sockaddr generic(const Address &address)

@@ -57,11 +57,9 @@ namespace
  * By default the C runtime ends the program when it gets an argument that it does not accept. In POSIX
  * that is an error like others (learn.microsoft.com/en-us/cpp/c-runtime-library/parameter-validation).
  */
-// LCOV_EXCL_START -- msvcrt.dll, with which the coverage is measured, never calls it
 void ignore_invalid_parameter(const wchar_t *, const wchar_t *, const wchar_t *, unsigned int, uintptr_t)
 {
 }
-// LCOV_EXCL_STOP
 
 /** False in a library. What belongs to the process is not PX4's then, but that of the program around it. */
 bool is_program()

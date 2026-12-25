@@ -251,7 +251,7 @@ void end_operation(HANDLE handle, OVERLAPPED &operation)
 
 	// Takes microseconds. The event does not help: something else may have set it
 	while (!HasOverlappedIoCompleted(&operation)) {
-		SwitchToThread(); // LCOV_EXCL_LINE -- mostly it has ended already
+		SwitchToThread(); // mostly it has ended already
 	}
 }
 
@@ -332,7 +332,7 @@ int wait_for_any(Watch *watches, size_t count, const Deadline &deadline, Restart
 		}
 
 		if (ready == 0 && result == WAIT_BROKEN) {
-			return fail_windows(); // LCOV_EXCL_LINE -- the console that the thread waits for is gone
+			return fail_windows(); // the console that the thread waits for is gone
 		}
 	}
 

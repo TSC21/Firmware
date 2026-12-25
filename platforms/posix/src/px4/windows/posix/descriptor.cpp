@@ -197,8 +197,8 @@ int occupy_slot(const Object &object, int lowest)
 		const HANDLE handle = handle_for_slot(object.runtime_handle());
 
 		if (!handle) {
-			fd = fail_windows(); // LCOV_EXCL_LINE -- Windows has no handles left
-			break; // LCOV_EXCL_LINE -- the same
+			fd = fail_windows(); // Windows has no handles left
+			break;
 		}
 
 		fd = _open_osfhandle(reinterpret_cast<intptr_t>(handle), mode);
@@ -306,7 +306,7 @@ Object *Table::share(int fd)
 	ReleaseSRWLockShared(&_lock);
 
 	if (!object) {
-		errno = EBADF; // LCOV_EXCL_LINE -- only if another thread closes the descriptor at this moment
+		errno = EBADF; // another thread has closed the descriptor
 	}
 
 	return object;
@@ -318,7 +318,7 @@ void Table::claim(int fd)
 	AcquireSRWLockExclusive(&_lock);
 
 	while (_entries[fd].claimed) {
-		SleepConditionVariableSRW(&_claim_ended, &_lock, INFINITE, 0); // LCOV_EXCL_LINE -- only if two threads meet here
+		SleepConditionVariableSRW(&_claim_ended, &_lock, INFINITE, 0); // another thread changes it
 	}
 
 	_entries[fd].claimed = true;
@@ -734,7 +734,7 @@ int px4_posix_ioctl(int fd, unsigned long request, void *argument)
 		const off_t position = lseek(fd, 0, SEEK_CUR);
 
 		if (position < 0 || fstat(fd, &status) != 0) {
-			return -1; // LCOV_EXCL_LINE -- the file was on a network drive that is gone
+			return -1; // the file was on a network drive that is gone
 		}
 
 		if (!S_ISREG(status.st_mode)) {

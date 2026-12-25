@@ -200,7 +200,7 @@ int ConsoleDevice::prepare_output()
 	const HANDLE output = open(L"CONOUT$");
 
 	if (output == INVALID_HANDLE_VALUE) {
-		return fail(ENXIO); // LCOV_EXCL_LINE -- the console is gone
+		return fail(ENXIO); // the console is gone
 	}
 
 	GetConsoleMode(output, &_first_output_mode);
@@ -228,7 +228,7 @@ int ConsoleDevice::prepare_input()
 	const HANDLE input = open(L"CONIN$");
 
 	if (input == INVALID_HANDLE_VALUE) {
-		return fail(ENXIO); // LCOV_EXCL_LINE -- the console is gone
+		return fail(ENXIO); // the console is gone
 	}
 
 	GetConsoleMode(input, &_first_input_mode);
@@ -269,7 +269,7 @@ int ConsoleDevice::set_attributes(const struct termios &attributes)
 	constexpr tcflag_t LOCAL_FLAGS = ISIG | ICANON | ECHO | ECHOE | ECHOK | ECHONL | NOFLSH;
 
 	if (prepare_input() != 0 || prepare_output() != 0) {
-		return -1; // LCOV_EXCL_LINE -- the console is gone
+		return -1; // the console is gone
 	}
 
 	const Lock lock(_input_lock);
@@ -339,7 +339,7 @@ ssize_t ConsoleDevice::print(const std::string &text)
 
 		if (!WriteConsoleW(_output, wide.data() + done, static_cast<DWORD>(std::min<size_t>(wide.size() - done, 8192)), &written, nullptr)
 		    || !written) {
-			return fail(EIO); // LCOV_EXCL_LINE -- the console is gone
+			return fail(EIO); // the console is gone
 		}
 
 		done += written;
@@ -579,7 +579,7 @@ void ConsoleDevice::take_events()
 		INPUT_RECORD records[32];
 
 		if (!ReadConsoleInputW(_input, records, std::min<DWORD>(count, 32), &count)) {
-			break; // LCOV_EXCL_LINE -- the console is gone
+			break; // the console is gone
 		}
 
 		for (DWORD i = 0; i < count; ++i) {
@@ -681,7 +681,7 @@ public:
 		}
 
 		if (_device.prepare_input() != 0) {
-			return -1; // LCOV_EXCL_LINE -- the console is gone
+			return -1; // the console is gone
 		}
 
 		*static_cast<int *>(argument) = static_cast<int>(std::min<size_t>(_device.available_bytes(), INT_MAX));
@@ -701,7 +701,7 @@ public:
 	{
 		if (input) {
 			if (_device.prepare_input() != 0) {
-				return -1; // LCOV_EXCL_LINE -- the console is gone
+				return -1; // the console is gone
 			}
 
 			_device.discard_input();
@@ -727,7 +727,7 @@ public:
 		CONSOLE_SCREEN_BUFFER_INFO information;
 
 		if (_device.prepare_output() != 0 || !GetConsoleScreenBufferInfo(_device.output(), &information)) {
-			return fail(ENOTTY); // LCOV_EXCL_LINE -- the console is gone
+			return fail(ENOTTY); // the console is gone
 		}
 
 		size = {};
@@ -739,7 +739,7 @@ public:
 	int set_size(const struct winsize &size) override
 	{
 		if (_device.prepare_output() != 0) {
-			return -1; // LCOV_EXCL_LINE -- the console is gone
+			return -1; // the console is gone
 		}
 
 		// The window must never be larger than the buffer behind it
@@ -823,8 +823,8 @@ Object *adopt_console(HANDLE handle, int flags)
 	}
 
 	if (!DuplicateHandle(process, handle, process, &duplicate, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
-		fail_windows(); // LCOV_EXCL_LINE -- Windows has no handles left
-		return nullptr; // LCOV_EXCL_LINE -- the same
+		fail_windows(); // Windows has no handles left
+		return nullptr;
 	}
 
 	if (!GetNumberOfConsoleInputEvents(handle, &mode)) {

@@ -210,7 +210,7 @@ bool UnixSocket::connect_pair(UnixSocket &first, UnixSocket &second)
 {
 	if (!create_pipe(first._reader, second._writer, first.is_datagram())
 	    || !create_pipe(second._reader, first._writer, first.is_datagram())) {
-		return false; // LCOV_EXCL_LINE -- Windows has no handles left
+		return false; // Windows has no handles left
 	}
 
 	first._state = State::connected;
@@ -249,7 +249,7 @@ int UnixSocket::bind(const sockaddr *address, unsigned int length)
 	DWORD written;
 
 	if (!WriteFile(file.get(), content.data(), static_cast<DWORD>(content.size()), &written, nullptr)) {
-		return fail_windows(); // LCOV_EXCL_LINE -- the disk is full
+		return fail_windows(); // the disk is full
 	}
 
 	_pipes = pipes;
@@ -262,18 +262,18 @@ bool UnixSocket::offer_pipes(bool is_first)
 {
 	const HANDLE writer = create_pipe_server((_pipes + L"-to-client").c_str(), false, false, is_first);
 
-	if (writer == INVALID_HANDLE_VALUE) { // LCOV_EXCL_START -- Windows has no handles left
+	if (writer == INVALID_HANDLE_VALUE) { // Windows has no handles left
 		fail_windows();
 		return false;
-	} // LCOV_EXCL_STOP
+	}
 
 	const HANDLE reader = create_pipe_server((_pipes + L"-to-server").c_str(), true, false, is_first);
 
-	if (reader == INVALID_HANDLE_VALUE) { // LCOV_EXCL_START -- as above
+	if (reader == INVALID_HANDLE_VALUE) {
 		fail_windows();
 		CloseHandle(writer);
 		return false;
-	} // LCOV_EXCL_STOP
+	}
 
 	_writer.open(writer);
 	_reader.open(reader);
@@ -297,7 +297,7 @@ int UnixSocket::listen(int)
 	}
 
 	if (!offer_pipes(true)) {
-		return -1; // LCOV_EXCL_LINE -- Windows has no handles left
+		return -1; // Windows has no handles left
 	}
 
 	_state = State::listening;
@@ -346,11 +346,11 @@ Socket *UnixSocket::accept(Address &peer)
 	socket->_own = _own;
 	socket->_state = State::connected;
 
-	if (!offer_pipes(false)) { // LCOV_EXCL_START -- Windows has no handles left. The client stays for the next call
+	if (!offer_pipes(false)) { // Windows has no handles left. The client stays for the next call
 		_reader.open(socket->_reader.take());
 		_writer.open(socket->_writer.take());
 		return nullptr;
-	} // LCOV_EXCL_STOP
+	}
 
 	copy_name(socket->_peer, peer);
 	return socket.release();
@@ -406,7 +406,7 @@ int UnixSocket::open_pipes()
 	}
 
 	if (writer != INVALID_HANDLE_VALUE) {
-		CloseHandle(writer); // LCOV_EXCL_LINE -- the server has ended between the two pipes
+		CloseHandle(writer); // the server has ended between the two pipes
 	}
 
 	if (error == ERROR_PIPE_BUSY) {
@@ -643,7 +643,7 @@ bool create_unix_socket_pair(int type, int open_flags, Socket *sockets[2])
 	Owner second(new UnixSocket(type, open_flags), discard);
 
 	if (!UnixSocket::connect_pair(*first, *second)) {
-		return false; // LCOV_EXCL_LINE -- Windows has no handles left
+		return false; // Windows has no handles left
 	}
 
 	sockets[0] = first.release();

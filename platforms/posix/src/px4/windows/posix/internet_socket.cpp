@@ -248,7 +248,6 @@ InternetSocket::~InternetSocket()
 	ReleaseSRWLockExclusive(&_list_lock);
 }
 
-// LCOV_EXCL_START -- runs after the coverage has been written
 /** Closes every socket and keeps the locks, so that no thread is in a call of Winsock from now on. */
 void InternetSocket::stop_all()
 {
@@ -259,7 +258,6 @@ void InternetSocket::stop_all()
 		closesocket(socket->_socket);
 	}
 }
-// LCOV_EXCL_STOP
 
 /** Refuses an address that Winsock would misread. */
 int InternetSocket::check_address(const sockaddr *address, unsigned int length) const
@@ -353,7 +351,7 @@ int InternetSocket::listen(int backlog)
 	const Use use(*this);
 
 	if (::listen(_socket, std::max(backlog, 1)) != 0) {
-		return WSAGetLastError() == WSAEINVAL ? fail(EDESTADDRREQ) : fail_winsock(); // LCOV_EXCL_LINE -- Wine gives it an address
+		return WSAGetLastError() == WSAEINVAL ? fail(EDESTADDRREQ) : fail_winsock(); // WSAEINVAL: it has no address. Wine gives it one
 	}
 
 	_state = State::listening;
@@ -442,7 +440,7 @@ int InternetSocket::connect(const sockaddr *address, unsigned int length)
 	}
 
 	if (is_stream()) {
-		_state = State::connected; // LCOV_EXCL_LINE -- a non-blocking connection takes a moment, even to the own computer
+		_state = State::connected; // rare: even a connection to the same computer takes a moment
 	}
 
 	return 0;
@@ -459,9 +457,9 @@ int InternetSocket::leave_peer()
 		return 0;
 	}
 
-	nobody.ss_family = static_cast<ADDRESS_FAMILY>(domain); // LCOV_EXCL_START -- not under Wine, where the coverage is measured
+	nobody.ss_family = static_cast<ADDRESS_FAMILY>(domain); // for Winsock
 	return ::connect(_socket, reinterpret_cast<const sockaddr *>(&nobody), size) == 0 ? 0 : fail_winsock();
-} // LCOV_EXCL_STOP
+}
 
 /** Finds out whether a connection that was started is there or has failed. */
 void InternetSocket::settle_connection()
@@ -522,7 +520,7 @@ int InternetSocket::own_address(Address &address)
 
 	if (getsockname(_socket, address.get(), &length) != 0) {
 		if (WSAGetLastError() != WSAEINVAL) {
-			return fail_winsock(); // LCOV_EXCL_LINE -- only if another thread closes the socket at this moment
+			return fail_winsock(); // another thread has closed the socket
 		}
 
 		// The socket has no address yet. In POSIX that is no error
@@ -579,7 +577,7 @@ ssize_t InternetSocket::receive(void *buffer, size_t count, int receive_flags, A
 
 		case WSAECONNRESET:
 			if (!is_stream()) {
-				continue; // LCOV_EXCL_LINE -- an earlier datagram found no receiver, which concerns nobody. Not under Wine
+				continue; // an earlier datagram found no receiver. POSIX does not report that here
 			}
 
 			return _reset_reported.exchange(true) ? 0 : fail(ECONNRESET);
@@ -587,7 +585,7 @@ ssize_t InternetSocket::receive(void *buffer, size_t count, int receive_flags, A
 		case WSAEWOULDBLOCK:
 			return fail((receive_flags & MSG_OOB) ? EINVAL : EAGAIN); // nobody waits for urgent data in recv()
 
-		case WSAESHUTDOWN: // LCOV_EXCL_START -- not under Wine, where the coverage is measured
+		case WSAESHUTDOWN:
 			return 0;
 
 		case WSAECONNABORTED:
@@ -595,8 +593,6 @@ ssize_t InternetSocket::receive(void *buffer, size_t count, int receive_flags, A
 
 		case WSAEINVAL: // the socket has no address yet, or MSG_OOB found nothing
 			return fail((receive_flags & MSG_OOB) ? EINVAL : is_stream() ? ENOTCONN : EAGAIN);
-
-		// LCOV_EXCL_STOP
 
 		default:
 			return fail_windows(error);
@@ -656,7 +652,7 @@ int InternetSocket::shutdown(int how)
 	// Winsock is not told about the end of receiving: it would reset the connection when the peer
 	// sends more, while in POSIX the peer does not notice anything
 	if (how != SHUT_RD && ::shutdown(_socket, SD_SEND) != 0) {
-		return fail_winsock(); // LCOV_EXCL_LINE -- the peer resets the connection at this moment
+		return fail_winsock(); // the peer has reset the connection
 	}
 
 	_sending_ended = _sending_ended || how != SHUT_RD;
@@ -813,7 +809,7 @@ DWORD InternetSocket::watch(Waiter &waiter, short events)
 			changes |= FD_WRITE;
 
 		} else {
-			look_again = 5; // LCOV_EXCL_LINE -- the last send that succeeded has filled the last byte
+			look_again = 5; // the last send that succeeded may have filled the last byte
 		}
 	}
 
@@ -869,7 +865,7 @@ void end_winsock()
 	}
 }
 
-void stop_internet_sockets() { InternetSocket::stop_all(); } // LCOV_EXCL_LINE -- see there
+void stop_internet_sockets() { InternetSocket::stop_all(); }
 
 Socket *create_internet_socket(int domain, int type, int protocol, int open_flags)
 {
