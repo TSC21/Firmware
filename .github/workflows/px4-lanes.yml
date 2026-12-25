@@ -1,0 +1,46 @@
+name: unit test of the file transfer
+
+# Fork only, pushed by tools/win-build with LANES. PX4's own `make tests` for src/modules/mavlink/MavlinkFtpPathTest.cpp,
+# on Linux and with the GCC of the guide on Windows.
+
+on:
+  push:
+    branches: ['ci/build-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PX4_SBOM_DISABLE: 1
+
+jobs:
+  linux:
+    name: linux
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 0, persist-credentials: false}
+      - run: git config --system --add safe.directory '*' && make tests TESTFILTER=MavlinkFtp
+      - if: always()
+        run: tail -80 build/px4_sitl_test/Testing/Temporary/LastTest.log
+  windows:
+    name: windows
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 0, persist-credentials: false}
+      - name: Setup of the guide
+        shell: cmd
+        run: powershell -ExecutionPolicy Bypass -c "irm -useb https://pixi.sh/install.ps1 | iex" && "%USERPROFILE%\.pixi\bin\pixi" install --locked -e default -m Tools\setup\windows
+      - shell: cmd
+        run: '"%USERPROFILE%\.pixi\bin\pixi" run -e default -m Tools\setup\windows make tests TESTFILTER=MavlinkFtp'
+      - if: always()
+        shell: bash
+        run: tail -80 build/px4_sitl_test/Testing/Temporary/LastTest.log
