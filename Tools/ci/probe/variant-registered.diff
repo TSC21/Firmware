@@ -1,0 +1,21 @@
+diff --git a/src/modules/mavlink/mavlink_receiver.cpp b/src/modules/mavlink/mavlink_receiver.cpp
+index e6df8789332..9f7a66a3e60 100644
+--- a/src/modules/mavlink/mavlink_receiver.cpp
++++ b/src/modules/mavlink/mavlink_receiver.cpp
+@@ -4269,6 +4269,8 @@ MavlinkReceiver::run()
+ 							_mavlink.setProtocolVersion(2);
+ 						}
+ 
++						update_rx_stats(msg, true); // before the message is answered: an answer goes to known components only
++
+ 						switch (_mavlink.get_mode()) {
+ 						case Mavlink::MAVLINK_MODE::MAVLINK_MODE_GIMBAL:
+ 							handle_messages_in_gimbal_mode(msg);
+@@ -4280,7 +4282,6 @@ MavlinkReceiver::run()
+ 						}
+ 
+ 						_mavlink.set_has_received_messages(true); // Received first message, unlock wait to transmit '-w' command-line flag
+-						update_rx_stats(msg, true);
+ 
+ 						if (_message_statistics_enabled) {
+ 							update_message_statistics(msg);
