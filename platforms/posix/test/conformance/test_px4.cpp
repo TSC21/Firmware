@@ -673,6 +673,171 @@ TEST_F(Daemon, EndsTheCommandOfAClientThatIsGone)
 	EXPECT_EQ(ask(folder(), "count 1").first, "line 0 of count 1\n");
 }
 
+static volatile sig_atomic_t shell_should_exit;
+
+/**
+ * The shell that px4 runs in its main thread (pxh.cpp), with the handler for Ctrl+C of main.cpp. The command
+ * "interrupt" stands for the terminal. Its signal is for the process, and the main thread is the one that handles it.
+ */
+CHILD(px4_shell)
+{
+	struct sigaction action {};
+	action.sa_handler = [](int) {
+		if (!shell_should_exit) {
+			fputs("\nPX4 Exiting...\n", stdout);
+			fflush(stdout);
+			shell_should_exit = 1;
+		}
+	};
+	action.sa_flags = 0; // not SA_RESTART!
+	sigaction(SIGINT, &action, nullptr);
+	static pthread_t main_thread;
+	main_thread = pthread_self();
+	fputs("pxh> ", stdout);
+	std::string line;
+
+	while (!shell_should_exit) {
+		fflush(stdout);
+		const int c = getchar();
+
+		if (c == '\n') {
+			printf("<%s>\npxh> ", line.c_str());
+
+			if (line == "interrupt") {
+				std::thread([] {
+					while (true)
+					{
+						std::this_thread::sleep_for(std::chrono::milliseconds(100));
+						pthread_kill(main_thread, SIGINT);
+					}
+				}).detach();
+			}
+
+			line.clear();
+
+		} else if (c != EOF) {
+			line += static_cast<char>(c);
+		}
+	}
+
+	fputs(feof(stdin) ? "at the end of the input" : "while waiting", stdout);
+	return 0;
+}
+
+/** What a program prints until its end. If that does not come within 10 s, its input ends instead. */
+static std::string output_of(conformance::PipedChild &child)
+{
+	std::atomic<bool> ended{false};
+	const Stopwatch time;
+	Thread guard([&] {
+		while (!ended && time.seconds() < 10)
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		}
+
+		child.to_child.reset();
+	});
+	std::string output;
+
+	while (const char c = child.hear()) {
+		output += c;
+	}
+
+	ended = true;
+	return output;
+}
+
+TEST(Shell, CtrlCEndsTheWaitForAKey)
+{
+	// GIVEN: a shell that waits for the next key after a command
+	conformance::PipedChild shell("px4_shell");
+
+	for (char c : std::string("status\ninterrupt\n")) {
+		shell.say(c);
+	}
+
+	// WHEN: Ctrl+C is pressed
+	// THEN: the main thread leaves getchar() and ends the program
+	EXPECT_EQ(output_of(shell), "pxh> <status>\npxh> <interrupt>\npxh> \nPX4 Exiting...\nwhile waiting");
+	EXPECT_EQ(conformance::exit_code(shell.finish()), 0);
+}
+
+/**
+ * The end of px4: "shutdown" calls exit() in a thread of a work queue (shutdown.cpp) after some milliseconds. The main
+ * thread waits for a key, and the modules go on with what they do.
+ */
+CHILD(px4_shutdown)
+{
+	static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+	static pthread_cond_t condition = PTHREAD_COND_INITIALIZER;
+	static const conformance::UdpPair *const link = new conformance::UdpPair;
+	static int delay;
+	delay = std::stoi(args.at(0));
+	void (*const modules[])() {
+		[] {
+			pthread_mutex_lock(&mutex);
+
+			while (true)
+			{
+				pthread_cond_wait(&condition, &mutex);
+			}
+		},
+		[] {
+			char message[280];
+
+			while (true)
+			{
+				(void)!recv(link->first, message, sizeof(message), 0);
+			}
+		},
+		[] { while (true) { poll(nullptr, 0, 1); } },
+		[] { while (true) { usleep(100); } },
+		[] {
+			while (true)
+			{
+				volatile char *const memory = static_cast<char *>(malloc(1000));
+				*memory = 1; // without this the compiler may leave out the loop
+				free(const_cast<char *>(memory));
+			}
+		},
+		[] {
+			std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+			printf("Shutting down");
+			exit(0);
+		},
+	};
+
+	for (const auto module : modules) {
+		std::thread(module).detach();
+	}
+
+#ifdef LACKS_EXIT_DURING_INPUT
+	char key;
+
+	while (read(STDIN_FILENO, &key, 1) > 0) {}
+
+#else
+
+	while (getchar() != EOF) {}
+
+#endif
+	_exit(1);
+}
+
+TEST(Shutdown, CanComeFromAnyThread)
+{
+	for (int i = 0; i < 20 && !testing::Test::HasFailure(); i++) {
+		// GIVEN: a px4 with all its threads
+		conformance::PipedChild px4("px4_shutdown", {std::to_string(i % 10)});
+
+		// THEN: none of them holds up its end
+		EXPECT_EQ(output_of(px4), "Shutting down");
+		const int status = px4.finish();
+		EXPECT_TRUE(WIFEXITED(status)) << "signal " << WTERMSIG(status);
+		EXPECT_EQ(WEXITSTATUS(status), 0);
+	}
+}
+
 TEST(MavlinkLink, CanBeStoppedAndStartedAgain)
 {
 	// GIVEN: a port for the vehicle, and a ground station that is not there yet

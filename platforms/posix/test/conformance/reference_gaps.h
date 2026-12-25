@@ -146,6 +146,8 @@
 
 #if defined(__GLIBC__) && !__GLIBC_PREREQ(2, 38)
 #define LACKS_STRLCPY
+#else
+#define LACKS_EXIT_DURING_INPUT       // exit() waits for a thread in getchar(), and px4 goes on after "shutdown"
 #endif
 
 // The filter of Docker answers some system calls with EPERM before Linux looks at their arguments
