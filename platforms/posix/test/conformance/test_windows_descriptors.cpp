@@ -637,6 +637,52 @@ TEST_F(WineInput, CanBeAPipeOfTheHost)
 	EXPECT_EQ(conformance::read_file(path("result")), "0") << "is the line of the first check that failed";
 }
 
+TEST(WindowsDescriptor, CloseEndsTheCallsOfOtherThreads)
+{
+	// GIVEN: descriptors on which a call waits. POSIX leaves open what close() does to it, and Linux lets it wait
+	conformance::Pipe empty, full, target;
+	conformance::TcpPair tcp;
+	conformance::UnixPair local;
+	Fd listener = conformance::listening_socket();
+	conformance::fill(full.writer);
+	EXPECT_EQ(fcntl(full.writer, F_SETFL, 0), 0);
+	const auto read_byte = [](int fd) { char data; return static_cast<int>(read(fd, &data, 1)); };
+	const auto write_byte = [](int fd) { return static_cast<int>(write(fd, "x", 1)); };
+	const auto accept_one = [](int fd) { return accept(fd, nullptr, nullptr); };
+
+	struct {
+		const char *name;
+		Fd &fd;
+		int (*call)(int fd);
+	} cases[] {{"read() of a pipe", empty.reader, read_byte}, {"write() to a pipe", full.writer, write_byte},
+		{"read() of TCP", tcp.first, read_byte}, {"read() of AF_UNIX", local.first, read_byte}, {"accept()", listener, accept_one}
+	};
+
+	for (auto &c : cases) {
+		std::atomic<int> error{0};
+		conformance::Thread caller([&error, call = c.call, fd = static_cast<int>(c.fd)] { error = call(fd) == -1 ? errno : -1; });
+		usleep(50000);
+
+		// WHEN: another thread closes it
+		const Stopwatch time;
+		c.fd.reset();
+		caller.join();
+
+		// THEN: the call says that at once
+		EXPECT_EQ(error, EBADF) << c.name;
+		EXPECT_LT(time.seconds(), 5) << c.name;
+	}
+
+	// WHEN: dup2() puts another file in the place of the descriptor
+	std::atomic<int> error{0};
+	conformance::Thread caller([&] { error = read_byte(target.reader) == -1 ? errno : -1; });
+	usleep(50000);
+	const Fd null{open("/dev/null", O_RDONLY)};
+	EXPECT_EQ(dup2(null, target.reader), static_cast<int>(target.reader));
+	caller.join();
+	EXPECT_EQ(error, EBADF);
+}
+
 TEST(WindowsDescriptor, TheLastNumberIsThatOfTheRuntime)
 {
 	// THEN: msvcrt.dll has 2048 numbers and the Universal C Runtime 8192
