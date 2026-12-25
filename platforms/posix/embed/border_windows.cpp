@@ -76,6 +76,13 @@ std::vector<pthread_t> get_threads()
 	return threads;
 }
 
+std::string get_name(pthread_t thread)
+{
+	char name[64] {}; // on other systems a name ends after 15 characters
+	pthread_getname_np(thread, name, sizeof(name));
+	return name;
+}
+
 /** PX4 ends, the program goes on: exit(), abort() or a signal that nobody handles */
 [[noreturn]] void end_px4(void *, int status)
 {
@@ -154,9 +161,7 @@ int running_threads(const char *without)
 	int count = 0;
 
 	for (const pthread_t thread : get_threads()) {
-		char name[16] {};
-		pthread_getname_np(thread, name, sizeof(name));
-		count += !pthread_equal(thread, pthread_self()) && (without == nullptr || strncmp(name, without, strlen(without)) != 0);
+		count += !pthread_equal(thread, pthread_self()) && (without == nullptr || get_name(thread).rfind(without, 0) != 0);
 	}
 
 	return count;
@@ -167,9 +172,7 @@ std::string running_thread_names()
 	std::string names;
 
 	for (const pthread_t thread : get_threads()) {
-		char name[16] {};
-		pthread_getname_np(thread, name, sizeof(name));
-		names += names.empty() ? name : (std::string{", "} + name);
+		names += (names.empty() ? "" : ", ") + get_name(thread);
 	}
 
 	return names;
@@ -180,10 +183,7 @@ bool cancel_threads(const std::string &name)
 	bool is_running = false;
 
 	for (const pthread_t thread : get_threads()) {
-		char present_name[16] {};
-
-		if (pthread_getname_np(thread, present_name, sizeof(present_name)) == 0
-		    && strncmp(present_name, name.c_str(), std::min<size_t>(name.size(), sizeof(present_name) - 1)) == 0) {
+		if (get_name(thread).rfind(name, 0) == 0) {
 			pthread_cancel(thread);
 			is_running = true;
 		}
