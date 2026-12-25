@@ -75,7 +75,7 @@ private:
 	SRWLOCK _position = SRWLOCK_INIT; ///< held while something uses or moves the position of the handle
 };
 
-// The layer locks bytes so far behind the end of any file that nobody reads or writes there. See lock.cpp
+// The layer locks bytes so far behind the end of any file that nobody reads or writes there. See file_lock.cpp
 
 constexpr off_t kRecords = off_t{1} << 62; ///< where the locks of fcntl() begin
 constexpr off_t kGuard = kRecords - 1;     ///< for every operation on those

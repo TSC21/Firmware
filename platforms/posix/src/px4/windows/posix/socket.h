@@ -156,7 +156,7 @@ void stop_internet_sockets();
 Socket *create_unix_socket(int type, int open_flags);
 bool create_unix_socket_pair(int type, int open_flags, Socket *sockets[2]);
 
-/** The requests SIOCGIF... of ioctl(), which work on any socket. In interface.cpp. */
+/** The requests SIOCGIF... of ioctl(), which work on any socket. In net_interface.cpp. */
 int interface_ioctl(unsigned long request, void *argument);
 
 } // namespace px4_posix

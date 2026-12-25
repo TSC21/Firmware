@@ -31,7 +31,7 @@
  *
  ****************************************************************************/
 /**
- * @file interface.cpp
+ * @file net_interface.cpp
  *
  * <net/if.h>, <ifaddrs.h> and the requests SIOCGIF... of ioctl(). All of them take the names from
  * list_interfaces(), so a name that one function returns is known to the others.

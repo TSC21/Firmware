@@ -31,7 +31,7 @@
  *
  ****************************************************************************/
 /**
- * @file database.cpp
+ * @file netdb_files.cpp
  *
  * The older functions of <netdb.h>: gethostbyname(), and the lists of hosts, networks, protocols and
  * services. Windows has these lists too, as files in System32\drivers\etc with the form of those that

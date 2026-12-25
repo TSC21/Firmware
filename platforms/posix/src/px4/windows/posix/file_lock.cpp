@@ -32,7 +32,7 @@
  ****************************************************************************/
 
 /**
- * @file lock.cpp
+ * @file file_lock.cpp
  *
  * Locks on files: the record locks of fcntl() and lockf(), and flock().
  *
