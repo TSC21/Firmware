@@ -1,0 +1,55 @@
+name: Old Windows guides
+
+# Fork only. Follows the Cygwin pages of the developer guide word for word, and tries current versions of the same tools.
+
+on:
+  push:
+    branches: ['ci/old-guides-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  behind:
+    name: behind ${{ matrix.target }}
+    runs-on: windows-2022
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [px4_sitl_default, px4_fmu-v5x_default, px4_fmu-v6x_default]
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - name: What the releases offer
+        shell: bash
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          gh api repos/PX4/PX4-windows-toolchain/releases --jq '.[]|[.tag_name,.published_at,"files: \(.assets|length)"]|@tsv'
+      - name: Download the installer (v0.9, the newest release that has one)
+        shell: bash
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: time gh release download v0.9 -R PX4/PX4-windows-toolchain -p '*.msi' -O /c/Toolchain.msi && ls -la /c/Toolchain.msi && sha256sum /c/Toolchain.msi
+      - name: Install
+        shell: pwsh
+        run: |
+          $t = Measure-Command { $script:p = Start-Process -Wait -PassThru msiexec -ArgumentList '/I C:\Toolchain.msi /quiet /qn /norestart /log C:\install.log' }
+          "exit code $($p.ExitCode), $([int]$t.TotalSeconds) s"
+          Get-ChildItem C:\PX4, C:\PX4\toolchain | Select-Object FullName
+          if ($p.ExitCode -ne 0) { Get-Content C:\install.log -Tail 60; exit 1 }
+      - name: Console part of the page
+        shell: cmd
+        run: |
+          if not exist C:\PX4\home mkdir C:\PX4\home
+          set TOOLS=%CD%
+          call C:\PX4\toolchain\scripts\setup-environment.bat x
+          for /f %%i in ('cygpath -u %TOOLS%') do set og=%%i/og
+          bash --login %og%/behind.sh ${{ matrix.target }}
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: 'behind-${{ matrix.target }}', path: 'C:\og', if-no-files-found: ignore}
+
