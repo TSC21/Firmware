@@ -467,6 +467,10 @@ TEST_F(Process, CanBeAskedToStop)
 	PipedChild child("stops_on_request");
 	EXPECT_EQ(child.hear(), '!');
 
+	if (applies(conformance::limits::signals_to_others)) {
+		EXPECT_ERRNO(kill(child.pid, SIGUSR1), EINVAL);
+	}
+
 	// WHEN: another process sends SIGTERM
 	EXPECT_EQ(kill(child.pid, SIGTERM), 0);
 	const char first = child.hear();
@@ -477,7 +481,6 @@ TEST_F(Process, CanBeAskedToStop)
 		EXPECT_EQ(first, 0);
 		EXPECT_TRUE(WIFSIGNALED(status));
 		EXPECT_EQ(WTERMSIG(status), SIGTERM);
-		EXPECT_ERRNO(kill(getppid(), SIGUSR1), EINVAL);
 
 	} else {
 		// THEN: its handler decides

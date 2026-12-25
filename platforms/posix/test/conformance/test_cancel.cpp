@@ -494,6 +494,51 @@ TEST(Cancel, RunsHandlersInReverseOrderAndThenDestructors)
 	EXPECT_EQ(pthread_key_delete(key), 0);
 }
 
+TEST(Cancel, CanComeBeforeTheThreadHasBegun)
+{
+	// WHEN: threads are cancelled as soon as they exist, half of them detached like those of the px4 server
+	cleanups = 0;
+	static std::atomic<int> begun;
+	begun = 0;
+	constexpr int kThreads = 1000;
+
+	for (int i = 0; i < kThreads; i++) {
+		pthread_t thread;
+		ASSERT_EQ(pthread_create(&thread, nullptr, [](void *argument) {
+			begun++;
+			pthread_cleanup_push(count_cleanup, nullptr);
+
+			while (true) {
+				usleep(1000);
+			}
+
+			pthread_cleanup_pop(0);
+			return argument;
+		}, nullptr), 0);
+
+		if (i % 2 == 0) {
+			EXPECT_EQ(pthread_detach(thread), 0);
+			EXPECT_EQ(pthread_cancel(thread), 0);
+			continue;
+		}
+
+		void *result = nullptr;
+		EXPECT_EQ(pthread_cancel(thread), 0);
+		EXPECT_EQ(pthread_join(thread, &result), 0);
+		EXPECT_EQ(result, PTHREAD_CANCELED);
+	}
+
+	// THEN: each has begun and has run its handler, because it ends only in a function that is a cancellation point
+	const Stopwatch time;
+
+	while (cleanups < kThreads && time.seconds() < 20) {
+		usleep(1000);
+	}
+
+	EXPECT_EQ(begun, kThreads);
+	EXPECT_EQ(cleanups, kThreads);
+}
+
 TEST(Cancel, AThreadThatHasEndedIsNoError)
 {
 	const Cancellable thread([](void *argument) { return argument; }, &state);

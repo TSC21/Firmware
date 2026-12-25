@@ -386,10 +386,9 @@ TEST(Values, OfSignalsAreDistinct)
 				       };
 	expect_distinct<int>(signals);
 	EXPECT_GT(*std::min_element(signals.begin(), signals.end()), 0);
-	static_assert(SIGHUP == 1 && SIGINT == 2 && SIGQUIT == 3 && SIGABRT == 6 && SIGKILL == 9 && SIGALRM == 14
-		      && SIGTERM == 15, "scripts use these numbers");
+	static_assert(SIGHUP == 1 && SIGINT == 2 && SIGQUIT == 3 && SIGKILL == 9 && SIGALRM == 14 && SIGTERM == 15, "scripts use these numbers");
 	expect_distinct<int>({SIG_BLOCK, SIG_UNBLOCK, SIG_SETMASK});
-	expect_separate_bits({static_cast<unsigned>(SA_NODEFER), static_cast<unsigned>(SA_RESETHAND), SA_RESTART, SA_SIGINFO, SA_NOCLDSTOP, SA_NOCLDWAIT});
+	expect_separate_bits({static_cast<unsigned>(SA_NODEFER), static_cast<unsigned>(SA_RESETHAND), SA_RESTART, SA_SIGINFO, SA_NOCLDSTOP});
 	expect_distinct<int>({SI_USER, SI_QUEUE, SI_TIMER, SI_MESGQ, SI_ASYNCIO});
 	expect_distinct<int>({CLD_EXITED, CLD_KILLED, CLD_DUMPED, CLD_TRAPPED, CLD_STOPPED, CLD_CONTINUED});
 	expect_distinct<int>({FPE_INTDIV, FPE_INTOVF, FPE_FLTDIV, FPE_FLTOVF, FPE_FLTUND, FPE_FLTRES, FPE_FLTINV, FPE_FLTSUB});

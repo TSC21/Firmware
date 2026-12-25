@@ -137,6 +137,7 @@ ABSENT(tcsetpgrp, (0, 0), "Windows has no job control");
 ABSENT(alarm, (0u), "Windows sends no signals: use timer_create() or a thread");
 ABSENT(sigaltstack, (nullptr, nullptr), "a handler runs on the stack of its thread");
 ABSENT_CONSTANT(SA_ONSTACK, "a handler runs on the stack of its thread");
+ABSENT_CONSTANT(SA_NOCLDWAIT, "Windows sends no SIGCHLD");
 
 ABSENT(mkfifo, (constant, 0), "NTFS has no pipes with a name: use a socket with a name");
 ABSENT(mkfifoat, (0, constant, 0), "NTFS has no pipes with a name: use a socket with a name");
