@@ -826,7 +826,7 @@ TEST_F(File, AnUnlinkedFileLivesUntilItIsClosed)
 	EXPECT_EQ(content_of(second), "older");
 	struct stat status {};
 	EXPECT_EQ(fstat(second, &status), 0);
-	EXPECT_EQ(status.st_nlink, 0u);
+	EXPECT_EQ(status.st_nlink, applies(conformance::limits::unlinked_files) ? 1u : 0u);
 	first.reset();
 	EXPECT_EQ(content_of(second), "older");
 	EXPECT_EQ(read_file(name), "new");

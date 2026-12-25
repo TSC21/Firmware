@@ -179,8 +179,15 @@ TEST_F(Mapping, StaysAfterTheFileIsGone)
 {
 	write_pages(path("data"));
 	const Map map(kPage, PROT_READ, MAP_SHARED, Fd{open(path("data").c_str(), O_RDONLY)});
-	EXPECT_EQ(unlink(path("data").c_str()), 0) << strerror(errno);
-	EXPECT_FALSE(conformance::exists(path("data")));
+
+	if (applies(conformance::limits::mapped_files)) {
+		EXPECT_ERRNO(unlink(path("data").c_str()), EBUSY);
+
+	} else {
+		EXPECT_EQ(unlink(path("data").c_str()), 0) << strerror(errno);
+		EXPECT_FALSE(conformance::exists(path("data")));
+	}
+
 	EXPECT_EQ(map.data[0], 'a');
 }
 

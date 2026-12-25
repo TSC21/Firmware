@@ -169,6 +169,9 @@ struct Child {
 	Child(const char *name, ChildFunction function);
 };
 
+/** The major version of Wine, or 0 anywhere else. */
+int wine_version();
+
 /** The path of this program, to start it again. */
 const std::string &program();
 

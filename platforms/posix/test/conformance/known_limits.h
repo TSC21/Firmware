@@ -46,8 +46,8 @@
 namespace conformance
 {
 
-/** Where a limit applies: always, only with the C++ runtime of Microsoft (MSVC, clang-cl), or only under Wine 9. */
-enum class Where { Windows, MicrosoftRuntime, Wine9 };
+/** Where a limit applies: always, only with the C++ runtime of Microsoft (MSVC, clang-cl), or only under Wine. */
+enum class Where { Windows, MicrosoftRuntime, Wine, Wine9 };
 
 struct Limit {
 	const char *interfaces;
@@ -142,6 +142,18 @@ constexpr Limit ownership{
 	"chown(), fchown(), lchown() and fchownat()",
 	"succeed only for the present owner and group",
 	"Windows identifies owners by security identifiers, not by numbers"};
+
+constexpr Limit mapped_files{
+	"unlink() of a file that is mapped",
+	"fails with EBUSY",
+	"Wine keeps a file as long as it is mapped, unlike Windows",
+	Where::Wine};
+
+constexpr Limit unlinked_files{
+	"fstat() of an open file whose name has been removed",
+	"reports one name in st_nlink instead of none",
+	"Wine 9 does not count it, unlike Windows and later versions of Wine",
+	Where::Wine9};
 
 constexpr Limit foreign_address{
 	"bind() with the address of another machine",

@@ -116,14 +116,6 @@ testing::AssertionResult Outcome::failed_with(std::initializer_list<int> expecte
 namespace
 {
 
-/** Wine tells its version with a function that Windows does not have. */
-bool is_wine_9()
-{
-	void *const library = dlopen("ntdll.dll", RTLD_LAZY);
-	void *const symbol = library ? dlsym(library, "wine_get_version") : nullptr;
-	return symbol && strncmp(reinterpret_cast<const char *(*)()>(symbol)(), "9.", 2) == 0;
-}
-
 bool is_here(Where where)
 {
 #ifdef _MSC_VER
@@ -131,11 +123,30 @@ bool is_here(Where where)
 #else
 	constexpr bool microsoft_runtime = false;
 #endif
-	static const bool wine_9 = is_wine_9();
-	return where == Where::Windows || (where == Where::MicrosoftRuntime && microsoft_runtime) || (where == Where::Wine9 && wine_9);
+	static const int wine = wine_version();
+
+	switch (where) {
+	case Where::MicrosoftRuntime: return microsoft_runtime;
+
+	case Where::Wine: return wine != 0;
+
+	case Where::Wine9: return wine == 9;
+
+	case Where::Windows: break;
+	}
+
+	return true;
 }
 
 } // namespace
+
+int wine_version()
+{
+	// Wine tells its version with a function that Windows does not have
+	void *const library = dlopen("ntdll.dll", RTLD_LAZY);
+	void *const symbol = library ? dlsym(library, "wine_get_version") : nullptr;
+	return symbol ? atoi(reinterpret_cast<const char *(*)()>(symbol)()) : 0;
+}
 
 bool applies(const Limit &limit)
 {
@@ -155,6 +166,11 @@ bool applies(const Limit &limit)
 }
 
 #else
+
+int wine_version()
+{
+	return 0;
+}
 
 bool applies(const Limit &)
 {
