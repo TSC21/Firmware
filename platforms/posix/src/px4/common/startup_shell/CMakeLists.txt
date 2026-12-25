@@ -57,4 +57,6 @@ else()
 	target_link_libraries(px4_shell PUBLIC Threads::Threads)
 endif()
 
-px4_add_unit_gtest(SRC test/ShellTest.cpp COMPILE_FLAGS -DPX4_SOURCE_DIR="${PX4_SOURCE_DIR}" LINKLIBS px4_shell)
+px4_add_unit_gtest(SRC test/ShellTest.cpp
+	COMPILE_FLAGS -DPX4_SOURCE_DIR="${PX4_SOURCE_DIR}" $<$<CXX_COMPILER_ID:GNU>:-fno-check-new> # as above
+	LINKLIBS px4_shell)
