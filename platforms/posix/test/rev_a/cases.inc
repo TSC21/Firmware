@@ -1,0 +1,8 @@
+{"terminate", "main", 20}, {"terminate", "pthread", 20}, {"terminate", "stdthread", 20}, {"terminate", "sig-main", 20}, {"terminate", "sig-pthread", 20}, {"terminate", "sig-stdthread", 20},
+{"terminate", "sig-handler-main", 20}, {"terminate", "sig-handler-pthread", 20}, {"terminate", "sig-abrt-pthread", 20}, {"term3", "direct", 20}, {"term3", "thread", 20}, {"term3", "leaves", 20},
+{"noexcept2", "cancel-handler", 20}, {"noexcept2", "exit-handler", 20}, {"noexcept2", "destructor-handler", 20},
+{"host_throw", "", 20}, {"host_throw", "plain", 20}, {"host_timer", "", 20}, {"timer_overflow", "", 20}, {"cleanup", "", 20}, {"tls_order", "", 20},
+{"sigwait2", "", 60}, {"main_ends", "exit", 20}, {"main_ends", "timer", 20}, {"handler_cancel", "", 20}, {"handler_waits", "", 20},
+{"suspend", "", 20}, {"fiber", "", 20}, {"foreign", "", 60}, {"overflow", "", 20}, {"overflow", "handler", 20},
+{"exits", "last_pthread", 20}, {"exits", "last_cancelled", 20}, {"exits", "two_exits", 20}, {"exits", "exit_in_atexit", 20}, {"exits", "locals_at_exit", 20}, {"exits", "quick_exit", 20},
+{"timers", "", 60}, {"unload", "3000", 100}, {"ctrlc", "40", 280},

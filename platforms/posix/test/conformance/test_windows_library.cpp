@@ -329,6 +329,11 @@ TEST(WindowsLibrary, TheHostDecidesHowAFatalSignalEnds)
 
 CHILD(aborts_in_a_host)
 {
+	// GIVEN: a host with a function for faults, which programs of all compilers but GCC have. It would end the host
+	SetUnhandledExceptionFilter([](EXCEPTION_POINTERS *) -> LONG {
+		TerminateProcess(GetCurrentProcess(), 7);
+		return EXCEPTION_CONTINUE_SEARCH;
+	});
 	px4_posix_set_host(&host);
 	Thread([&] {
 		if (args[0] == "abort")

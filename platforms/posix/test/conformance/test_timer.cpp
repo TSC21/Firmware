@@ -43,6 +43,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <limits>
 #include <thread>
 
 #ifndef LACKS_TIMERS
@@ -386,6 +387,26 @@ TEST(Timer, ManyCanRunAtTheSameTime)
 	for (const auto &timer : timers) {
 		EXPECT_EQ(std::count(seen.begin(), seen.end(), timer.get()), 1);
 	}
+}
+
+TEST(Timer, AnIntervalCanBeLongerThanTheTimeThatIsLeft)
+{
+	// GIVEN: a timer that has expired once, and whose next time no clock can show
+	const Handler handler(SIGUSR1);
+	const Timer timer(SIGUSR1), other(SIGUSR2);
+	const itimerspec value{{std::numeric_limits<time_t>::max(), 0}, {0, 1000000}};
+	EXPECT_EQ(timer_settime(timer.id, 0, &value, nullptr), 0);
+
+	while (Handler::calls == 0) {
+		usleep(1000);
+	}
+
+	// WHEN: somebody sets another timer
+	other.set(100000);
+	usleep(20000);
+
+	// THEN: the first one does not expire again
+	EXPECT_EQ(Handler::calls, 1);
 }
 
 TEST(Timer, RefusesWhatMakesNoSense)
