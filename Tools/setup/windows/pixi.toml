@@ -5,6 +5,8 @@
 #   pixi run -m Tools\setup\windows powershell
 #   make px4_sitl_sih sihsim_quadx
 #
+# With "bash" instead of "powershell" the window takes the commands for Linux as the guide prints them.
+#
 # That is GCC. "pixi run -e msvc ..." and "pixi run -e clang ..." have Visual C++ and Clang, and need
 # an installed Visual Studio 2022 or its Build Tools. Every compiler has its own build folder.
 #
