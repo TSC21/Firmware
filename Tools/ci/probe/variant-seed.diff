@@ -1,0 +1,26 @@
+diff --git a/src/modules/simulation/sensor_baro_sim/SensorBaroSim.cpp b/src/modules/simulation/sensor_baro_sim/SensorBaroSim.cpp
+index be54d4e6a31..17146aa91fa 100644
+--- a/src/modules/simulation/sensor_baro_sim/SensorBaroSim.cpp
++++ b/src/modules/simulation/sensor_baro_sim/SensorBaroSim.cpp
+@@ -43,7 +43,7 @@ SensorBaroSim::SensorBaroSim() :
+ 	ModuleParams(nullptr),
+ 	ScheduledWorkItem(MODULE_NAME, px4::wq_configurations::hp_default)
+ {
+-	srand(1234); // initialize the random seed once before calling math::generate_wgn()
++	srand(getenv("NOISE_SEED") != nullptr ? atoi(getenv("NOISE_SEED")) : 1234); // initialize the random seed once before calling math::generate_wgn()
+ }
+ 
+ SensorBaroSim::~SensorBaroSim()
+diff --git a/src/modules/simulation/simulator_sih/sih.cpp b/src/modules/simulation/simulator_sih/sih.cpp
+index 96ff0b1cee9..34980e6c5ef 100644
+--- a/src/modules/simulation/simulator_sih/sih.cpp
++++ b/src/modules/simulation/simulator_sih/sih.cpp
+@@ -82,7 +82,7 @@ static constexpr hrt_abstime ORIENT_ALL_ROTATE = 10_s;	// then rotating for the
+ Sih::Sih() :
+ 	ModuleParams(nullptr)
+ {
+-	srand(1234); // initialize the random seed once before calling generate_wgn()
++	srand(getenv("NOISE_SEED") != nullptr ? atoi(getenv("NOISE_SEED")) : 1234); // initialize the random seed once before calling generate_wgn()
+ 
+ 	device::Device::DeviceId device_id{};
+ 	device_id.devid_s.bus_type = device::Device::DeviceBusType::DeviceBusType_SIMULATION;
