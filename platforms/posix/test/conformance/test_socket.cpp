@@ -1112,6 +1112,34 @@ TEST(Stream, ConnectingToAClosedPortIsRefused)
 	}
 }
 
+#ifndef LACKS_RECONNECTING
+TEST(Stream, AFailedConnectIsReportedOnce)
+{
+	// GIVEN: a socket whose connect() has failed, and nobody has asked for the error
+	const Fd client{socket(AF_INET, SOCK_STREAM, 0)};
+	set_nonblocking(client);
+	errno = 0;
+
+	if (connect_to(client, closed_port(SOCK_STREAM)) == -1 && errno == EINPROGRESS) {
+		wait_for(client, POLLOUT);
+
+		// THEN: the next call says so
+		EXPECT_ERRNO(connect_to(client, closed_port(SOCK_STREAM)), ECONNREFUSED);
+	}
+
+	// WHEN: it connects to a port where somebody listens. THEN: the old error is gone
+	const Fd listener = listening_socket();
+	errno = 0;
+
+	if (connect_to(client, address_of(listener)) == -1) {
+		EXPECT_EQ(errno, EINPROGRESS) << strerror(errno);
+	}
+
+	EXPECT_EQ(wait_for(client, POLLOUT), POLLOUT);
+	EXPECT_EQ(option(client, SOL_SOCKET, SO_ERROR), 0);
+}
+#endif
+
 TEST(Stream, ANonBlockingConnectFinishesInTheBackground)
 {
 	const Fd listener = listening_socket();
