@@ -72,6 +72,26 @@ bool is_program()
 	return module == GetModuleHandleW(nullptr);
 }
 
+/**
+ * Takes care of a standard stream that the program was started without.
+ *
+ * A parent that knows descriptors passes a list of them, see process.cpp. One that is not in it is closed, as after
+ * ">&-" in a shell, and its number is free. Another parent often has no streams that it could pass on, for example a
+ * service or a program with windows. If the numbers were free then too, px4 would print into the first files that it
+ * opens. So the null device takes the place of these streams.
+ */
+void replace_missing_stream(int fd)
+{
+	_close(fd);
+	STARTUPINFOW start{};
+	start.cb = sizeof(start);
+	GetStartupInfoW(&start);
+
+	if (start.cbReserved2 == 0) {
+		_open("NUL", _O_RDWR | _O_BINARY | _O_NOINHERIT); // gets this number, because it is the lowest free one
+	}
+}
+
 } // namespace
 
 void start_up()
@@ -92,7 +112,7 @@ void start_up()
 		const intptr_t handle = _get_osfhandle(fd);
 
 		if (handle == -2) {
-			_close(fd); // started without this stream. The number is free, as after close()
+			replace_missing_stream(fd);
 			continue;
 		}
 
