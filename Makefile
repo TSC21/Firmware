@@ -76,6 +76,9 @@ ARGS := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
 
 # Windows: the recipes need a POSIX shell and its tools, and "find" is another program there
 ifeq ($(OS),Windows_NT)
+    ifneq ($(word 2,$(CONDA_PREFIX)),)
+        $(error The toolchain does not work in a folder with spaces. Move PX4 to another one, for example C:\px4)
+    endif
     ifneq ($(shell sh -c "find Makefile"),Makefile)
         $(error No toolchain in this window. Run "pixi run -m Tools\setup\windows powershell", see https://docs.px4.io/main/en/dev_setup/dev_env_windows_native)
     endif

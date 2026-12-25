@@ -15,6 +15,9 @@
 # the same compiler, tools and Python packages until someone updates it on purpose. It is installed in
 # Tools\setup\windows\.pixi.
 #
+# The folder of PX4 must have no spaces: the package m2-filesystem writes it into the fstab of the
+# shell, where a space ends the entry, and then the shell does not find cmake.
+#
 # Update the lock with: pixi update -m Tools/setup/windows
 
 [workspace]
