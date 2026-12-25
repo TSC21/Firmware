@@ -112,25 +112,22 @@ endif()
 # Tests: ctest --test-dir build/px4_sitl_embed/platforms/posix/embed
 enable_testing()
 
-add_executable(px4_embed_host example/host.c)
+add_subdirectory(example)
+
 add_executable(px4_embed_test test/embed_test.cpp)
+target_include_directories(px4_embed_test PRIVATE ${CMAKE_BINARY_DIR}/mavlink/${CONFIG_MAVLINK_DIALECT})
+target_compile_options(px4_embed_test PRIVATE -Wno-address-of-packed-member -Wno-cast-align -Wno-double-promotion)
+target_link_libraries(px4_embed_test PRIVATE px4_embed)
+add_dependencies(px4_embed_test mavlink_c_generate)
+
 add_executable(px4_embed_border_test test/border_test.cpp)
+target_link_libraries(px4_embed_border_test PRIVATE ${CMAKE_DL_LIBS})
 
 if(WIN32)
-	# The example is a program like any other, without the POSIX layer and the options of PX4
-	set_target_properties(px4_embed_host PROPERTIES COMPILE_OPTIONS "" COMPILE_DEFINITIONS "" INCLUDE_DIRECTORIES "" LINK_LIBRARIES "")
-	target_link_libraries(px4_embed_test PRIVATE pthread)
+	target_link_libraries(px4_embed_test PRIVATE pthread) # the POSIX layer
 	target_link_libraries(px4_embed_border_test PRIVATE pthread)
 endif()
 
-foreach(program px4_embed_host px4_embed_test)
-	target_include_directories(${program} PRIVATE ${CMAKE_BINARY_DIR}/mavlink/${CONFIG_MAVLINK_DIALECT})
-	target_compile_options(${program} PRIVATE -Wno-address-of-packed-member -Wno-cast-align -Wno-double-promotion)
-	target_link_libraries(${program} PRIVATE px4_embed m)
-	add_dependencies(${program} mavlink_c_generate)
-endforeach()
-
-target_link_libraries(px4_embed_border_test PRIVATE ${CMAKE_DL_LIBS})
 add_library(px4_embed_border_guest MODULE ${border} test/border_guest.cpp)
 
 if(WIN32)
