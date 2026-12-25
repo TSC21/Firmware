@@ -1,0 +1,148 @@
+name: Facts for the final pages
+
+# Fork only. LANES=final-facts.yml EXTRA="own_simulator.py longest.py" tools/win-build tech-writer-final COMMIT gcc
+# folder:    does PX4 build in a directory of 50 characters, on a computer as it comes (no long paths)?
+# simulator: docs/en/simulation/index.md#custom_simulator on Windows, two vehicles, px4-<command>, make px4_sitl none_iris
+# crash:     the table of failed jobs, from the line of a crash to the line of the source. COMMIT has a crash on purpose
+
+on:
+  push:
+    branches: ['ci/build-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PX4_SBOM_DISABLE: 1
+
+jobs:
+  folder:
+    name: folder-${{ matrix.toolchain }}-${{ matrix.target }}
+    if: ${{ !contains(github.ref_name, 'crash') }}
+    runs-on: windows-2022
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {toolchain: gcc, target: px4_sitl_sih}
+          - {toolchain: gcc, target: px4_sitl_default}
+          - {toolchain: msvc, target: px4_sitl_default}
+          - {toolchain: clang, target: px4_sitl_default}
+    defaults:
+      run:
+        shell: powershell
+    env:
+      FOLDER: C:\Users\firstname.lastname\projects\PX4-Autopilot
+      SUFFIX: ${{ matrix.toolchain != 'gcc' && format('_{0}', matrix.toolchain) || '' }}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - name: A computer as it comes, and the clone of the guide
+        run: |
+          "the directory has $($env:FOLDER.Length) characters"
+          reg.exe add HKLM\SYSTEM\CurrentControlSet\Control\FileSystem /v LongPathsEnabled /t REG_DWORD /d 0 /f
+          git config --system --unset-all core.longpaths
+          "core.longpaths: '$(git config --get core.longpaths)'"
+          New-Item -ItemType Directory -Force (Split-Path $env:FOLDER) | Out-Null
+          $ErrorActionPreference = 'Continue'
+          git clone --quiet https://github.com/$env:GITHUB_REPOSITORY.git --branch $env:GITHUB_REF_NAME --recursive $env:FOLDER
+          "RESULT $(if ($LASTEXITCODE) { 'FAIL' } else { 'PASS' }) git clone --recursive"
+          irm -useb https://pixi.sh/install.ps1 | iex
+          "$env:USERPROFILE\.pixi\bin" | Add-Content $env:GITHUB_PATH
+          exit 0
+      - name: Build
+        run: |
+          cd $env:FOLDER
+          $select = if ('${{ matrix.toolchain }}' -eq 'gcc') { @() } else { '-e', '${{ matrix.toolchain }}' }
+          pixi run @select -m Tools\setup\windows powershell -NoLogo -Command 'make ${{ matrix.target }}' > $env:RUNNER_TEMP\build.log 2>&1
+          $code = $LASTEXITCODE
+          Get-Content $env:RUNNER_TEMP\build.log -Tail 12
+          $px4 = Test-Path "build\${{ matrix.target }}$env:SUFFIX\bin\px4.exe"
+          "RESULT $(if ($code -eq 0 -and $px4) { 'PASS' } else { 'FAIL' }) make ${{ matrix.target }} with ${{ matrix.toolchain }} in a directory of $($env:FOLDER.Length) characters, exit $code"
+          if ($code) { exit $code }
+      - name: Start it
+        run: |
+          cd $env:FOLDER
+          $bin = "$env:FOLDER\build\${{ matrix.target }}$env:SUFFIX\bin"
+          $env:PX4_SIM_MODEL = 'sihsim_quadx'
+          Start-Process "$bin\px4.exe" -WindowStyle Hidden
+          for ($i = 0; $i -lt 60 -and "$answer" -notmatch 'check: OK'; $i++) { Start-Sleep 1; $answer = & "$bin\px4-commander.exe" check 2>&1 | Out-String }
+          & "$bin\px4-shutdown.exe" | Out-Null
+          "RESULT $(if ("$answer" -match 'check: OK') { 'PASS' } else { 'FAIL' }) px4.exe is ready to fly there"
+          exit 0
+      - name: The longest paths and commands
+        if: always()
+        run: python -I Tools\ci\probe\longest.py $env:FOLDER
+
+  simulator:
+    if: ${{ !contains(github.ref_name, 'crash') }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - run: |
+          irm -useb https://pixi.sh/install.ps1 | iex
+          "$env:USERPROFILE\.pixi\bin" | Add-Content $env:GITHUB_PATH
+          python -m pip install --quiet pymavlink
+      - run: pixi run -m Tools\setup\windows powershell -NoLogo -Command 'make px4_sitl'
+      - name: The simulator starts px4.exe -d for both vehicles
+        run: python Tools\ci\probe\own_simulator.py build\px4_sitl_default\bin
+      - name: make px4_sitl none_iris, typed by the user
+        run: |
+          Start-Process pixi 'run -m Tools\setup\windows powershell -NoLogo -Command "make px4_sitl none_iris"'
+          python Tools\ci\probe\own_simulator.py build\px4_sitl_default\bin --first-is-running
+
+  crash:
+    if: contains(github.ref_name, 'crash')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false, submodules: false}
+      - name: The compiler and Wine of the page
+        run: |
+          sudo dpkg --add-architecture i386; sudo mkdir -p /etc/apt/keyrings
+          sudo wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
+          sudo wget -qP /etc/apt/sources.list.d https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources
+          sudo apt-get update -qq; sudo apt-get install -y -qq g++-mingw-w64-x86-64-posix ninja-build winehq-stable > /dev/null
+          pip install --break-system-packages -q -r Tools/setup/requirements.txt; wine --version; WINEDEBUG=-all wineboot --init
+      - run: make px4_sitl_mingw > build.log 2>&1 || { tail -40 build.log; exit 1; }
+      - name: A crash with Wine, and its line in the source
+        run: |
+          PX4_SIM_MODEL=sihsim_quadx timeout 60 wine build/px4_sitl_mingw/bin/px4.exe -d > px4.log 2>&1 || echo "exit $?"
+          tail -12 px4.log
+          line=$(grep -m1 -a "Segmentation fault: exception" px4.log); echo "RESULT INFO $line"
+          number=$(sed 's/.*+0x//' <<< "$line" | tr -dc 0-9a-f)
+          where=$(x86_64-w64-mingw32-addr2line -e build/px4_sitl_mingw/bin/px4.exe $(printf %x $((0x140000000 + 0x$number)))); echo "RESULT INFO $where"
+          grep -q navigator_main.cpp <<< "$where" && echo "RESULT PASS the command of the page finds the line" || { echo "RESULT FAIL"; exit 1; }
+      - uses: actions/upload-artifact@v7
+        with: {name: crash, path: "build/px4_sitl_mingw/bin/px4.exe\nbuild/px4_sitl_mingw/bin/px4-alias.sh\nbuild/px4_sitl_mingw/etc", retention-days: 2}
+
+  crash-windows:
+    needs: crash
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: crash, path: up}
+      - run: |
+          cd up\bin
+          $env:PX4_SIM_MODEL = 'sihsim_quadx'
+          cmd /c '.\px4.exe -d ..\etc > px4.log 2>&1'
+          "exit code $LASTEXITCODE"
+          Get-Content px4.log -Tail 6
+          $line = Select-String -Path px4.log -Pattern 'Segmentation fault: exception 0xc0000005 at px4\.exe\+0x[0-9a-f]+'
+          "RESULT $(if ($line -and $LASTEXITCODE -eq -1073741819) { 'PASS' } else { 'FAIL' }) the line of the crash on Windows: $($line.Line)"
+          exit $(if ($line) { 0 } else { 1 })
