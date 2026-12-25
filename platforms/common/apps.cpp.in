@@ -45,6 +45,9 @@ int shutdown_main(int argc, char *argv[])
 {
 	printf("Exiting NOW.\n");
 	uorb_shutdown();
+#if defined(__PX4_WINDOWS)
+	for (volatile int i = 0; ; i = 1 - i) {}
+#endif
 	system_exit(0);
 }
 
