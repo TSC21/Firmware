@@ -1,0 +1,24 @@
+name: The first two steps on Linux and macOS
+# Fork only: checks of a comparison of designs. Never part of a pull request.
+on: {push: {branches: ['ci/arch-judge-*']}}
+permissions: {contents: read}
+concurrency: {group: "${{ github.ref }}", cancel-in-progress: true}
+jobs:
+  unix:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, macos-15]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v6
+        with: {submodules: recursive, fetch-depth: 0}
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build ccache astyle
+          python3 -m pip install --break-system-packages -r Tools/setup/requirements.txt
+      - if: runner.os == 'macOS'
+        env: {HOMEBREW_NO_AUTO_UPDATE: "1"}
+        run: |
+          ./Tools/setup/macos.sh --sim-tools
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> $GITHUB_PATH
+      - run: make px4_sitl_default j=4
+      - run: arch-judge/unix.sh build/px4_sitl_default .
