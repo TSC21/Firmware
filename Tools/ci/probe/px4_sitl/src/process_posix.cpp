@@ -64,8 +64,10 @@ bool Process::start(const ProcessConfig &config, std::string &error)
 		posix_spawn_file_actions_adddup2(&files, config.descriptor, 3);
 	}
 
-#if defined(__GLIBC__) && __GLIBC_PREREQ(2, 34)
+#if defined(__GLIBC__)
+#if __GLIBC_PREREQ(2, 34)
 	posix_spawn_file_actions_addclosefrom_np(&files, 4); // nothing else of this program is for px4
+#endif
 #endif
 
 	// The signals of a fresh process, and a Ctrl-C in the terminal is for this program
