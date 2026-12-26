@@ -137,7 +137,8 @@ public:
 
 	enum class InternetProtocol {
 		TCP,
-		UDP
+		UDP,
+		None ///< the program that has started px4 is the simulator, and px4 has got the connection from it
 	};
 
 	static int start(int argc, char *argv[]);
@@ -146,6 +147,9 @@ public:
 	void set_port(unsigned port) { _port = port; }
 	void set_hostname(const char *hostname) { _hostname = hostname; }
 	void set_tcp_remote_ipaddr(char *tcp_remote_ipaddr) { _tcp_remote_ipaddr = tcp_remote_ipaddr; }
+
+	/** The startup script has ended: ask the program that has started px4 for the first step */
+	void set_boot_complete();
 
 #if defined(ENABLE_LOCKSTEP_SCHEDULER)
 	bool has_initialized() { return _has_initialized.load(); }
@@ -237,6 +241,7 @@ private:
 	hrt_abstime _last_sitl_timestamp{0};
 
 	void run();
+	void run_steps();
 
 	void handle_message(const mavlink_message_t *msg);
 	void handle_message_distance_sensor(const mavlink_message_t *msg);
