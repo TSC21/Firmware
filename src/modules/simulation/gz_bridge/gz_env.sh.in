@@ -28,9 +28,13 @@ MINGW*|MSYS*)
 	export GZ_SIM_RESOURCE_PATH="$GZ_SIM_RESOURCE_PATH;$PX4_GZ_WORLDS;$PX4_GZ_MODELS"
 	export GZ_SIM_SYSTEM_PLUGIN_PATH="$GZ_SIM_SYSTEM_PLUGIN_PATH;$PX4_GZ_PLUGINS"
 
-	# gz is a Ruby script. px4 turns off the MSYS path conversion for its
-	# scripts (MSYS_NO_PATHCONV), so the script's shebang would hand ruby a
-	# /c/... path that it cannot open: run it with ruby and a Windows path.
+	# sh.exe would turn arguments that start with a slash into Windows paths,
+	# also the names of topics and services, such as /world/default/create.
+	export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL="*"
+
+	# gz is a Ruby script. Without the conversion of paths, the script's
+	# shebang would hand ruby a /c/... path that it cannot open: run it with
+	# ruby and a Windows path.
 	if [ -z "${PX4_GZ_SCRIPT}" ]; then
 		gz_script=$(command -v gz 2>/dev/null)
 		if [ -f "${gz_script}" ]; then

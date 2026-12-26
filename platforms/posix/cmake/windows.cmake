@@ -61,6 +61,24 @@ function(px4_windows_add_flags)
 		px4_msvc_add_options()
 	endif()
 
+	# The CMake package of conda-forge's abseil, which protobuf and Gazebo use, hands its users the option
+	# "-ignore:4221" of link.exe, and Clang with the command line of GCC refuses it. The targets that are
+	# imported here are the ones that every later find_package() finds
+	if(NOT MSVC AND CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+		find_package(absl CONFIG QUIET)
+		get_property(imported_targets DIRECTORY PROPERTY IMPORTED_TARGETS)
+		list(FILTER imported_targets INCLUDE REGEX "^absl::")
+
+		foreach(target IN LISTS imported_targets)
+			get_target_property(libraries ${target} INTERFACE_LINK_LIBRARIES)
+
+			if(libraries)
+				list(REMOVE_ITEM libraries "-ignore:4221" "$<LINK_ONLY:-ignore:4221>")
+				set_property(TARGET ${target} PROPERTY INTERFACE_LINK_LIBRARIES "${libraries}")
+			endif()
+		endforeach()
+	endif()
+
 	# The POSIX layer. Every source file sees its headers in front of those of the compiler. The directories
 	# are written out, because the build of Micro-XRCE-DDS-Client gets the include directories of PX4 as
 	# options
