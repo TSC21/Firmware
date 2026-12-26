@@ -129,9 +129,9 @@ int main(int argc, char **argv)
 		Vehicle c; const Result same_folder = c.start(config); printf("  third one in the folder of the first: %s\n", same_folder.text.c_str()); CHECK(!same_folder); CHECK(fly(a, body_a, act_a, 500));
 
 	} else if (test == "failures") { // what the program is told when something is wrong
-		Vehicle vehicle; Actuators actuators; Config c = config; c.px4 += "-does-not-exist"; Result r = vehicle.start(c); printf("  no px4: %s\n", r.text.c_str()); CHECK(r.error == Error::System);
+		Vehicle vehicle; Actuators actuators; Config c = config; c.px4 += "-does-not-exist"; Result r = vehicle.start(c); printf("  no px4: %s\n", r.text.c_str()); CHECK(r.error == Error::Argument);
 		c = config; c.model = "no_such_model"; auto t = Clock::now(); r = vehicle.start(c); printf("  no such model: %s (%.0f ms)\n", r.text.c_str(), ms_since(t)); CHECK(r.error == Error::Startup);
-		c = config; c.etc += "-does-not-exist"; r = vehicle.start(c); printf("  no etc folder: %s\n", r.text.c_str()); CHECK(r.error == Error::Startup);
+		c = config; c.etc += "-does-not-exist"; r = vehicle.start(c); printf("  no etc folder: %s\n", r.text.c_str()); CHECK(r.error == Error::Argument);
 		CHECK(vehicle.step({}, actuators).error == Error::Ended); CHECK(vehicle.start(config)); Sensors s; CHECK(vehicle.step(s, actuators).error == Error::Argument); // time 0
 		Quadrotor body; CHECK(fly(vehicle, body, actuators, 300)); s.time_us = 1000; CHECK(vehicle.step(s, actuators).error == Error::Argument); CHECK(fly(vehicle, body, actuators, 10));
 		Command command = vehicle.run("no_such_command"); while (!command.ended()) { std::this_thread::yield(); } printf("  no such command: exit code %d\n", command.exit_code()); CHECK(command.exit_code() != 0);

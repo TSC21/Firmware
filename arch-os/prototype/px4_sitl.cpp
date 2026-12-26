@@ -6,6 +6,7 @@
 #include "process.hpp"
 
 #include <cstring>
+#include <fstream>
 #include <utility>
 
 #if defined(__GNUC__)
@@ -214,6 +215,17 @@ struct Vehicle::Implementation {
 		return true;
 	}
 
+	/** What px4 has printed last is the best explanation */
+	Result ended() const
+	{
+		std::ifstream log(folder + "/px4.log", std::ios::binary);
+		std::string line, last;
+
+		while (std::getline(log, line)) { last = line.empty() ? last : line; }
+
+		return {Error::Ended, "px4 has ended. The last line of " + folder + "/px4.log: " + last};
+	}
+
 	/** The next message from px4 */
 	Result receive()
 	{
@@ -236,7 +248,7 @@ struct Vehicle::Implementation {
 
 			if (input_size < 0) {
 				input_size = 0;
-				return {Error::Ended, "px4 has ended, see " + folder + "/px4.log"};
+				return ended();
 			}
 		}
 	}
@@ -260,8 +272,10 @@ Result Vehicle::start(const Config &config)
 	vehicle->folder = make_folder(config.folder);
 	Stream for_px4;
 
-	if (vehicle->folder.empty()) {
-		return {Error::Argument, "cannot create the folder " + config.folder};
+	const std::string px4 = absolute_path(config.px4), etc = absolute_path(config.etc);
+
+	if (vehicle->folder.empty() || px4.empty() || etc.empty()) {
+		return {Error::Argument, vehicle->folder.empty() ? "cannot create the folder " + config.folder : "no such file or folder: " + (px4.empty() ? config.px4 : config.etc)};
 	}
 
 	if (!Stream::create_pair(vehicle->link, for_px4)) {
@@ -278,9 +292,9 @@ Result Vehicle::start(const Config &config)
 		environment.push_back("PX4_ROS2_MIDDLEWARE=none");
 	}
 
-	const std::vector<std::string> arguments{"-d", "-i", std::to_string(config.instance), "-w", vehicle->folder, config.etc};
-	const Result started = config.in_this_process ? Process::run_here(config.px4, arguments, environment, std::move(for_px4))
-			       : vehicle->process.start(config.px4, arguments, environment, for_px4, vehicle->folder + "/px4.log");
+	const std::vector<std::string> arguments{"-d", "-i", std::to_string(config.instance), "-w", vehicle->folder, etc};
+	const Result started = config.in_this_process ? Process::run_here(px4, arguments, environment, std::move(for_px4))
+			       : vehicle->process.start(px4, arguments, environment, for_px4, vehicle->folder + "/px4.log");
 	for_px4.close(); // or we would not see the end of px4
 
 	if (!started) {
@@ -338,7 +352,7 @@ Result Vehicle::begin_step(const Sensors &sensors)
 	vehicle.output.clear();
 
 	if (!sent) {
-		return {Error::Ended, "px4 has ended, see " + vehicle.folder + "/px4.log"};
+		return vehicle.ended();
 	}
 
 	vehicle.time_us = sensors.time_us;

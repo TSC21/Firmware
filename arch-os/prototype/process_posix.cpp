@@ -261,6 +261,11 @@ std::string make_folder(const std::string &path)
 	}
 
 	mkdir(path.c_str(), 0777);
+	return absolute_path(path);
+}
+
+std::string absolute_path(const std::string &path)
+{
 	char *const absolute = realpath(path.c_str(), nullptr);
 	const std::string result = absolute != nullptr ? absolute : "";
 	free(absolute);

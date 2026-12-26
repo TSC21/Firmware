@@ -141,6 +141,7 @@ struct ByTcp : Way {
 		Stream unused, input; Stream::create_pair(unused, input); std::vector<std::string> environment{config.environment}; environment.push_back("PX4_SIM_MODEL=" + config.model); if (!config.network) { environment.push_back("PX4_ROS2_MIDDLEWARE=none"); environment.push_back("PX4_SIM_NETWORK=none"); }
 		environment.push_back("PX4_RUNTIME_DIR=" + folder); // only so that command() finds it
 		const Result r = px4.start(config.px4, {"-d", "-i", std::to_string(instance), "-w", folder, config.etc}, environment, input, folder + "/px4.log"); if (!r) { return r.text; }
+		fd_set set; FD_ZERO(&set); FD_SET(listener, &set); timeval limit{20, 0}; if (select(static_cast<int>(listener) + 1, &set, nullptr, nullptr, &limit) != 1) { return "px4 does not connect"; }
 		link = accept(listener, nullptr, nullptr); close_socket(listener); setsockopt(link, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char *>(&yes), sizeof(yes)); return "";
 	}
 	bool step(const Sensors &s, Actuators &a) override

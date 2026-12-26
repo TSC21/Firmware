@@ -286,20 +286,22 @@ void Process::end(int timeout_ms)
 	status();
 }
 
+std::string absolute_path(const std::string &path)
+{
+	std::wstring absolute(32768, L'\0'); // no path of Windows is longer
+	absolute.resize(GetFullPathNameW(wide(path).c_str(), static_cast<DWORD>(absolute.size()), &absolute[0], nullptr));
+	const bool exists = GetFileAttributesW(absolute.c_str()) != INVALID_FILE_ATTRIBUTES;
+	std::replace(absolute.begin(), absolute.end(), L'\\', L'/'); // as PX4 writes paths
+	return exists ? narrow(absolute) : "";
+}
+
 std::string make_folder(const std::string &path)
 {
-	std::wstring wanted = wide(path);
-	std::replace(wanted.begin(), wanted.end(), L'/', L'\\');
-	std::wstring absolute(32768, L'\0'); // no path of Windows is longer
-	absolute.resize(GetFullPathNameW(wanted.c_str(), static_cast<DWORD>(absolute.size()), &absolute[0], nullptr));
-
-	for (size_t i = 3; i <= absolute.size(); i++) {
-		if (i == absolute.size() || absolute[i] == L'\\') { CreateDirectoryW(absolute.substr(0, i).c_str(), nullptr); }
+	for (size_t i = 1; i <= path.size(); i++) {
+		if (i == path.size() || path[i] == '/' || path[i] == '\\') { CreateDirectoryW(wide(path.substr(0, i)).c_str(), nullptr); }
 	}
 
-	const DWORD attributes = GetFileAttributesW(absolute.c_str());
-	std::replace(absolute.begin(), absolute.end(), L'\\', L'/'); // as PX4 writes paths
-	return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ? narrow(absolute) : "";
+	return absolute_path(path);
 }
 
 } // namespace px4_sitl

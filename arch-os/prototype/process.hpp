@@ -76,4 +76,7 @@ private:
 /** Creates a folder and those above it. @return its absolute path, empty if that fails */
 std::string make_folder(const std::string &path);
 
+/** px4 has another working folder than this program. @return empty if there is nothing with this path */
+std::string absolute_path(const std::string &path);
+
 } // namespace px4_sitl

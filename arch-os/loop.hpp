@@ -90,9 +90,11 @@ inline int fly(const char *label, const Link &link, Shared *stamps, int px4_pid,
 		bool complete = false;
 
 		while (!complete) {
-			const int n = link.receive(in, sizeof(in), answered ? 5000 : 4);
+			// While px4 boots there are steps without an answer, also after the first one with an answer. Who waits then waits for ever
+			const bool lockstep = answered && step >= 500;
+			const int n = link.receive(in, sizeof(in), lockstep ? 5000 : 4);
 			if (n < 0) { printf("%s: px4 has gone at step %lu\n", label, step); return 1; }
-			if (n == 0) { if (answered) { printf("%s: no answer for 5 s at step %lu\n", label, step); return 1; } break; }
+			if (n == 0) { if (lockstep) { printf("%s: no answer for 5 s at step %lu\n", label, step); return 1; } break; }
 			for (int i = 0; i < n; i++) {
 				if (mavlink_parse_char(MAVLINK_COMM_1, in[i], &message, &status) && message.msgid == MAVLINK_MSG_ID_HIL_ACTUATOR_CONTROLS) {
 					mavlink_hil_actuator_controls_t controls; mavlink_msg_hil_actuator_controls_decode(&message, &controls);
