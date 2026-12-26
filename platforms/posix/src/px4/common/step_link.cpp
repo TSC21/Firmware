@@ -70,6 +70,7 @@ void StepLink::boot_complete(bool success)
 		turns::enter();
 		px4_lockstep_wait_for_components();
 		turns::leave();
+		turns::boot_is_over();
 		link_instance->send_frame(success ? READY : FAILED, 0);
 	}
 }

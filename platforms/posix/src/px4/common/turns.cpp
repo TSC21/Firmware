@@ -53,6 +53,7 @@ std::deque<Thread *> &ready = *new std::deque<Thread *>;     ///< members that c
 std::vector<Thread *> &waiting = *new std::vector<Thread *>; ///< members and others, in the order in which they began to wait
 Thread *running{nullptr};                                    ///< the member that has the turn
 Thread *idle{nullptr};                                       ///< gets the turn when nobody is ready
+bool boot_over{false};
 
 void next_turn()
 {
@@ -311,7 +312,10 @@ void sleep_in_boot(uint32_t duration)
 	}
 
 	while (!me.woken) {
-		if (pthread_cond_timedwait(&me.condition, &Lock::mutex, &end) == ETIMEDOUT && !me.woken) {
+		if (boot_over) {
+			pthread_cond_wait(&me.condition, &Lock::mutex);
+
+		} else if (pthread_cond_timedwait(&me.condition, &Lock::mutex, &end) == ETIMEDOUT && !me.woken) {
 			waiting.erase(std::remove(waiting.begin(), waiting.end(), &me), waiting.end());
 			wake(me, false);
 			next_turn();
@@ -333,6 +337,12 @@ void wall_sleep(uint32_t duration)
 	if (was_member) {
 		enter();
 	}
+}
+
+void boot_is_over()
+{
+	const Lock lock;
+	boot_over = true;
 }
 
 void time_has_moved(uint64_t time)

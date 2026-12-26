@@ -14,6 +14,28 @@ concurrency: {group: "${{ github.ref }}", cancel-in-progress: true}
 env: {PX4_SBOM_DISABLE: 1, P: Tools/ci/probe/px4_sitl}
 
 jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v6
+        with: {submodules: recursive, fetch-depth: 0}
+      - env: {HOMEBREW_NO_AUTO_UPDATE: "1"}
+        run: |
+          ./Tools/setup/macos.sh --sim-tools
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> $GITHUB_PATH
+      - run: make px4_sitl_default
+      - run: CXX=clang++ $P/build.sh $PWD $PWD/host
+      - name: Fly
+        run: |
+          X=$PWD/build/px4_sitl_default/bin/px4; cd host; bad=0
+          run() { echo "== $*"; "$@" > out.txt 2>&1 && c=0 || { c=$?; bad=1; }; tail -n ${N:-14} out.txt; echo "exit $c"; }
+          N=4 run ./physics_loop $X; run ./game_engine $X; run ./batch $X 24 3
+          run ./bench $X 1 40; run ./bench $X 4 40; PX4_SITL_TCP=1 run ./bench $X 1 40
+          run ./repeat $X 11; ORDER=7 run ./repeat $X 4; SIH=1 run ./repeat $X 4
+          export PX4_SITL_ALL_AT_ONCE=1; run ./repeat $X 4; run ./bench $X 1 40; run ./bench $X 4 40; sysctl -n machdep.cpu.brand_string hw.ncpu
+          exit $bad
+
   mingw:
     runs-on: ubuntu-24.04
     container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}

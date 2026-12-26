@@ -38,6 +38,7 @@ int post(px4_sem_t *semaphore);
 int value(px4_sem_t *semaphore);
 void sleep_until(uint64_t time);     ///< [us] simulated time
 void sleep_in_boot(uint32_t duration); ///< [us] wall time, but not longer than until simulated time starts
+void boot_is_over();                   ///< from now on sleep_in_boot() waits for the start of time, so that a waiting px4 uses no processor
 
 void wall_sleep(uint32_t duration);   ///< [us] wall time, in which the others go on
 

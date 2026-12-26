@@ -112,7 +112,7 @@ int main(int argc, char **argv)
 	std::vector<float> step_us;
 	Clock::time_point measured_from;
 	double cpu_before = 0.;
-	const Time warm_up = 10s; // PX4 takes off in this time
+	const Time warm_up = std::getenv("WARM_UP") ? std::chrono::seconds(atoi(std::getenv("WARM_UP"))) : 10s; // PX4 takes off in 10 s
 
 	for (Time time = 4ms; time <= end; time += 4ms) {
 		if (time == warm_up) {
