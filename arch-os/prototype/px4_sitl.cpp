@@ -270,7 +270,7 @@ Result Vehicle::start(const Config &config)
 
 	std::vector<std::string> environment{config.environment};
 	environment.push_back("PX4_SIM_MODEL=" + config.model);
-	environment.push_back("PX4_SIM_FD=0");                          // the connection is px4's standard input
+	environment.push_back("PX4_SIM_FD=0");                          // the connection is px4's standard input, except in this process
 	environment.push_back("PX4_RUNTIME_DIR=" + vehicle->folder);    // and not /tmp, which all instances of this computer share
 
 	if (!config.network) {
@@ -278,8 +278,9 @@ Result Vehicle::start(const Config &config)
 		environment.push_back("PX4_ROS2_MIDDLEWARE=none");
 	}
 
-	const Result started = vehicle->process.start(config.px4, {"-d", "-i", std::to_string(config.instance), "-w", vehicle->folder, config.etc},
-			       environment, for_px4, vehicle->folder + "/px4.log");
+	const std::vector<std::string> arguments{"-d", "-i", std::to_string(config.instance), "-w", vehicle->folder, config.etc};
+	const Result started = config.in_this_process ? Process::run_here(config.px4, arguments, environment, std::move(for_px4))
+			       : vehicle->process.start(config.px4, arguments, environment, for_px4, vehicle->folder + "/px4.log");
 	for_px4.close(); // or we would not see the end of px4
 
 	if (!started) {
@@ -431,7 +432,7 @@ int Vehicle::process_id() const { return _implementation ? _implementation->proc
 void Vehicle::stop()
 {
 	if (_implementation) {
-		if (_implementation->process.is_ours()) {
+		if (_implementation->process.is_ours() && !_implementation->config.in_this_process) {
 			_implementation->link.end(); // px4 ends when its simulator goes. If it cannot, it is ended after a second
 		}
 

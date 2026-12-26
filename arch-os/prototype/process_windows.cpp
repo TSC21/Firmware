@@ -255,6 +255,11 @@ Result Process::start(const std::string &program, const std::vector<std::string>
 	return result;
 }
 
+Result Process::run_here(const std::string &, const std::vector<std::string> &, std::vector<std::string>, Stream)
+{
+	return {Error::Argument, "Windows has processes for everybody"};
+}
+
 bool Process::is_ours() const { return true; }
 
 ExitStatus Process::status()

@@ -31,6 +31,7 @@ public:
 	static Stream connect_to_commands(const std::string &folder, int instance);
 
 	bool is_open() const { return _handle != NONE; }
+	intptr_t release() { return std::exchange(_handle, NONE); }
 	bool send(const void *data, size_t size);
 	/** @return bytes, 0 if there are none after timeout_ms (-1: for ever), -1 at the end of the stream */
 	int receive(void *data, size_t size, int timeout_ms);
@@ -54,6 +55,9 @@ public:
 
 	Result start(const std::string &program, const std::vector<std::string> &arguments, const std::vector<std::string> &environment,
 		     const Stream &input, const std::string &output_file);
+	/** Runs the library px4_main in this process. It gets the stream for good. */
+	static Result run_here(const std::string &library, const std::vector<std::string> &arguments, std::vector<std::string> environment, Stream input);
+
 	ExitStatus status();
 	int id() const { return _id; }
 	bool is_ours() const; ///< false in a child after fork()

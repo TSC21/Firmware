@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <spawn.h>
@@ -17,6 +18,7 @@
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/wait.h>
+#include <thread>
 #include <unistd.h>
 
 extern char **environ;
@@ -185,6 +187,34 @@ Result Process::start(const std::string &program, const std::vector<std::string>
 	_id = id;
 	_owner = getpid();
 	_running = true;
+	return {};
+}
+
+Result Process::run_here(const std::string &library, const std::vector<std::string> &arguments, std::vector<std::string> environment, Stream input)
+{
+	static std::vector<std::string> variables, values; // px4 keeps using them
+	void *const loaded = values.empty() ? dlopen(library.c_str(), RTLD_NOW | RTLD_LOCAL) : nullptr;
+	const auto run = loaded != nullptr ? reinterpret_cast<int (*)(int, char **)>(dlsym(loaded, "px4_run")) : nullptr;
+
+	if (run == nullptr) {
+		return {Error::System, values.empty() ? "cannot load " + library + ": " + dlerror() : "there can be only one px4 in a process"};
+	}
+
+	environment.push_back("PX4_SIM_FD=" + std::to_string(input.release()));
+	variables = std::move(environment);
+	values = arguments;
+	values.insert(values.begin(), library);
+
+	for (std::string &variable : variables) { putenv(&variable[0]); }
+
+	std::thread([run] {
+		std::vector<char *> argv;
+
+		for (std::string &value : values) { argv.push_back(&value[0]); }
+
+		argv.push_back(nullptr);
+		run(static_cast<int>(argv.size()) - 1, argv.data());
+	}).detach();
 	return {};
 }
 

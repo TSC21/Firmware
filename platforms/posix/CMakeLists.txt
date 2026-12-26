@@ -84,6 +84,23 @@ if(WIN32)
 else()
 	target_sources(px4 PRIVATE src/px4/windows/px4/startup_script.cpp)
 	target_link_libraries(px4 PRIVATE px4_shell)
+
+	# The same main() in a library, for systems that create processes only themselves (a service of an Android app) or that have
+	# none for programs (iOS). One px4 for each process, as in the program
+	add_library(px4_main SHARED EXCLUDE_FROM_ALL
+		src/px4/common/main.cpp
+		src/px4/common/px4_run.cpp
+		src/px4/windows/px4/startup_script.cpp
+		apps.cpp
+	)
+	target_compile_definitions(px4_main PRIVATE __PX4_SITL_MAIN_OVERRIDE SITL_MAIN=px4_main)
+	target_link_libraries(px4_main PRIVATE ${module_libraries} m parameters px4_shell uORB ${CMAKE_DL_LIBS})
+	set_target_properties(px4_main PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
+	if(NOT APPLE) # the DDS client is not position independent, so nothing but px4_run may be visible
+		file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/px4_main.map "{ global: px4_run; local: *; };\n")
+		target_link_options(px4_main PRIVATE LINKER:-Bsymbolic LINKER:--version-script=${CMAKE_CURRENT_BINARY_DIR}/px4_main.map)
+	endif()
 endif()
 
 if(CONFIG_BOARD_EMBED)

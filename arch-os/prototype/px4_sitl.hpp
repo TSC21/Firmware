@@ -59,6 +59,13 @@ struct Config {
 
 	std::vector<std::string> environment{}; ///< more for the startup script, such as "PX4_PARAM_MIS_TAKEOFF_ALT=10"
 
+	/**
+	 * Only for systems without processes, such as iOS: px4 is a library (libpx4_main) and runs on threads of this program.
+	 * There can be one, once. It changes the folder, the signals and the output of this program, and its crash is that of
+	 * this program.
+	 */
+	bool in_this_process{false};
+
 	int timeout_ms{30000}; ///< for start() and step(), on the clock of the wall. -1: none, for a debugger in px4
 };
 

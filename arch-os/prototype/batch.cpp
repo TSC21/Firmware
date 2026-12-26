@@ -23,7 +23,7 @@ static double fly(const px4_sitl::Config &config, uint64_t &steps, std::string &
 	px4_sitl::Command takeoff;
 	double top_m = 0.;
 
-	for (int step = 0; step < 5000; step++) { // 20 s
+	for (int step = 0; step < 7500; step++) { // 30 s
 		const px4_sitl::Result result = vehicle.step(quadrotor.measure(), actuators);
 
 		if (!result) { problem = result.text; return -1.; }

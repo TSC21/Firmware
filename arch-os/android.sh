@@ -3,7 +3,7 @@
 H=$PWD/arch-os; N=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}; S=${ANDROID_HOME:-/usr/local/lib/android/sdk}; B=$PWD/build/android; L=$N/toolchains/llvm/prebuilt/linux-x86_64/bin; set -x +e
 sed -n 's/Pkg.Revision = //p' $N/source.properties
 F="-include $H/android/compat.h -Wno-error=user-defined-warnings -Wno-error=deprecated-declarations -Wno-user-defined-warnings"
-cmake -S . -B $B -G Ninja -DCONFIG=px4_sitl_embed -DCMAKE_TOOLCHAIN_FILE=$N/build/cmake/android.toolchain.cmake -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-34 -DANDROID_STL=c++_static -DCMAKE_HAVE_LIBC_PTHREAD=1 -DUSE_LD_GOLD=OFF "-DCMAKE_CXX_FLAGS=$F" "-DCMAKE_C_FLAGS=$F" > cmake.log 2>&1 || { tail -30 cmake.log; exit 1; }
+cmake -S . -B $B -G Ninja -DCONFIG=px4_sitl_android -DCMAKE_TOOLCHAIN_FILE=$N/build/cmake/android.toolchain.cmake -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-34 -DANDROID_STL=c++_static -DCMAKE_HAVE_LIBC_PTHREAD=1 -DUSE_LD_GOLD=OFF "-DCMAKE_CXX_FLAGS=$F" "-DCMAKE_C_FLAGS=$F" > cmake.log 2>&1 || { tail -30 cmake.log; exit 1; }
 ninja -C $B -j5 -k 0 px4 romfs_gen_files_target > build.log 2>&1; echo "ninja: exit $?"; { set +x; } 2>/dev/null
 grep -E "error:|undefined symbol|fatal error" build.log | sed 's|/home/runner/work/Firmware/Firmware/||g' | sort | uniq -c | sort -rn | head -60; grep -A14 '^FAILED' build.log | cut -c1-600 | tail -40; tail -2 build.log
 [ -x $B/bin/px4 ] || exit 1; file $B/bin/px4; $L/llvm-readelf -d $B/bin/px4 | grep NEEDED

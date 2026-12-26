@@ -14,6 +14,8 @@ int main(int argc, char **argv)
 	config.etc = argv[2];
 	config.folder = argv[3];
 	config.model = "none_iris";
+	config.network = false;
+	config.in_this_process = config.px4.find("px4_main") != std::string::npos; // the library in the place of the program
 
 	px4_sitl::Vehicle vehicle;
 	const px4_sitl::Result started = vehicle.start(config);
