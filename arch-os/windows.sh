@@ -8,6 +8,7 @@ run 60 $D/one_vehicle.exe $X "$W/work/one"
 run 900 $D/compare.exe $X "$W/work/compare" "$R" 10000 $B/bin/px4_embed.dll
 for t in failures same crash "pause 5" "orphan 20" "cycles $N"; do run 900 $D/life.exe $X "$W/work/life" $t; done
 run 120 $D/repeat.exe $X "$W/work/repeat" 5
+run 120 $D/typed.exe $X "$W/work/typed" 3; run 120 $D/typed.exe $X "$W/work/typed" 3 fixed
 for n in 1 4 8; do run 120 $D/game_loop.exe $X "$W/work/game" $n 12; done
 for n in 1 2 4 8; do run 300 $D/batch.exe $X "$W/work/batch" 40 $n; done
 [ $bad = 0 ] && echo "RESULT good" || { echo "RESULT bad"; for f in $(find "$W" -name px4.log | head -5); do echo "--- $f"; tail -n 15 "$f"; done; }

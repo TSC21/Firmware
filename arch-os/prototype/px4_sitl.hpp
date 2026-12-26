@@ -137,6 +137,28 @@ public:
 	Result begin_step(const Sensors &sensors);
 	Result finish_step(Actuators &actuators);
 
+	/**
+	 * Any topic inside of PX4, with PX4's own struct, for example from <uORB/topics/vehicle_local_position.h>. step() brings
+	 * the value up to date: it is that of the end of the step. All zero until PX4 has published the topic.
+	 *
+	 *     auto position = vehicle.subscribe<vehicle_local_position_s>("vehicle_local_position");
+	 *     vehicle.step(sensors, actuators);
+	 *     printf("%.1f m\n", -position->z);
+	 *
+	 * The struct has to be that of the same version of PX4: step() fails if the topic is unknown or has another size.
+	 */
+	template<typename Topic>
+	std::shared_ptr<const Topic> subscribe(const std::string &name, int topic_instance = 0)
+	{
+		const std::shared_ptr<Topic> value = std::make_shared<Topic>();
+		subscribe(name, topic_instance, value, sizeof(Topic));
+		return value;
+	}
+
+	/** Publish a topic at the beginning of the next step. A timestamp of 0 stands for the time of that. */
+	template<typename Topic>
+	void publish(const std::string &name, const Topic &value) { publish(name, &value, sizeof(Topic)); }
+
 	/** Run a command as at PX4's prompt: "commander takeoff", "param set MPC_XY_VEL_MAX 5", "listener vehicle_status". */
 	Command run(const std::string &line);
 	/** The same for a px4 that somebody else has started: folder is its PX4_RUNTIME_DIR, or /tmp */
@@ -149,6 +171,9 @@ public:
 	void stop();
 
 private:
+	void subscribe(const std::string &name, int topic_instance, std::shared_ptr<void> value, size_t size);
+	void publish(const std::string &name, const void *value, size_t size);
+
 	struct Implementation;
 	std::unique_ptr<Implementation> _implementation;
 };

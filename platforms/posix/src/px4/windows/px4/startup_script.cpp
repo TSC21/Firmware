@@ -46,6 +46,10 @@
 #include <stdio.h>
 #include <unistd.h>
 
+#if defined(__APPLE__)
+extern char **environ;
+#endif
+
 namespace
 {
 

@@ -34,6 +34,7 @@
  ****************************************************************************/
 
 #include "SimulatorMavlink.hpp"
+#include "TopicLink.hpp"
 
 #include <px4_platform_common/log.h>
 #include <px4_platform_common/time.h>
@@ -1351,11 +1352,18 @@ void SimulatorMavlink::run_owned()
 {
 	mavlink_message_t msg;
 	mavlink_status_t status{};
+	TopicLink topics;
+	std::vector<uint8_t> updates;
 	ssize_t size;
 	_actuator_outputs_sub = orb_subscribe_multi(ORB_ID(actuator_outputs_sim), 0);
 
 	while ((size = ::read(_fd, _buf, sizeof(_buf))) > 0 || (size < 0 && errno == EINTR)) {
 		for (ssize_t i = 0; i < size; i++) {
+			// The parser of MAVLink is idle between two messages
+			if (status.parse_state <= MAVLINK_PARSE_STATE_IDLE && topics.parse(_buf[i])) {
+				continue;
+			}
+
 			if (!mavlink_parse_char(MAVLINK_COMM_0, _buf[i], &msg, &status)) {
 				continue;
 			}
@@ -1369,6 +1377,14 @@ void SimulatorMavlink::run_owned()
 				updateFailureConfig();
 				_vehicle_status_sub.update(&_vehicle_status);
 				_battery_status_sub.update(&_battery_status);
+
+				updates.clear();
+				topics.take_updates(updates);
+
+				if (!updates.empty() && ::write(_fd, updates.data(), updates.size()) < 0) {
+					break; // the program has gone, which the next read() reports
+				}
+
 				send_controls();
 			}
 		}

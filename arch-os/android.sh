@@ -3,12 +3,12 @@
 H=$PWD/arch-os; N=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}; S=${ANDROID_HOME:-/usr/local/lib/android/sdk}; B=$PWD/build/android; L=$N/toolchains/llvm/prebuilt/linux-x86_64/bin; set -x +e
 sed -n 's/Pkg.Revision = //p' $N/source.properties
 F="-include $H/android/compat.h -Wno-error=user-defined-warnings -Wno-error=deprecated-declarations -Wno-user-defined-warnings"
-cmake -S . -B $B -G Ninja -DCONFIG=px4_sitl_embed -DCMAKE_TOOLCHAIN_FILE=$N/build/cmake/android.toolchain.cmake -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-30 -DANDROID_STL=c++_static -DCMAKE_HAVE_LIBC_PTHREAD=1 -DUSE_LD_GOLD=OFF "-DCMAKE_CXX_FLAGS=$F" "-DCMAKE_C_FLAGS=$F" > cmake.log 2>&1 || { tail -30 cmake.log; exit 1; }
-ninja -C $B -j5 -k 0 px4 romfs_gen_files_target > build.log 2>&1; { set +x; } 2>/dev/null; echo "ninja: exit $?"
+cmake -S . -B $B -G Ninja -DCONFIG=px4_sitl_embed -DCMAKE_TOOLCHAIN_FILE=$N/build/cmake/android.toolchain.cmake -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-34 -DANDROID_STL=c++_static -DCMAKE_HAVE_LIBC_PTHREAD=1 -DUSE_LD_GOLD=OFF "-DCMAKE_CXX_FLAGS=$F" "-DCMAKE_C_FLAGS=$F" > cmake.log 2>&1 || { tail -30 cmake.log; exit 1; }
+ninja -C $B -j5 -k 0 px4 romfs_gen_files_target > build.log 2>&1; echo "ninja: exit $?"; { set +x; } 2>/dev/null
 grep -E "error:|undefined symbol|fatal error" build.log | sed 's|/home/runner/work/Firmware/Firmware/||g' | sort | uniq -c | sort -rn | head -60; tail -2 build.log
 [ -x $B/bin/px4 ] || exit 1; file $B/bin/px4; $L/llvm-readelf -d $B/bin/px4 | grep NEEDED
 O=$PWD/out; mkdir -p $O/bin; cp $B/bin/px4 $B/bin/px4-alias.sh $O/bin/; $L/llvm-strip -g $O/bin/px4; cp -rL $B/etc $O/etc; ls -la $O/bin
-P=$H/prototype; X="$L/x86_64-linux-android30-clang++ -O2 -std=c++17 -w -isystem $B/mavlink/common -I$P -static-libstdc++"
+P=$H/prototype; X="$L/x86_64-linux-android34-clang++ -O2 -std=c++17 -w -isystem $B/mavlink/common -I$P -static-libstdc++"
 for p in one_vehicle life batch repeat; do $X $P/$p.cpp $P/px4_sitl.cpp $P/process_posix.cpp -o $O/bin/$p || exit 1; done; $X -pthread $H/pingpong.cpp -o $O/bin/pingpong
 
 echo "=== the app"; BT=$(ls -d $S/build-tools/* | sort -V | tail -1); J=$(ls -d $S/platforms/android-3[5-9]* | sort -V | head -1)/android.jar; A=$PWD/app; rm -rf $A; mkdir -p $A/classes $A/lib/x86_64 $A/assets/bin; cp -r $O/etc $A/assets/etc; cp $O/bin/px4-alias.sh $A/assets/bin/

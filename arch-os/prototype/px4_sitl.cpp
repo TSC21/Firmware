@@ -78,6 +78,17 @@ mavlink_hil_gps_t to_mavlink(const Gnss &gnss, uint64_t time_us)
 	return message;
 }
 
+/** Between MAVLink messages: topics of uORB (simulator_mavlink/TopicLink.hpp) */
+struct TopicHeader {
+	uint8_t magic{0xB0};
+	char kind{};         ///< S and A: a name follows, for a topic to subscribe to or to publish. D: its struct. U: unknown
+	uint8_t number{};
+	uint8_t instance{};
+	uint32_t size{};     ///< of the struct
+};
+
+constexpr size_t TOPIC_NAME_SIZE = 64;
+
 } // namespace
 
 /*
@@ -138,10 +149,70 @@ struct Vehicle::Implementation {
 	mavlink_message_t message{}; ///< the last one from px4
 	mavlink_message_t incomplete{};
 	mavlink_status_t parser{};
-	uint8_t input[2048];
+	uint8_t input[4096];
 	int input_size{0}, input_read{0};
 	uint64_t time_us{0};
 	bool step_open{false};
+
+	struct Topic {
+		std::string name;
+		std::shared_ptr<void> value; ///< null if it is published
+		size_t size;
+	};
+	std::vector<Topic> topics{};    ///< the index is the number on the connection
+	std::vector<uint8_t> output{};  ///< for the next step
+	std::vector<uint8_t> frame{};   ///< of a topic, as far as it has come
+	std::string unknown_topic{};
+
+	void append(const void *data, size_t size)
+	{
+		output.insert(output.end(), static_cast<const uint8_t *>(data), static_cast<const uint8_t *>(data) + size);
+	}
+
+	uint8_t add_topic(char kind, const std::string &name, int instance, std::shared_ptr<void> value, size_t size)
+	{
+		char text[TOPIC_NAME_SIZE] {};
+		name.copy(text, sizeof(text) - 1);
+		TopicHeader header;
+		header.kind = kind;
+		header.number = static_cast<uint8_t>(topics.size());
+		header.instance = static_cast<uint8_t>(instance);
+		header.size = static_cast<uint32_t>(size);
+		append(&header, sizeof(header));
+		append(text, sizeof(text));
+		topics.push_back({name, std::move(value), size});
+		return header.number;
+	}
+
+	/** @return false if the byte does not belong to a topic */
+	bool parse_topic(uint8_t byte)
+	{
+		if (frame.empty() && (byte != TopicHeader{}.magic || parser.parse_state > MAVLINK_PARSE_STATE_IDLE)) {
+			return false;
+		}
+
+		frame.push_back(byte);
+		TopicHeader header;
+
+		if (frame.size() < sizeof(header)) {
+			return true;
+		}
+
+		memcpy(&header, frame.data(), sizeof(header));
+
+		if (frame.size() == sizeof(header) + (header.kind == 'D' ? header.size : 0)) {
+			if (header.kind == 'D' && header.number < topics.size() && header.size == topics[header.number].size) {
+				memcpy(topics[header.number].value.get(), frame.data() + sizeof(header), header.size);
+
+			} else if (header.kind == 'U' && header.number < topics.size()) {
+				unknown_topic = topics[header.number].name;
+			}
+
+			frame.clear();
+		}
+
+		return true;
+	}
 
 	/** The next message from px4 */
 	Result receive()
@@ -149,8 +220,9 @@ struct Vehicle::Implementation {
 		for (;;) {
 			while (input_read < input_size) {
 				mavlink_status_t status;
+				const uint8_t byte = input[input_read++];
 
-				if (mavlink_frame_char_buffer(&incomplete, &parser, input[input_read++], &message, &status) == MAVLINK_FRAMING_OK) {
+				if (!parse_topic(byte) && mavlink_frame_char_buffer(&incomplete, &parser, byte, &message, &status) == MAVLINK_FRAMING_OK) {
 					return {};
 				}
 			}
@@ -247,22 +319,23 @@ Result Vehicle::begin_step(const Sensors &sensors)
 		return {Error::Argument, vehicle.step_open ? "the step before is not finished" : "time must grow"};
 	}
 
-	uint8_t buffer[2 * MAVLINK_MAX_PACKET_LEN];
+	uint8_t buffer[MAVLINK_MAX_PACKET_LEN];
 	mavlink_message_t message;
-	size_t size = 0;
 
-	// First what belongs to this step, last the message that moves time
+	// First what belongs to this step (also the topics that are in the output already), last the message that moves time
 	if (sensors.gnss) {
 		const mavlink_hil_gps_t gnss = to_mavlink(*sensors.gnss, sensors.time_us);
 		mavlink_msg_hil_gps_encode(1, 200, &message, &gnss);
-		size += mavlink_msg_to_send_buffer(buffer + size, &message);
+		vehicle.append(buffer, mavlink_msg_to_send_buffer(buffer, &message));
 	}
 
 	const mavlink_hil_sensor_t values = to_mavlink(sensors);
 	mavlink_msg_hil_sensor_encode(1, 200, &message, &values);
-	size += mavlink_msg_to_send_buffer(buffer + size, &message);
+	vehicle.append(buffer, mavlink_msg_to_send_buffer(buffer, &message));
+	const bool sent = vehicle.link.send(vehicle.output.data(), vehicle.output.size());
+	vehicle.output.clear();
 
-	if (!vehicle.link.send(buffer, size)) {
+	if (!sent) {
 		return {Error::Ended, "px4 has ended, see " + vehicle.folder + "/px4.log"};
 	}
 
@@ -296,7 +369,42 @@ Result Vehicle::finish_step(Actuators &actuators)
 	actuators.time_us = controls.time_usec;
 	actuators.armed = (controls.mode & MAV_MODE_FLAG_SAFETY_ARMED) != 0;
 	memcpy(actuators.controls.data(), controls.controls, sizeof(controls.controls));
+
+	if (!vehicle.unknown_topic.empty()) {
+		return {Error::Argument, "this px4 has no topic " + std::exchange(vehicle.unknown_topic, {}) + ", or its struct has another size"};
+	}
+
 	return {};
+}
+
+void Vehicle::subscribe(const std::string &name, int topic_instance, std::shared_ptr<void> value, size_t size)
+{
+	if (_implementation) {
+		_implementation->add_topic('S', name, topic_instance, std::move(value), size);
+	}
+}
+
+void Vehicle::publish(const std::string &name, const void *value, size_t size)
+{
+	if (!_implementation) {
+		return;
+	}
+
+	Implementation &vehicle = *_implementation;
+	TopicHeader header;
+	header.kind = 'D';
+	header.size = static_cast<uint32_t>(size);
+
+	while (header.number < vehicle.topics.size() && (vehicle.topics[header.number].value || vehicle.topics[header.number].name != name)) {
+		header.number++;
+	}
+
+	if (header.number == vehicle.topics.size()) {
+		vehicle.add_topic('A', name, 0, nullptr, size);
+	}
+
+	vehicle.append(&header, sizeof(header));
+	vehicle.append(value, size);
 }
 
 Command Vehicle::run(const std::string &line)

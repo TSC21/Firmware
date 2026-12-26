@@ -44,6 +44,8 @@ px4_add_module(
 	SRCS
 		SimulatorMavlink.cpp
 		SimulatorMavlink.hpp
+		TopicLink.cpp
+		TopicLink.hpp
 	DEPENDS
 		mavlink_c_generate
 		conversion

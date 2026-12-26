@@ -174,7 +174,7 @@ struct ByLibrary : Way {
 		const std::string model = "PX4_SIM_MODEL=" + config.model; const char *environment[] {model.c_str(), nullptr}; char error[300] {}; px4_embed_config_t c{}; c.struct_size = sizeof(c); c.instance = static_cast<uint32_t>(config.instance); c.etc_dir = config.etc.c_str(); c.work_dir = config.folder.c_str(); c.environment = environment; c.network = config.network;
 		return f_start(&c, &vehicle, error, sizeof(error)) == PX4_EMBED_OK ? "" : std::string("start: ") + error;
 	}
-	bool step(const Sensors &s, Actuators &a) override { uint8_t in[1024], out[1024]; size_t size = sizeof(out); return f_step(vehicle, in, pack(s, in), out, &size) == PX4_EMBED_OK && unpack(out, size, status, a); }
+	bool step(const Sensors &s, Actuators &a) override { uint8_t in[1024], out[1024]; size_t size = sizeof(out); if (f_step(vehicle, in, pack(s, in), out, &size) != PX4_EMBED_OK) { return false; } unpack(out, size, status, a); return true; }
 	void command(const std::string &line) override { f_command(vehicle, line.c_str(), 0, nullptr); }
 	int process_id() override { return 0; }
 };
