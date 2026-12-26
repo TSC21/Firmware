@@ -50,6 +50,7 @@ public class MainActivity extends Activity {
 
 	private final float[] numbers = new float[7];
 	private GLSurfaceView scene;
+	private View curtain; // before the scene, until it has a picture
 	private ScheduledExecutorService clock;
 	private TextView mode, height, time, hint, takeOff, land;
 	private String logged = "";
@@ -60,6 +61,8 @@ public class MainActivity extends Activity {
 	@Override protected void onCreate(Bundle saved) {
 		super.onCreate(saved);
 		scene = makeScene();
+		curtain = new View(this);
+		curtain.setBackgroundColor(getColor(R.color.sky));
 		LinearLayout above = column();
 		TextView where = text(13.5f, 600, TEAL, "PX4 runs inside this app");
 		mode = text(29, 600, INK, "");
@@ -100,6 +103,7 @@ public class MainActivity extends Activity {
 
 		FrameLayout both = new FrameLayout(this);
 		both.addView(scene);
+		both.addView(curtain);
 		both.addView(all);
 		setContentView(both);
 		update();
@@ -196,12 +200,11 @@ public class MainActivity extends Activity {
 			clock = Executors.newSingleThreadScheduledExecutor();
 			clock.scheduleAtFixedRate(view::requestRender, 0, each, TimeUnit.MILLISECONDS);
 		}
-		view.setBackgroundColor(getColor(R.color.sky)); // until there is a picture
 		return view;
 	}
 
 	private void sceneIsThere() {
-		scene.setBackground(null);
+		curtain.animate().alpha(0f).setDuration(300).withEndAction(() -> curtain.setVisibility(View.GONE));
 		new Thread(this::startFlight).start();
 	}
 
