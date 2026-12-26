@@ -1,0 +1,42 @@
+name: Object files of SITL before and after
+
+# Fork only. Builds px4_sitl_default from the base and from the change at the same path and compares every object file
+# without its debug information.
+
+on:
+  push:
+    branches: ['ci/objects-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: objects
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
+    timeout-minutes: 90
+    env: {PX4_SBOM_DISABLE: 1}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 0}
+      - name: Build both and compare
+        shell: bash
+        run: |
+          git config --system --add safe.directory '*'
+          for side in 8fe762a4514b410efb20b5c9d3b86a7601638aaf b89645293d3906da64e629dc3dda012fba2d2911; do
+            git checkout -q $side; git submodule sync -q --recursive; rm -rf build
+            make px4_sitl_default > build.log 2>&1 || { tail -40 build.log; exit 1; }
+            out=/tmp/objects-$side; mkdir -p $out
+            (cd build/px4_sitl_default && find . -name '*.o' -path '*CMakeFiles*' | sort | while read -r o; do cp --parents "$o" $out/; done)
+            find $out -name '*.o' -print0 | xargs -0 -n 50 -P 4 strip -g
+          done
+          a=/tmp/objects-8fe762a4514b410efb20b5c9d3b86a7601638aaf; b=/tmp/objects-b89645293d3906da64e629dc3dda012fba2d2911
+          (cd $a && find . -name '*.o' | sort) > /tmp/a; (cd $b && find . -name '*.o' | sort) > /tmp/b
+          echo "OBJECTS before $(wc -l < /tmp/a) after $(wc -l < /tmp/b)"; comm -13 /tmp/a /tmp/b | sed 's/^/OBJECTS only after: /' | head -40; comm -23 /tmp/a /tmp/b | sed 's/^/OBJECTS only before: /' | head -40
+          same=0; different=0; while read -r o; do if cmp -s $a/$o $b/$o; then same=$((same+1)); else different=$((different+1)); echo "OBJECTS differ: $o"; fi; done < <(comm -12 /tmp/a /tmp/b)
+          echo "OBJECTS same $same different $different"
