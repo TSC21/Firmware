@@ -3,7 +3,7 @@ name: Windows build
 on:
   push:
     branches:
-    - 'main'
+    - 'ci/flight-*'
     paths-ignore:
       - 'docs/**'
   # Pull requests cross compile px4.exe and fly it with Wine, both on Linux. The
@@ -122,7 +122,7 @@ jobs:
     env:
       # As long as many paths of users are: with D:\a\PX4-Autopilot\PX4-Autopilot in front, 60 characters, the
       # longest path that the build allows. A fork with another name builds at the top
-      DIRECTORY: ${{ endsWith(github.repository, '/PX4-Autopilot') && 'firstname.lastname/projects' || '.' }}
+      DIRECTORY: firstname.lastname/Documents/projects
       ENVIRONMENT: ${{ matrix.toolchain == 'gcc' && 'default' || matrix.toolchain }}
       BUILD_DIR: build/px4_sitl_sih${{ matrix.toolchain != 'gcc' && format('_{0}', matrix.toolchain) || '' }}
     steps:
