@@ -555,6 +555,7 @@ static std::vector<char *> argv_of(const std::vector<std::string> &arguments)
 {
 	static std::deque<std::string> kept;
 	std::vector<char *> argv;
+	argv.reserve(arguments.size() + 1);
 
 	for (const std::string &argument : arguments) {
 		argv.push_back(kept.emplace_back(argument).data());
