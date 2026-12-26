@@ -1,0 +1,21 @@
+name: Shell tests on Windows
+on: {push: {branches: ['ci/build-*']}}
+permissions: {contents: read}
+jobs:
+  shell:
+    name: shell-${{ matrix.variant }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy: {fail-fast: false, matrix: {variant: [with, without]}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 0, submodules: recursive, persist-credentials: false}
+      - shell: powershell
+        run: |
+          curl.exe -fsSL https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-x86_64-pc-windows-msvc.zip -o pixi.zip
+          Expand-Archive pixi.zip C:\pixi; Add-Content $env:GITHUB_PATH C:\pixi
+      - if: matrix.variant == 'without' # The test has to fail then
+        shell: bash
+        run: sed -i '/variables\["MSYS/d' platforms/posix/src/px4/common/startup_shell/shell.cpp && ! grep -n 'variables\["MSYS' platforms/posix/src/px4/common/startup_shell/shell.cpp
+      - shell: cmd
+        run: pixi run --locked -m Tools\setup\windows make tests TESTFILTER=Shell
