@@ -1,0 +1,18 @@
+name: PX4's command server alone, on macOS
+
+# Fork only: why does a px4 client sometimes wait for ever? Never part of a pull request.
+
+on: push
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - run: |
+          clang++ -std=c++17 -O2 -Wall clients.cpp -o clients; sw_vers | tr '\n' ' '; sysctl -n hw.ncpu
+          for how in "" fix fix; do echo "== six at a time ${how:-as in PX4}"; for i in 1 2 3 4 5 6; do ./clients 20000 $how > r$i.txt 2>&1 & done; wait; cat r?.txt; done
