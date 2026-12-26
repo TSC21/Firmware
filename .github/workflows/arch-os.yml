@@ -1,0 +1,107 @@
+name: A px4 process owned by an object
+
+# Fork only: the prototype of an architecture study. Never part of a pull request.
+
+on:
+  push:
+    branches: ['ci/arch-os-*']
+
+permissions:
+  contents: read
+
+concurrency: {group: "${{ github.ref }}", cancel-in-progress: true}
+
+jobs:
+  unix:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, macos-15]}}
+    if: ${{ !contains(github.event.head_commit.message, 'only android') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    env: {CCACHE_DIR: "${{ github.workspace }}/.ccache-arch", CCACHE_MAXSIZE: 300M}
+    steps:
+      - uses: actions/checkout@v6
+        with: {submodules: recursive, fetch-depth: 0}
+      - uses: actions/cache@v4
+        with: {path: .ccache-arch, key: "arch-os-${{ matrix.os }}-${{ github.sha }}", restore-keys: "arch-os-${{ matrix.os }}-"}
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache astyle
+          python3 -m pip install --break-system-packages -r Tools/setup/requirements.txt
+      - if: runner.os == 'macOS'
+        env: {HOMEBREW_NO_AUTO_UPDATE: "1"}
+        run: |
+          ./Tools/setup/macos.sh --sim-tools
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> $GITHUB_PATH
+      - run: make px4_sitl_embed j=4
+      - run: arch-os/unix.sh build/px4_sitl_embed 5 1000
+
+  mingw:
+    name: mingw-cross
+    if: ${{ !contains(github.event.head_commit.message, 'only android') }}
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
+    timeout-minutes: 45
+    env: {PX4_SBOM_DISABLE: 1, CCACHE_MAXSIZE: 700M, B: build/arch}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - run: git config --system --add safe.directory '*' && apt-get -o Acquire::Retries=5 update -qq && apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends g++-mingw-w64-x86-64-posix
+      - uses: actions/cache@v5
+        with: {path: ~/.cache/ccache, key: "arch-os-mingw-${{ github.run_id }}", restore-keys: "arch-os-mingw-"}
+      - name: Build
+        run: |
+          cmake -S . -B $B -G Ninja -DCONFIG=px4_sitl_embed -DCMAKE_TOOLCHAIN_FILE=$PWD/platforms/posix/cmake/Toolchain-x86_64-w64-mingw32.cmake
+          ninja -C $B -j5 px4 px4_embed romfs_gen_files_target > build.log 2>&1 || { grep -E "error|undefined" build.log | head -40; exit 1; }
+          mkdir -p $B/arch-os; P=arch-os/prototype; F="-O2 -std=c++17 -Wall -Wextra -Wno-missing-field-initializers -D_WIN32_WINNT=0x0A00 -isystem $B/mavlink/common -I$P -Iplatforms/posix/embed -isystem $B -isystem platforms/common -static"
+          for p in one_vehicle game_loop batch repeat life compare typed; do x86_64-w64-mingw32-g++-posix $F $P/$p.cpp $P/px4_sitl.cpp $P/process_windows.cpp -o $B/arch-os/$p.exe -lws2_32 -lntdll -lpsapi; done
+          x86_64-w64-mingw32-g++-posix -O2 -std=c++17 -static -D_WIN32_WINNT=0x0A00 arch-os/pingpong.cpp -o $B/arch-os/pingpong.exe -lws2_32 -lsynchronization
+          x86_64-w64-mingw32-strip -g $B/bin/px4.exe $B/bin/px4_embed.dll; ls -la $B/bin/*.exe $B/bin/*.dll $B/arch-os
+      - uses: actions/upload-artifact@v7
+        with:
+          name: arch-os-mingw
+          retention-days: 2
+          path: |
+            build/arch/bin/px4.exe
+            build/arch/bin/px4_embed.dll
+            build/arch/arch-os
+            build/arch/etc
+            build/arch/mavlink
+            arch-os
+            platforms/posix/embed/px4_embed.h
+
+  windows:
+    needs: mingw
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: arch-os-mingw, path: up}
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: The prototype built with Visual C++
+        shell: cmd
+        run: |
+          cd up\arch-os\prototype
+          cl /nologo /std:c++17 /O2 /W4 /wd4127 /EHsc /D_WIN32_WINNT=0x0A00 /DNOMINMAX /external:W0 /external:I ..\..\build\arch\mavlink\common one_vehicle.cpp px4_sitl.cpp process_windows.cpp /Fe:..\..\build\arch\arch-os\one_vehicle_cl.exe || exit /b 1
+          dumpbin /nologo /dependents ..\..\build\arch\arch-os\one_vehicle_cl.exe
+          ..\..\build\arch\arch-os\one_vehicle_cl.exe ../../build/arch/bin/px4.exe ../../build/arch/etc %RUNNER_TEMP%/one-cl || type %RUNNER_TEMP%\one-cl\px4.log
+      - name: Measure and test
+        shell: bash
+        run: cd up; export WORK=$RUNNER_TEMP/w; arch-os/windows.sh $PWD/build/arch 5 1000
+
+  android:
+    name: android-ndk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: {PX4_SBOM_DISABLE: 1, CCACHE_DIR: "${{ github.workspace }}/.ccache-arch", CCACHE_MAXSIZE: 300M}
+    steps:
+      - uses: actions/checkout@v6
+        with: {submodules: recursive, fetch-depth: 0}
+      - uses: actions/cache@v4
+        with: {path: .ccache-arch, key: "arch-os-android-${{ github.sha }}", restore-keys: "arch-os-android-"}
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache astyle
+          python3 -m pip install --break-system-packages -r Tools/setup/requirements.txt
+      - run: arch-os/android.sh
