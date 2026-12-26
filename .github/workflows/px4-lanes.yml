@@ -1,0 +1,56 @@
+name: Scene 1, PX4 in a Command Prompt on Windows 11
+
+# Fork only. LANES=scene1.yml EXTRA="Screen.cs Keyboard.cs stage.ps1 camera_test.ps1 scene1.ps1" tools/win-build tech-writer-gif COMMIT gcc
+
+on:
+  push:
+    branches: ['ci/build-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PX4_SBOM_DISABLE: 1
+  CCACHE_DIR: C:\ccache
+
+jobs:
+  scene1:
+    name: scene1
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false, sparse-checkout: Tools/ci/probe}
+      - name: ffmpeg
+        run: |
+          $release = Invoke-RestMethod https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest -Headers @{ Authorization = 'Bearer ${{ github.token }}' }
+          $file = $release.assets | Where-Object name -match 'n8.1.*winarm64-gpl-shared' | Select-Object -First 1
+          curl.exe -fsSL $file.browser_download_url -o ffmpeg.zip; Expand-Archive ffmpeg.zip C:\ffmpeg-zip; Move-Item (Get-ChildItem C:\ffmpeg-zip -Directory).FullName C:\ffmpeg
+          exit 0
+      - name: The camera works
+        run: .\Tools\ci\probe\camera_test.ps1
+      - uses: actions/cache/restore@v4
+        with: {path: 'C:\ccache', key: 'gif-ccache-${{ github.run_id }}', restore-keys: gif-ccache-}
+      - name: PX4, built before the recording
+        run: |
+          curl.exe -fsSL https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-x86_64-pc-windows-msvc.zip -o pixi.zip
+          Expand-Archive pixi.zip C:\pixi; Add-Content $env:GITHUB_PATH C:\pixi
+          $ErrorActionPreference = 'Continue'
+          git clone --quiet --depth 1 --recursive --shallow-submodules https://github.com/$env:GITHUB_REPOSITORY.git --branch $env:GITHUB_REF_NAME C:\px4
+          cd C:\px4; git log -1 --format='%h %s'
+          C:\pixi\pixi.exe run -m Tools\setup\windows cmd /c "make px4_sitl_sih" > C:\build.log 2>&1; $code = $LASTEXITCODE
+          Get-Content C:\build.log -Tail 4; exit $code
+      - uses: actions/cache/save@v4
+        with: {path: 'C:\ccache', key: 'gif-ccache-${{ github.run_id }}'}
+      - name: The recording
+        run: .\Tools\ci\probe\scene1.ps1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: scene1, path: shots, retention-days: 3}
