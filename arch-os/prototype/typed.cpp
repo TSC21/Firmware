@@ -4,7 +4,11 @@
 #include "px4_sitl.hpp"
 #include "quadrotor.hpp"
 
-#define __EXPORT // the headers that PX4 generates need this and <uORB/uORB.h>, nothing else
+#define __EXPORT // the headers that PX4 generates need these and <uORB/uORB.h>, nothing else
+#if !defined(__BEGIN_DECLS)
+#define __BEGIN_DECLS extern "C" {
+#define __END_DECLS }
+#endif
 #include <uORB/topics/vehicle_command.h>
 #include <uORB/topics/vehicle_command_ack.h>
 #include <uORB/topics/vehicle_local_position.h>

@@ -138,7 +138,7 @@ struct ByTcp : Way {
 		folder = make_folder(config.folder); instance = config.instance; int yes = 1; sockaddr_in a{}; a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK); a.sin_port = htons(static_cast<uint16_t>(4560 + instance));
 		const Socket listener = socket(AF_INET, SOCK_STREAM, 0); setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char *>(&yes), sizeof(yes));
 		if (bind(listener, reinterpret_cast<sockaddr *>(&a), sizeof(a)) || listen(listener, 1)) { return "port is taken"; }
-		Stream unused, input; Stream::create_pair(unused, input); std::vector<std::string> environment{config.environment}; environment.push_back("PX4_SIM_MODEL=" + config.model); if (!config.network) { environment.push_back("PX4_ROS2_MIDDLEWARE=none"); }
+		Stream unused, input; Stream::create_pair(unused, input); std::vector<std::string> environment{config.environment}; environment.push_back("PX4_SIM_MODEL=" + config.model); if (!config.network) { environment.push_back("PX4_ROS2_MIDDLEWARE=none"); environment.push_back("PX4_SIM_NETWORK=none"); }
 		environment.push_back("PX4_RUNTIME_DIR=" + folder); // only so that command() finds it
 		const Result r = px4.start(config.px4, {"-d", "-i", std::to_string(instance), "-w", folder, config.etc}, environment, input, folder + "/px4.log"); if (!r) { return r.text; }
 		link = accept(listener, nullptr, nullptr); close_socket(listener); setsockopt(link, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char *>(&yes), sizeof(yes)); return "";
@@ -202,9 +202,40 @@ static int fly(const char *label, Way &way, const Config &config, long count)
 	fflush(stdout); return good ? 0 : 1;
 }
 
+#if defined(__linux__)
+/** Memory that would be free again if the process ended: what it shares with others counts in part */
+static double pss_mb(int pid)
+{
+	double kb = 0.; char line[200]; FILE *f = fopen(("/proc/" + std::to_string(pid) + "/smaps_rollup").c_str(), "r");
+	while (f && fgets(line, sizeof(line), f)) { if (sscanf(line, "Pss: %lf", &kb) == 1) { break; } }
+	if (f) { fclose(f); }
+	return kb / 1024.;
+}
+
+/** compare ... MEMORY=8: that many vehicles at once */
+template<typename Kind, typename... Arguments>
+static void memory(const char *label, Config config, int count, Arguments... arguments)
+{
+	std::vector<std::unique_ptr<Kind>> ways; double before = pss_mb(getpid()), own = 0., total = 0.;
+	for (int i = 0; i < count; i++) {
+		ways.emplace_back(new Kind(arguments...)); config.instance++; config.folder += "x"; const std::string problem = ways.back()->start(config); if (!problem.empty()) { printf("%s\n", problem.c_str()); return; }
+		Quadrotor body; Actuators actuators; for (int step = 0; step < 1000 && ways.back()->step(body.measure(), actuators); step++) { body.move(actuators); }
+	}
+	for (auto &way : ways) { total += way->process_id() ? pss_mb(way->process_id()) : 0.; }
+	own = pss_mb(getpid()); long threads = 0; if (DIR *d = opendir("/proc/self/task")) { while (readdir(d)) { threads++; } closedir(d); }
+	printf("%-8s %d vehicles: %.1f MB in this program (%.1f before), %.1f MB in px4 processes: %.1f MB for each vehicle; %ld threads in this program\n", label, count, own, before, total, (own - before + total) / count, threads - 2);
+}
+#endif
+
 int main(int argc, char **argv)
 {
 	if (argc < 6) { return 64; }
+#if defined(__linux__)
+	if (const char *count = getenv("MEMORY")) {
+		Config c; c.px4 = argv[1]; c.etc = argv[2]; c.folder = std::string(argv[3]) + "/p"; c.instance = 100; c.network = false;
+		memory<ByProcess>("process", c, atoi(count)); c.folder = std::string(argv[3]) + "/l"; c.instance = 100; if (argc > 6) { memory<ByLibrary>("library", c, atoi(count), std::string(argv[6])); } return 0;
+	}
+#endif
 #if defined(_WIN32)
 	WSADATA data; WSAStartup(MAKEWORD(2, 2), &data);
 #else
@@ -213,7 +244,7 @@ int main(int argc, char **argv)
 	Config config; config.px4 = argv[1]; config.etc = argv[2]; config.instance = 60; int bad = 0;
 	for (int round = 0; round < atoi(argv[4]); round++) {
 		for (const bool network : {false, true}) {
-			config.network = network; const long count = atol(argv[5]); config.folder = std::string(argv[3]) + "/" + std::to_string(round) + (network ? "n" : "l"); printf("round %d, %s\n", round, network ? "MAVLink and uXRCE-DDS on" : "without uXRCE-DDS (px4 has its MAVLink ports open, the library not)");
+			config.network = network; const long count = atol(argv[5]); config.folder = std::string(argv[3]) + "/" + std::to_string(round) + (network ? "n" : "l"); printf("round %d, %s\n", round, network ? "MAVLink and uXRCE-DDS on" : "no ports");
 			{ ByTcp way; config.folder += "-tcp"; bad += fly("tcp", way, config, count); }
 			{ ByProcess way; config.folder += "-process"; bad += fly("process", way, config, count); }
 			if (argc > 6) { ByLibrary way{argv[6]}; config.folder += "-library"; bad += fly("library", way, config, count); }

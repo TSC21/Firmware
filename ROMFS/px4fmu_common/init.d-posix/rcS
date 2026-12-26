@@ -356,7 +356,10 @@ then
 fi
 
 #user defined mavlink streams for instances can be in PATH
-. px4-rc.mavlink
+# A program that has started px4 for itself alone can do without the ports
+if [ "$PX4_SIM_NETWORK" != "none" ]; then
+	. px4-rc.mavlink
+fi
 
 # execute autostart post script if any
 [ -e "$autostart_file".post ] && . "$autostart_file".post

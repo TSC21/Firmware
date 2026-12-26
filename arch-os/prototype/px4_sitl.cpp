@@ -274,6 +274,7 @@ Result Vehicle::start(const Config &config)
 	environment.push_back("PX4_RUNTIME_DIR=" + vehicle->folder);    // and not /tmp, which all instances of this computer share
 
 	if (!config.network) {
+		environment.push_back("PX4_SIM_NETWORK=none");
 		environment.push_back("PX4_ROS2_MIDDLEWARE=none");
 	}
 
