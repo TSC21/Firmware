@@ -1,0 +1,23 @@
+name: Two MSYS installations
+
+on:
+  push:
+    branches: ['ci/build-gazebo*']
+
+permissions:
+  contents: read
+
+jobs:
+  mix:
+    name: msys-mix
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults: {run: {shell: cmd}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - shell: powershell
+        run: |
+          curl.exe -fsSL https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-x86_64-pc-windows-msvc.zip -o pixi.zip
+          Expand-Archive pixi.zip C:\pixi; Add-Content $env:GITHUB_PATH C:\pixi
+      - run: pixi run --locked -m Tools\setup\windows python Tools\ci\probe\msys_mix.py
