@@ -69,7 +69,7 @@
 namespace px4_posix
 {
 
-enum class Kind : unsigned char { file, directory, pipe, socket, serial, console, host };
+enum class Kind : unsigned char { file, directory, pipe, socket, serial, console };
 
 /**
  * Conditions that a thread can wait for. They are the values of POLLIN, POLLPRI, ... of <poll.h>,
@@ -272,9 +272,6 @@ bool has_free_number();
 /** Forgets a descriptor that the C runtime is about to close itself, as fclose() does. */
 void forget(int fd);
 
-/** From now on a number from 0 to 2 means this object, and what the runtime has there stays as it is. */
-void replace_standard_descriptor(int fd, Object *object);
-
 /**
  * True if a child process gets the descriptor, that is, if FD_CLOEXEC is not set. No handle of the
  * layer is inheritable. A function that starts a process passes on what this function allows.
@@ -417,8 +414,5 @@ void discard(Object *object);
 
 /** Runs before the constructors of the program. In startup.cpp. */
 void start_up();
-
-/** Closes the events that the threads have got from this_threads_event(). */
-void free_events();
 
 } // namespace px4_posix

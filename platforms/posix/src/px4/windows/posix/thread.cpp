@@ -38,8 +38,6 @@
 
 #include "thread.h"
 
-#include <px4_posix/host.h>
-
 #include <errno.h>
 #include <limits.h>
 #include <process.h>
@@ -47,7 +45,6 @@
 #include <string.h>
 
 #include <algorithm>
-#include <exception>
 #include <new>
 
 #ifndef _MSC_VER
@@ -72,11 +69,6 @@ namespace
 Thread *unused = nullptr;     ///< records of threads that are gone
 pthread_t last_id = 0;
 std::atomic<int> alive{1};    ///< threads of the program: the main thread and those of pthread_create()
-
-// After px4_posix_release_threads() Windows holds nothing for the layer any more. Destructors of static
-// objects may still call it, all on the thread that unloads the library, and share this record. It has
-// no destructor and no timer, because any use of it can be the last. The next pthread_create() ends that
-std::atomic<Thread *> last_thread{nullptr};
 
 DWORD main_thread_id()
 {
@@ -328,29 +320,11 @@ void call_start(Thread &self)
 
 #endif
 
-/** For an exception that is not caught Windows calls a function of the host, which ends the host. So none gets that far. */
-void call_start_in_host(Thread &self)
-{
-	try {
-		call_start(self);
-
-	} catch (...) {
-		std::terminate();
-	}
-}
-
 unsigned __stdcall run(void *record)
 {
 	Thread &self = *static_cast<Thread *>(record);
 	TlsSetValue(record_index(), &self);
-#ifdef _MSC_VER
-
-	if (px4_posix_get_host()) {
-		std::set_terminate(px4_posix_abort); // for this thread. The one of the runtime ends the host
-	}
-
-#endif
-	px4_posix_get_host() ? call_start_in_host(self) : call_start(self);
+	call_start(self);
 	finish(self);
 	leave_process(self);
 	return 0;
@@ -360,10 +334,6 @@ unsigned __stdcall run(void *record)
 
 Thread &current()
 {
-	if (Thread *last = last_thread.load(std::memory_order_relaxed)) {
-		return *last;
-	}
-
 	Thread *self = static_cast<Thread *>(TlsGetValue(record_index()));
 	return self ? *self : adopt_calling_thread();
 }
@@ -396,7 +366,7 @@ static void run_cleanup_handlers(Thread &self)
 {
 	finish(self);
 	leave_process(self);
-	_endthreadex(0); // and not ExitThread(): the runtime holds a reference to the DLL for each of its threads
+	_endthreadex(0); // and not ExitThread(): the runtime has data for each of its threads
 	abort(); // not reached
 }
 
@@ -429,7 +399,6 @@ int create(pthread_t *id, const pthread_attr_t &attr, void *(*start)(void *), vo
 		return EPERM; // px4_task_spawn_cmd() tries again without attributes, as on Linux without the privilege
 	}
 
-	last_thread.store(nullptr);
 	const Thread &self = current();
 	Thread *created = new_record();
 
@@ -615,55 +584,6 @@ int pthread_getname_np(pthread_t id, char *name, size_t size)
 
 	memcpy(name, thread->name, length + 1);
 	return 0;
-}
-
-// For a library
-
-void px4_posix_end_thread(void)
-{
-	Thread &self = current();
-	run_cleanup_handlers(self);
-	end_thread(self);
-}
-
-int px4_posix_get_threads(pthread_t *ids, int count)
-{
-	const LockGuard guard(threads_lock);
-	int found = 0;
-
-	for (const Thread *thread = all_threads; thread; thread = thread->next) {
-		// Destructors of thread_local objects may still run after `ended`, so Windows has to say that it is gone
-		if (thread->start && !thread->is_service && WaitForSingleObject(thread->handle, 0) == WAIT_TIMEOUT) {
-			if (found < count) {
-				ids[found] = thread->id;
-			}
-
-			found++;
-		}
-	}
-
-	return found;
-}
-
-void px4_posix_release_threads(void)
-{
-	alignas(Thread) static unsigned char memory[sizeof(Thread)];
-	stop_timers();
-	destroy_thread_local_objects(current());
-	Thread *last = new (memory) Thread;
-	last->wakeup.use_no_timer();
-	last_thread.store(last);
-	FlsFree(fls_index.exchange(FLS_OUT_OF_INDEXES)); // calls foreign_thread_ends() for the threads of the host
-	TlsFree(tls_index.exchange(TLS_OUT_OF_INDEXES));
-
-	while (all_threads) {
-		recycle(all_threads);
-	}
-
-	while (Thread *thread = unused) {
-		unused = thread->next;
-		delete thread;
-	}
 }
 
 // Cancellation
@@ -1004,9 +924,7 @@ int pthread_setspecific(pthread_key_t key, const void *value)
 
 static void destroy_objects_of_exiting_thread()
 {
-	if (!last_thread.load()) {
-		destroy_thread_local_objects(current());
-	}
+	destroy_thread_local_objects(current());
 }
 
 extern "C" int __cxa_thread_atexit(void (*destroy)(void *), void *object, void *) noexcept

@@ -56,14 +56,10 @@ class Wakeup
 {
 public:
 	Wakeup() = default;
-	~Wakeup();
 
 	void notify();
 
 	uint32_t notifications() const { return _notifications.load(); }
-
-	/** For a thread that is never joined: its handles could not be closed. */
-	void use_no_timer() { _uses_timer = false; }
 
 	/**
 	 * Blocks until notify(), a signalled object or the deadline. Can return without any of them.
@@ -80,7 +76,6 @@ private:
 	std::atomic<bool> _on_objects{false};
 	HANDLE _timer{nullptr}; ///< high-resolution timer, created by the first wait that needs it, like the event
 	HANDLE _event{nullptr};
-	bool _uses_timer{true};
 };
 
 /** A signal that has been sent and not delivered yet. Guarded by the lock in signal.cpp. */
@@ -218,9 +213,6 @@ bool is_waiting(const QueuedSignal &signal);
 
 /** Starts a thread of the layer itself, which takes no signals and does not keep the process alive. Null if it fails. */
 Thread *create_service_thread(void *(*start)(void *));
-
-/** Ends the thread that serves the timers. In timer.cpp. */
-void stop_timers();
 
 /** Gives the robust mutexes of a thread that ends to others. In sync.cpp. */
 void abandon_robust_mutexes(Thread &self);

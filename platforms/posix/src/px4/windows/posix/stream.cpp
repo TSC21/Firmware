@@ -15,7 +15,6 @@
 
 #include <px4_posix/descriptors.h>
 #include <px4_posix/files.h>
-#include <px4_posix/host.h>
 
 #include <limits.h>
 #include <stdlib.h>

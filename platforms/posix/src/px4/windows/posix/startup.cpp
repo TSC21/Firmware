@@ -34,15 +34,6 @@ void ignore_invalid_parameter(const wchar_t *, const wchar_t *, const wchar_t *,
 {
 }
 
-/** False in a library. What belongs to the process is not PX4's then, but that of the program around it. */
-bool is_program()
-{
-	HMODULE module = nullptr;
-	GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-			   reinterpret_cast<const wchar_t *>(ignore_invalid_parameter), &module);
-	return module == GetModuleHandleW(nullptr);
-}
-
 /**
  * Takes care of a standard stream that the program was started without.
  *
@@ -69,7 +60,7 @@ void start_up()
 {
 	static std::atomic<bool> started{false};
 
-	if (started.exchange(true) || !is_program()) {
+	if (started.exchange(true)) {
 		return;
 	}
 

@@ -95,7 +95,6 @@ void *serve(void *)
 
 	for (;;) {
 		const uint32_t seen = self.wakeup.notifications();
-		pthread_testcancel(); // see stop_timers()
 		int64_t left = INT64_MAX;
 		{
 			const LockGuard guard(timers_lock);
@@ -141,16 +140,6 @@ struct itimerspec remaining(const Timer &timer)
 }
 
 } // namespace
-
-void px4_posix::threads::stop_timers()
-{
-	if (service) {
-		pthread_cancel(service->id);
-		pthread_join(service->id, nullptr);
-		service = nullptr;
-		timers_lock = SRWLOCK_INIT; // a host ends the thread in expire() if the signal of a timer has no handler
-	}
-}
 
 int timer_create(clockid_t clock, struct sigevent *event, timer_t *id)
 {

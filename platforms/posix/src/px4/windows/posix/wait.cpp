@@ -26,15 +26,6 @@ namespace px4_posix
 namespace threads
 {
 
-Wakeup::~Wakeup()
-{
-	for (const HANDLE handle : {_timer, _event}) {
-		if (handle) {
-			CloseHandle(handle);
-		}
-	}
-}
-
 void Wakeup::notify()
 {
 	_notifications.fetch_add(1);
@@ -63,12 +54,12 @@ DWORD Wakeup::wait(uint32_t seen, const Deadline &deadline, const HANDLE *object
 		return count;
 	}
 
-	if (!_timer && _uses_timer) {
+	if (!_timer) {
 		// Wine accepts the flag and ignores it, its timers are precise anyway
 		_timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
 	}
 
-	if (!_event && _uses_timer) {
+	if (!_event) {
 		_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 	}
 

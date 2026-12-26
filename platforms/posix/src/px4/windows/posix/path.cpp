@@ -15,7 +15,6 @@
 #include "wait.h"
 
 #include <px4_posix/files.h>
-#include <px4_posix/host.h>
 
 #include <ctype.h>
 #include <fcntl.h>
@@ -107,21 +106,9 @@ bool take_root(const wchar_t *&rest, std::wstring &root)
 	return true;
 }
 
-// The working directory in the form of Path::name, if it is not the one of the process
-SRWLOCK own_directory_lock = SRWLOCK_INIT;
-std::wstring own_directory;
-
 /** The working directory in the form of Path::name. */
 std::wstring working_directory()
 {
-	{
-		const SharedLockGuard guard(own_directory_lock);
-
-		if (!own_directory.empty()) {
-			return own_directory;
-		}
-	}
-
 	const std::wstring current = text_of([](wchar_t *text, DWORD size) { return GetCurrentDirectoryW(size, text); });
 	const wchar_t *rest = current.c_str();
 	std::wstring name;
@@ -489,15 +476,7 @@ static int change_directory(const std::wstring &name, HANDLE directory)
 		return fail(ENOTDIR);
 	}
 
-	const std::wstring real = real_name(name, directory); // so that getcwd() has no links and ".." leads to the real parent
-
-	if (px4_posix_get_host() != nullptr) {
-		const LockGuard guard(own_directory_lock);
-		own_directory = real;
-		return 0;
-	}
-
-	const std::wstring plain = without_prefix(real);
+	const std::wstring plain = without_prefix(real_name(name, directory)); // so that getcwd() has no links and ".." leads to the real parent
 	return plain.size() > LONGEST_DIRECTORY ? fail(ENAMETOOLONG) : SetCurrentDirectoryW(plain.c_str()) ? 0 : fail_windows();
 }
 

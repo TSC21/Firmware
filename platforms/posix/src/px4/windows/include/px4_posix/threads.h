@@ -69,29 +69,4 @@ int pause(void);
 // <stdlib.h>
 PX4_POSIX_NO_RETURN void px4_posix_abort(void);
 
-// For px4 as a library, see px4_posix/host.h
-
-/**
- * Ends the calling thread as pthread_exit() does, but leaves the objects on its stack as they are.
- *
- * The functions that call exit() are not made for an exception that passes through them.
- */
-PX4_POSIX_NO_RETURN void px4_posix_end_thread(void);
-
-/**
- * Finds the threads of pthread_create() that Windows still knows, detached ones too.
- *
- * @param ids gets the first `count` of their ids, for pthread_getname_np() for example
- * @return how many there are
- */
-int px4_posix_get_threads(pthread_t *ids, int count);
-
-/**
- * Frees what Windows holds for the threads and timers of the layer. The host may unload the library after that.
- *
- * It has to be the last call, when px4_posix_get_threads() finds none. The destructors of static objects may
- * still use the layer after it, and pthread_create() starts it again.
- */
-void px4_posix_release_threads(void);
-
 PX4_POSIX_C_END

@@ -32,12 +32,6 @@ struct winsize;
 
 PX4_POSIX_C_BEGIN
 
-/**
- * Closes everything that is open and frees what Windows holds for the layer. For a library that its host is
- * going to unload, after the last thread of PX4 has ended. A program does not need it.
- */
-void px4_posix_release(void);
-
 // <unistd.h>, <fcntl.h>, <sys/ioctl.h>, <sys/uio.h>
 int px4_posix_close(int fd);
 int px4_posix_dup(int fd);

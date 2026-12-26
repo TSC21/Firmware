@@ -107,13 +107,12 @@ public:
 Socket *create_internet_socket(int domain, int type, int protocol, int open_flags);
 
 /**
- * Starts Winsock for the first function that needs it. It runs until px4_posix_release(), and not only
+ * Starts Winsock for the first function that needs it. It runs until the process ends, and not only
  * while there are sockets: when the last user in the process ends it, Wine closes all sockets in a list
  * without a lock. A thread that is in socket() or close() at that moment loses its socket, or closes a
  * handle that belongs to another thread by then (WSACleanup() in dlls/ws2_32/socket.c).
  */
 void start_winsock();
-void end_winsock();
 
 /**
  * The last thing that a program does. Windows resets the connections that a process leaves open, and the peer

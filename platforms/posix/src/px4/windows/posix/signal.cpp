@@ -14,16 +14,13 @@
  * and ends the process does not wait for a thread: the sender ends the process.
  *
  * The runtime raises SIGABRT in abort(), and Windows reports faults of the program and the keys of the
- * console in its own ways. They are connected when the program first asks for one of these signals. In
- * the process of a host (px4_posix/host.h) they stay as they are.
+ * console in its own ways. They are connected when the program first asks for one of these signals.
  */
 
 // The names signal() and raise() are those of the runtime in this file
 #define PX4_POSIX_RUNTIME_SIGNAL
 
 #include "thread.h"
-
-#include <px4_posix/host.h>
 
 #include <errno.h>
 #include <stdio.h>
@@ -151,13 +148,9 @@ void discard(PendingSignals &pending, int number)
 	while (take(pending, bit_of(number), info)) {}
 }
 
-/** What a signal does that has no handler. The caller holds no lock, because a host may end the thread only. */
+/** What a signal does that has no handler. */
 [[noreturn]] void end_process(int number)
 {
-	if (const struct px4_posix_host *host = px4_posix_get_host()) {
-		host->exit(host->context, 128 + number); // the status that a shell shows for it
-	}
-
 	TerminateProcess(GetCurrentProcess(), EXIT_BY_SIGNAL | number);
 	abort(); // not reached
 }
@@ -168,8 +161,7 @@ void discard(PendingSignals &pending, int number)
  */
 sigset_t signals_of_main(const Thread &self)
 {
-	// The main thread of a host may never call the layer again
-	for (const Thread *thread = px4_posix_get_host() ? nullptr : all_threads; thread; thread = thread->next) {
+	for (const Thread *thread = all_threads; thread; thread = thread->next) {
 		if (is_main(*thread)) {
 			return thread == &self || thread->ended ? 0 : ~thread->blocked;
 		}
@@ -220,7 +212,7 @@ int send(pthread_t id, const siginfo_t &info, QueuedSignal *reserved = nullptr)
 			}
 		}
 
-		if (!target && !px4_posix_get_host()) { // whose main thread may never call the layer again
+		if (!target) {
 			target = main_thread;
 		}
 
@@ -499,12 +491,12 @@ LONG WINAPI on_fault(EXCEPTION_POINTERS *exception)
 
 void on_abort(int) { px4_posix_abort(); } // for calls that go to the runtime, as those of the C++ library
 
-/** Makes Windows and the runtime report what a program that uses signals wants to know, unless they report to a host. */
+/** Makes Windows and the runtime report what a program that uses signals wants to know. */
 void connect_to_windows()
 {
 	static std::atomic<bool> connected{false};
 
-	if (!px4_posix_get_host() && !connected.exchange(true)) {
+	if (!connected.exchange(true)) {
 		SetConsoleCtrlHandler(on_console_event, TRUE);
 		runtime_filter = SetUnhandledExceptionFilter(on_fault);
 		signal(SIGABRT, on_abort);
@@ -678,7 +670,7 @@ int sigaction(int number, const struct sigaction *action, struct sigaction *old_
 
 	connect_to_windows();
 
-	if (number == SIGINT && action && action->sa_handler != SIG_DFL && action->sa_handler != SIG_IGN && !px4_posix_get_host()) {
+	if (number == SIGINT && action && action->sa_handler != SIG_DFL && action->sa_handler != SIG_IGN) {
 		// A shell can start a program so that it ignores Ctrl+C, and MSYS2 does. A handler takes the place of that
 		SetConsoleCtrlHandler(nullptr, FALSE);
 	}

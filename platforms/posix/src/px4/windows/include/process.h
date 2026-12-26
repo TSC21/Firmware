@@ -13,7 +13,6 @@
 #pragma once
 
 #define at_quick_exit px4_runtime_at_quick_exit
-#define exit          px4_runtime_exit
 #define quick_exit    px4_runtime_quick_exit
 #define system        px4_runtime_system
 #ifdef _MSC_VER
@@ -30,7 +29,6 @@
 #endif
 
 #undef at_quick_exit
-#undef exit
 #undef quick_exit
 #undef system
 #ifdef _MSC_VER

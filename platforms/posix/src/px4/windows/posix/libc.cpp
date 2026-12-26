@@ -302,9 +302,8 @@ char *px4_posix_dirname(char *path)
 
 #ifdef __MINGW32__
 /**
- * The one of the runtime ends the host of a library, and with msvcrt.dll a program ends like one that has
- * returned 3. The headers of mingw-w64 do not let another header hide it, so this one takes its place in
- * the linker.
+ * With the one of msvcrt.dll, a program ends like one that has returned 3. The headers of mingw-w64 do not
+ * let another header hide it, so this one takes its place in the linker.
  */
 extern "C" void abort(void) { px4_posix_abort(); }
 #endif

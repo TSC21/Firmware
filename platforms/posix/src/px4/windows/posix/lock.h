@@ -28,8 +28,8 @@ namespace px4_posix
  * Whether the calling thread is the last one of a process that ends.
  *
  * Windows first stops all other threads, wherever they are, and then runs the destructors of the static
- * objects in its DLLs. PX4 can be in one of them. A stopped thread may own any lock and may have left
- * any list half changed. But no thread is left to lock out or to wake, so the layer does neither.
+ * objects in DLLs. PX4's modules can be DLLs. A stopped thread may own any lock and may have left any
+ * list half changed. But no thread is left to lock out or to wake, so the layer does neither.
  */
 inline bool is_alone() { return RtlDllShutdownInProgress(); }
 
