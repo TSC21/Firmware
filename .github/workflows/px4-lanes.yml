@@ -1,0 +1,20 @@
+name: Clocks of the C++ library
+on: {push: {branches: ['ci/build-*']}}
+permissions: {contents: read}
+jobs:
+  clocks:
+    name: clocks-${{ matrix.n }}
+    runs-on: windows-2022
+    timeout-minutes: 20
+    strategy: {fail-fast: false, matrix: {n: [1, 2, 3, 4]}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - shell: powershell
+        run: |
+          curl.exe -fsSL https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-x86_64-pc-windows-msvc.zip -o pixi.zip
+          Expand-Archive pixi.zip C:\pixi; Add-Content $env:GITHUB_PATH C:\pixi
+      - shell: cmd
+        run: pixi run --locked -m Tools\setup\windows g++ -O2 Tools\ci\probe\clocks.cpp -o clocks.exe
+      - shell: cmd
+        run: pixi run --locked -m Tools\setup\windows clocks.exe
