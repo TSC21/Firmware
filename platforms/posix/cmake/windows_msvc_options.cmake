@@ -48,6 +48,7 @@ function(px4_msvc_add_options)
 			/wd4201 # anonymous structs
 
 			# what PX4 doesn't ask of GCC and Clang either
+			/wd4101 # an exception that is caught and not used
 			/wd4127 # a condition that is constant
 			/wd4244 /wd4245 /wd4267 /wd4305 /wd4310 # conversions: -Wconversion
 			/wd4324 # padding for alignas(): -Wpadded

@@ -57,6 +57,9 @@ bool run_command(int instance, const px4_shell::Words &words, int output, int &s
 	if (stream != nullptr) {
 		pthread_setspecific(px4_daemon::Server::get_pthread_key(), nullptr);
 		fclose(stream);
+
+	} else {
+		fflush(stdout); // The script writes past this buffer. In a file, its next line would come first
 	}
 
 	return true;
