@@ -3,7 +3,7 @@ name: Windows build
 on:
   push:
     branches:
-    - 'main'
+    - 'ci/flight-*'
     paths-ignore:
       - 'docs/**'
   # Pull requests cross compile px4.exe and fly it with Wine, both on Linux. The
@@ -36,7 +36,7 @@ env:
   # A download of git that stands still ends after a minute and is tried again. Some took 5 to 20 min
   GIT_HTTP_LOW_SPEED_LIMIT: 1000
   GIT_HTTP_LOW_SPEED_TIME: 60
-  ALL_TESTS: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+  ALL_TESTS: ${{ github.event_name == 'schedule' || github.event_name == 'push' }}
   HELP: You need no Windows computer, see https://docs.px4.io/main/en/dev_setup/dev_env_windows_native_maintenance#ci_failure
 
 jobs:
@@ -120,7 +120,7 @@ jobs:
     env:
       # As long as many paths of users are: with D:\a\PX4-Autopilot\PX4-Autopilot in front, 60 characters, the
       # longest path that the build allows. A fork with another name builds at the top
-      DIRECTORY: ${{ endsWith(github.repository, '/PX4-Autopilot') && 'firstname.lastname/projects' || '.' }}
+      DIRECTORY: firstname.lastname/Documents/projects
       ENVIRONMENT: ${{ matrix.toolchain == 'gcc' && 'default' || matrix.toolchain }}
       BUILD_DIR: build/px4_sitl_sih${{ matrix.toolchain != 'gcc' && format('_{0}', matrix.toolchain) || '' }}
     steps:
