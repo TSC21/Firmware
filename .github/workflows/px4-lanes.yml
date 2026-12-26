@@ -1,0 +1,39 @@
+name: Gazebo on Linux with the changes for Windows
+
+# Fork only. The branch changes files that Linux uses as well: does px4_sitl still build and fly with Gazebo there?
+
+on:
+  push:
+    branches: ['ci/build-gazebo*']
+
+permissions:
+  contents: read
+
+env:
+  PX4_SBOM_DISABLE: 1
+
+jobs:
+  linux:
+    name: linux-${{ matrix.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy: {fail-fast: false, matrix: {version: [with, base]}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 0, submodules: recursive, persist-credentials: false}
+      # The same without the two commits, to compare with
+      - if: matrix.version == 'base'
+        run: |
+          git checkout 124977ae6d4 -- ROMFS src/modules/simulation platforms Tools/setup
+          git status --short | head -30
+      - name: Setup of the guide
+        run: bash Tools/setup/ubuntu.sh --no-nuttx > setup.log 2>&1 || (tail -50 setup.log; exit 1)
+      - name: Build
+        run: make px4_sitl 2>&1 | tail -15; exit ${PIPESTATUS[0]}
+      - name: Fly
+        run: |
+          pip install --break-system-packages -q pymavlink psutil
+          gz sim --versions
+          python3 Tools/ci/probe/gazebo_probe.py --name linux-${{ matrix.version }} --gz "$(command -v gz)" --cwd "$PWD" --out "$RUNNER_TEMP/linux.json"
+      - if: always()
+        run: ls build/px4_sitl_default/src/modules/simulation/gz_plugins/*.so; cat build/px4_sitl_default/gz_env.sh | sed -n '14,50p'
