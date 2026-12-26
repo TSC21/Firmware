@@ -1,0 +1,21 @@
+name: Do the tests of a serial port run
+# Fork only. WindowsPort.* with and without CONFORMANCE_PORT.
+on:
+  push:
+    branches:
+    - 'ci/flight-*'
+permissions:
+  contents: read
+jobs:
+  com2:
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 20
+    strategy: {fail-fast: false, matrix: {system: [windows-2022, windows-2025, windows-11-arm]}}
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1, persist-credentials: false}
+      - run: cmake -S platforms/posix/test/conformance -B b && cmake --build b --config RelWithDebInfo --parallel 4 --target unit-test_windows_descriptors
+      - run: |
+          t=$(find b -name 'unit-test_windows_descriptors.exe' | head -1)
+          for port in '' COM2; do CONFORMANCE_PORT=$port $t --gtest_filter='WindowsPort.*' | grep -E '^\[ +(OK|SKIPPED|FAILED) +\] Windows' | sort -u | sed "s/^/RESULT <$port> /"; done
