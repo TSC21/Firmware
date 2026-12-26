@@ -97,12 +97,10 @@ vs2022_win-64 = "*"
 gz-harmonic = "*"
 cppzmq = "*" # gz-transport asks for it in its CMake package, and does not bring it
 
-# px4-rc.gzsim needs programs that PX4's own shell for startup scripts does not have
 [feature.gazebo.activation.env]
 CC = "clang"
 CXX = "clang++"
 BUILD_DIR_SUFFIX = "_gazebo"
-PX4_SH = "%CONDA_PREFIX%\\Library\\usr\\bin\\sh.exe"
 # A directory without descriptions of messages. gz-msgs 10 cannot read its own on Windows, and every program
 # that uses it says so. Nothing needs them
 GZ_MSGS_INSTALL_PREFIX = "%CONDA_PREFIX%"
