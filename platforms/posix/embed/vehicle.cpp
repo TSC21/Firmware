@@ -287,15 +287,23 @@ void Vehicle::run_startup_script()
 			::close(output[1]);
 		}
 
-		FILE *lines = fdopen(output[0], "r");
-		char line[512];
+		// Not through a FILE: its lock would be held while this thread waits, and whoever flushes all streams would wait too
+		char buffer[512];
+		std::string line;
 
-		while (fgets(line, sizeof(line), lines) != nullptr) {
-			line[strcspn(line, "\n")] = '\0';
-			border::log(line);
+		for (ssize_t size = 0; (size = ::read(output[0], buffer, sizeof(buffer))) > 0;) {
+			for (const char *c = buffer; c < buffer + size; c++) {
+				if (*c != '\n') {
+					line += *c;
+
+				} else {
+					border::log(line.c_str());
+					line.clear();
+				}
+			}
 		}
 
-		fclose(lines);
+		::close(output[0]);
 	}
 
 	const Lock lock{_mutex};
