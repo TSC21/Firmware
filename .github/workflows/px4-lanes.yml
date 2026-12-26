@@ -1,0 +1,132 @@
+name: PX4 on Windows, start and end
+
+# Fork only, pushed by tools/win-build with LANES and EXTRA. One MinGW cross build and one Linux build of the commit, each with
+# the variants of the simulation loop that EXTRA brings (variant-*.diff, none is fine), then: how px4 starts, runs and ends on
+# Windows, Linux and Wine, 20 starts in a row, the console, the speed of the variants, and scripted flights in simulated time,
+# which the last job compares.
+
+on:
+  push:
+    branches: ['ci/build-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PX4_SBOM_DISABLE: 1
+
+jobs:
+  build:
+    name: build-${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
+    timeout-minutes: 60
+    strategy: {fail-fast: false, matrix: {target: [px4_sitl_mingw, px4_sitl_default]}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - run: git config --system --add safe.directory '*' && apt-get update -qq && apt-get install -y -qq --no-install-recommends g++-mingw-w64-x86-64-posix
+      - uses: actions/cache@v5
+        with:
+          path: ~/.cache/ccache
+          key: port-lanes-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: port-lanes-${{ matrix.target }}-
+      - name: The commit, then each variant
+        env: {CCACHE_MAXSIZE: 900M}
+        run: |
+          set -e; b=build/${{ matrix.target }}; [ ${{ matrix.target }} = px4_sitl_mingw ] && { exe=.exe; strip=x86_64-w64-mingw32-strip; } || { exe=; strip=strip; }
+          make ${{ matrix.target }}; mkdir -p up/bin; cp -r $b/etc up/; cp $b/bin/px4$exe $b/bin/px4-alias.sh up/bin/; $strip up/bin/px4$exe
+          for v in $(ls Tools/ci/probe/variant-*.diff 2>/dev/null); do
+            n=$(basename $v .diff); git apply $v; make ${{ matrix.target }}; mkdir -p up/$n; cp $b/bin/px4$exe up/$n/px4$exe; $strip up/$n/px4$exe; git checkout -q -- src platforms
+          done
+          cp -r Tools/ci/probe up/probe; ls -la up
+      - uses: actions/upload-artifact@v7
+        with: {name: "${{ matrix.target }}", path: up}
+
+  windows:
+    name: windows-${{ matrix.part }}
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 40
+    strategy: {fail-fast: false, matrix: {part: [runtime, boots, console]}}
+    defaults: {run: {shell: bash}}
+    env: {PYTHONUTF8: 1, MSYS_NO_PATHCONV: 1}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: px4_sitl_mingw, path: up}
+      - run: |
+          python -m pip install -q pymavlink psutil pyulog pyte pywinpty
+          for d in up/bin $(ls -d up/variant-* 2>/dev/null); do (cd $d; cp -n ../bin/px4-alias.sh . || true; sed -n "s/^alias [^=]*='\(px4-[^ ]*\) .*/\1/p" ../bin/px4-alias.sh | while read -r n; do ln px4.exe $n.exe; done); done; ls up/bin | wc -l
+      - if: matrix.part == 'runtime'
+        run: python up/probe/runtime_tests.py --px4 up/bin/px4.exe --etc up/etc
+      - if: matrix.part == 'boots'
+        run: BOOTS=20 python up/probe/runtime_tests.py --px4 up/bin/px4.exe --etc up/etc --only boots
+      - if: matrix.part == 'console'
+        run: python up/probe/console_tests.py --px4 up/bin/px4.exe --etc up/etc
+      - if: matrix.part == 'speed'
+        run: for d in up/bin $(ls -d up/variant-* 2>/dev/null); do python up/probe/speed_probe.py --px4 $d/px4.exe --etc up/etc --label $(basename $d); done
+
+      - if: matrix.part == 'flights'
+        run: python up/probe/lockstep_runs.py plan --up up --label windows
+      - if: matrix.part == 'flights'
+        uses: actions/upload-artifact@v7
+        with: {name: flights-windows, path: flights}
+
+  linux:
+    name: linux-${{ matrix.part }}
+    needs: build
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
+    timeout-minutes: 40
+    strategy: {fail-fast: false, matrix: {part: [runtime]}}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: px4_sitl_default, path: up}
+      - run: |
+          pip install --break-system-packages -q pymavlink psutil pyulog || pip install -q pymavlink psutil pyulog
+          for d in up/bin $(ls -d up/variant-* 2>/dev/null); do (cd $d; chmod +x px4; cp -n ../bin/px4-alias.sh . || true; sed -n "s/^alias [^=]*='\(px4-[^ ]*\) .*/\1/p" ../bin/px4-alias.sh | while read -r n; do ln -s px4 $n; done); done
+      - if: matrix.part == 'runtime'
+        run: python3 up/probe/runtime_tests.py --px4 up/bin/px4 --etc up/etc
+      - if: matrix.part == 'speed'
+        run: for d in up/bin $(ls -d up/variant-* 2>/dev/null); do python3 up/probe/speed_probe.py --px4 $d/px4 --etc up/etc --label $(basename $d); done
+      - if: startsWith(matrix.part, 'flights')
+        run: python3 up/probe/lockstep_runs.py plan --up up --label ${{ matrix.part == 'flights' && 'linux' || 'linux2' }}
+      - if: startsWith(matrix.part, 'flights')
+        uses: actions/upload-artifact@v7
+        with: {name: 'flights-${{ matrix.part }}', path: flights}
+
+  wine:
+    name: wine-${{ matrix.part }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy: {fail-fast: false, matrix: {part: [runtime, boots]}}
+    env: {WINEDEBUG: -all}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: px4_sitl_mingw, path: up}
+      - timeout-minutes: 8
+        run: |
+          sudo dpkg --add-architecture i386 && sudo mkdir -pm755 /etc/apt/keyrings
+          sudo wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
+          sudo wget -qNP /etc/apt/sources.list.d/ https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources
+          O="-o Acquire::Retries=5 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20"; sudo apt-get $O update && sudo apt-get $O install -y --install-recommends winehq-stable
+      - run: |
+          wine --version && wineboot -i; pip install --break-system-packages -q pymavlink psutil pyulog
+          for d in up/bin $(ls -d up/variant-* 2>/dev/null); do (cd $d; chmod +x px4.exe; cp -n ../bin/px4-alias.sh . || true; sed -n "s/^alias [^=]*='\(px4-[^ ]*\) .*/\1/p" ../bin/px4-alias.sh | while read -r n; do ln px4.exe $n.exe; done); done
+      - if: matrix.part == 'runtime'
+        run: python3 up/probe/runtime_tests.py --wrapper wine --px4 up/bin/px4.exe --etc up/etc --tmp $RUNNER_TEMP
+      - if: matrix.part == 'boots'
+        run: BOOTS=20 python3 up/probe/runtime_tests.py --wrapper wine --px4 up/bin/px4.exe --etc up/etc --tmp $RUNNER_TEMP --only boots
+      - if: matrix.part == 'speed'
+        run: for d in up/bin $(ls -d up/variant-* 2>/dev/null); do python3 up/probe/speed_probe.py --wrapper wine --px4 $d/px4.exe --etc up/etc --tmp $RUNNER_TEMP --label $(basename $d); done
+      - if: matrix.part == 'flights'
+        run: python3 up/probe/lockstep_runs.py plan --up up --label wine --wrapper wine --tmp $RUNNER_TEMP
+      - if: matrix.part == 'flights'
+        uses: actions/upload-artifact@v7
+        with: {name: flights-wine, path: flights}
+
