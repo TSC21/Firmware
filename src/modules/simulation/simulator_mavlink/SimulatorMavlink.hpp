@@ -237,9 +237,9 @@ private:
 	hrt_abstime _last_sitl_timestamp{0};
 
 	void run();
-#if defined(CONFIG_BOARD_EMBED)
+#if defined(ENABLE_LOCKSTEP_SCHEDULER)
 	void run_in_host();
-#endif // CONFIG_BOARD_EMBED
+#endif // ENABLE_LOCKSTEP_SCHEDULER
 
 	void handle_message(const mavlink_message_t *msg);
 	void handle_message_distance_sensor(const mavlink_message_t *msg);

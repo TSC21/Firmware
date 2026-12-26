@@ -50,6 +50,7 @@
 #include <string.h>
 #include <errno.h>
 #include "hrt_work.h"
+#include <turns.h>
 
 // Voxl board specific API definitions to get time
 #if defined(CONFIG_MUORB_APPS_SYNC_TIMESTAMP)
@@ -507,6 +508,11 @@ int px4_clock_settime(clockid_t clk_id, const struct timespec *ts)
 
 	} else {
 		lockstep_scheduler.set_absolute_time(ts_to_abstime(ts));
+
+		if (turns::enabled) {
+			turns::time_has_moved(ts_to_abstime(ts));
+		}
+
 		return 0;
 	}
 }
@@ -515,10 +521,20 @@ int px4_usleep(useconds_t usec)
 {
 	if (lockstep_scheduler.get_absolute_time() == 0) {
 		// Until the time is set by the simulator, we fallback to the normal usleep
+		if (turns::enabled) {
+			turns::sleep_in_boot(usec);
+			return 0;
+		}
+
 		return system_usleep(usec);
 	}
 
 	const uint64_t time_finished = lockstep_scheduler.get_absolute_time() + usec;
+
+	if (turns::enabled) {
+		turns::sleep_until(time_finished);
+		return 0;
+	}
 
 	return lockstep_scheduler.usleep_until(time_finished);
 }
@@ -532,6 +548,11 @@ unsigned int px4_sleep(unsigned int seconds)
 
 	const uint64_t time_finished = lockstep_scheduler.get_absolute_time() + ((uint64_t)seconds * 1000000);
 
+	if (turns::enabled) {
+		turns::sleep_until(time_finished);
+		return 0;
+	}
+
 	return lockstep_scheduler.usleep_until(time_finished);
 }
 
@@ -540,7 +561,14 @@ int px4_pthread_cond_timedwait(pthread_cond_t *cond,
 			       const struct timespec *ts)
 {
 	const uint64_t scheduled = ts_to_abstime(ts);
-	return lockstep_scheduler.cond_timedwait(cond, mutex, scheduled);
+	const bool takes_turns = turns::leave();
+	const int ret = lockstep_scheduler.cond_timedwait(cond, mutex, scheduled);
+
+	if (takes_turns) {
+		turns::enter();
+	}
+
+	return ret;
 }
 
 int px4_lockstep_register_component()
@@ -555,6 +583,11 @@ void px4_lockstep_unregister_component(int component)
 
 void px4_lockstep_wait_for_components()
 {
+	if (turns::enabled) {
+		turns::wait_until_idle();
+		return;
+	}
+
 	lockstep_scheduler.components().wait_for_components();
 }
 #endif

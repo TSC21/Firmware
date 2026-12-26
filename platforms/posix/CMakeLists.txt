@@ -28,6 +28,7 @@ add_definitions(-DPX4_SOURCE_DIR="${PX4_SOURCE_DIR}" -DPX4_BINARY_DIR="${PX4_BIN
 
 add_executable(px4
 	src/px4/common/main.cpp
+		src/px4/common/startup_script.cpp
 	apps.cpp
 	)
 
@@ -77,7 +78,7 @@ if(NOT ANDROID)
 	target_link_libraries(px4 PRIVATE pthread)
 endif()
 
-target_link_libraries(px4 PRIVATE uORB)
+target_link_libraries(px4 PRIVATE uORB px4_shell)
 
 if(WIN32)
 	px4_windows_configure_executable(px4)

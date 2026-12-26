@@ -31,6 +31,7 @@
  *
  ****************************************************************************/
 
+#include <turns.h>
 #include <px4_platform_common/px4_work_queue/WorkItem.hpp>
 
 #include <px4_platform_common/px4_work_queue/WorkQueue.hpp>
@@ -108,7 +109,7 @@ void WorkItem::Deinit()
 		// which would deadlock waiting on ourselves.
 		if (!pthread_equal(pthread_self(), wq_temp->runner_tid())) {
 			while (wq_temp->is_running(this)) {
-				system_usleep(100); // lockstep time can stand still until this thread goes on
+				turns::wall_sleep(100); // lockstep time can stand still until this thread goes on
 			}
 		}
 

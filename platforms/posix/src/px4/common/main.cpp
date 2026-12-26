@@ -79,6 +79,8 @@
 #include "px4_daemon/client.h"
 #include "px4_daemon/server.h"
 #include "px4_daemon/pxh.h"
+#include "step_link.h"
+#include "startup_script.h"
 
 #ifdef __PX4_WINDOWS
 #include "../windows/px4/px4_windows.h"
@@ -86,7 +88,7 @@
 
 #define MODULE_NAME "px4"
 
-static const char *LOCK_FILE_PATH = "/tmp/px4_lock";
+static const char *LOCK_FILE_PATH = (getenv("PX4_SIM_STEP_FD") || getenv("PX4_SIM_STEP_PORT")) ? "./px4_lock" : "/tmp/px4_lock";
 
 #ifndef PATH_MAX
 #define PATH_MAX 1024
@@ -94,6 +96,12 @@ static const char *LOCK_FILE_PATH = "/tmp/px4_lock";
 
 
 static volatile bool _exit_requested = false;
+
+#ifdef PX4_SITL_LIBRARY
+static constexpr bool in_another_program = true;
+#else
+static constexpr bool in_another_program = false;
+#endif
 
 
 namespace px4
@@ -121,7 +129,11 @@ static int change_directory(const std::string &directory);
 
 
 #ifdef __PX4_SITL_MAIN_OVERRIDE
+#ifdef PX4_SITL_LIBRARY
+extern "C" __EXPORT int SITL_MAIN(int argc, char **argv);
+#else
 int SITL_MAIN(int argc, char **argv);
+#endif
 
 int SITL_MAIN(int argc, char **argv)
 #else
@@ -369,7 +381,10 @@ int main(int argc, char **argv)
 			return -1;
 		}
 
-		register_sig_handler();
+		if (!in_another_program) {
+			register_sig_handler();
+		}
+
 		set_cpu_scaling();
 
 		ret = create_dirs();
@@ -396,7 +411,14 @@ int main(int argc, char **argv)
 			return ret;
 		}
 
+		StepLink::ended = [] { sig_int_handler(0); };
+
+		if (!StepLink::open_from_environment()) {
+			return PX4_ERROR;
+		}
+
 		ret = run_startup_script(commands_file, absolute_binary_path, instance);
+		StepLink::boot_complete(ret == 0);
 
 		if (ret == 0) {
 			// We now block here until we need to exit.
@@ -423,8 +445,11 @@ int main(int argc, char **argv)
 			return PX4_ERROR;
 		}
 
-		std::string cmd("shutdown");
-		px4_daemon::Pxh::process_line(cmd, true);
+		// In another program the threads stay. They wait for simulated time, which does not move any more
+		if (!in_another_program) {
+			std::string cmd("shutdown");
+			px4_daemon::Pxh::process_line(cmd, true);
+		}
 	}
 
 	return PX4_OK;
@@ -640,9 +665,10 @@ int run_startup_script(const std::string &commands_file, const std::string &abso
 
 	if (!shell_command.empty()) {
 #ifdef __PX4_WINDOWS
-		ret = px4_windows::run_startup_script(commands_file, instance, [] { return _exit_requested; });
+		ret = run_startup_script_in_px4(commands_file, instance, [] { return _exit_requested; });
 #else
-		ret = system(shell_command.c_str());
+		ret = getenv("PX4_SIM_SHELL") ? run_startup_script_in_px4(commands_file, instance, [] { return _exit_requested; }) :
+		      system(shell_command.c_str());
 #endif
 
 		if (ret == 0) {

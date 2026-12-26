@@ -37,6 +37,7 @@
  */
 
 #include "sock_protocol.h"
+#include <cstdlib>
 
 namespace px4_daemon
 {
@@ -44,7 +45,7 @@ namespace px4_daemon
 std::string get_socket_path(int instance_id)
 {
 	// TODO: Use /var/run/px4/$instance/sock (or /var/run/user/$UID/... for non-root).
-	return "/tmp/px4-sock-" + std::to_string(instance_id);
+	return ((getenv("PX4_SIM_STEP_FD") || getenv("PX4_SIM_STEP_PORT")) ? "./px4-sock-" : "/tmp/px4-sock-") + std::to_string(instance_id);
 }
 
 } // namespace px4_daemon

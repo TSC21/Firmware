@@ -56,6 +56,7 @@
 
 #include "pxh.h"
 #include "server.h"
+#include <turns.h>
 
 namespace px4_daemon
 {
@@ -290,7 +291,9 @@ void
 	}
 
 	// Run the actual command.
+	turns::enter();
 	int retval = Pxh::process_line(cmd, true);
+	turns::leave();
 
 	// Report return value.
 	char buf[2] = {0, (char)retval};

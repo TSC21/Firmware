@@ -57,9 +57,9 @@
 
 #include <limits>
 
-#if defined(CONFIG_BOARD_EMBED)
+#if defined(ENABLE_LOCKSTEP_SCHEDULER)
 #include <lockstep_host.h>
-#endif // CONFIG_BOARD_EMBED
+#endif // ENABLE_LOCKSTEP_SCHEDULER
 
 static int _fd;
 static unsigned char _buf[2048];
@@ -1197,14 +1197,14 @@ void SimulatorMavlink::send_mavlink_message(const mavlink_message_t &aMsg)
 
 	bufLen = mavlink_msg_to_send_buffer(buf, &aMsg);
 
-#if defined(CONFIG_BOARD_EMBED)
+#if defined(ENABLE_LOCKSTEP_SCHEDULER)
 
 	if (LockstepHost::instance) {
 		LockstepHost::instance->send(buf, bufLen);
 		return;
 	}
 
-#endif // CONFIG_BOARD_EMBED
+#endif // ENABLE_LOCKSTEP_SCHEDULER
 
 	ssize_t len;
 
@@ -1301,7 +1301,7 @@ void SimulatorMavlink::send_heartbeat()
 	send_mavlink_message(message);
 }
 
-#if defined(CONFIG_BOARD_EMBED)
+#if defined(ENABLE_LOCKSTEP_SCHEDULER)
 /** The program that PX4 is embedded in is the simulator: function calls take the place of the connection */
 void SimulatorMavlink::run_in_host()
 {
@@ -1330,7 +1330,7 @@ void SimulatorMavlink::run_in_host()
 
 	orb_unsubscribe(_actuator_outputs_sub);
 }
-#endif // CONFIG_BOARD_EMBED
+#endif // ENABLE_LOCKSTEP_SCHEDULER
 
 void SimulatorMavlink::run()
 {
@@ -1613,7 +1613,7 @@ int SimulatorMavlink::start(int argc, char *argv[])
 			_instance->set_port(atoi(argv[5]));
 		}
 
-#if defined(CONFIG_BOARD_EMBED)
+#if defined(ENABLE_LOCKSTEP_SCHEDULER)
 
 		if (LockstepHost::instance) {
 			_instance->run_in_host();
@@ -1621,7 +1621,7 @@ int SimulatorMavlink::start(int argc, char *argv[])
 			return 0;
 		}
 
-#endif // CONFIG_BOARD_EMBED
+#endif // ENABLE_LOCKSTEP_SCHEDULER
 
 		_instance->run();
 
@@ -1663,13 +1663,13 @@ int simulator_mavlink_main(int argc, char *argv[])
 						SimulatorMavlink::start,
 						argv);
 
-#if defined(CONFIG_BOARD_EMBED)
+#if defined(ENABLE_LOCKSTEP_SCHEDULER)
 
 		if (LockstepHost::instance) {
 			return 0; // time starts after the startup script
 		}
 
-#endif // CONFIG_BOARD_EMBED
+#endif // ENABLE_LOCKSTEP_SCHEDULER
 
 #if defined(ENABLE_LOCKSTEP_SCHEDULER)
 

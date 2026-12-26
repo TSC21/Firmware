@@ -31,6 +31,7 @@
  *
  ****************************************************************************/
 
+#include <turns.h>
 #include "worker_thread.hpp"
 #include "accelerometer_calibration.h"
 #if defined(CONFIG_SENSORS_VEHICLE_AIRSPEED)
@@ -101,7 +102,7 @@ void WorkerThread::startTask(Request request)
 	param.sched_priority = SCHED_PRIORITY_DEFAULT - 50;
 	pthread_attr_setschedparam(&low_prio_attr, &param);
 
-	int ret = pthread_create(&_thread_handle, &low_prio_attr, &threadEntryTrampoline, this);
+	int ret = turns::create_thread(&_thread_handle, &low_prio_attr, &threadEntryTrampoline, this);
 	pthread_attr_destroy(&low_prio_attr);
 
 	if (ret == 0) {

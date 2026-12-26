@@ -356,7 +356,11 @@ then
 fi
 
 #user defined mavlink streams for instances can be in PATH
-. px4-rc.mavlink
+# A simulation program can do without the ports: PX4_SIM_NETWORK=0
+if [ "$PX4_SIM_NETWORK" != "0" ]
+then
+	. px4-rc.mavlink
+fi
 
 # execute autostart post script if any
 [ -e "$autostart_file".post ] && . "$autostart_file".post
@@ -394,3 +398,9 @@ fi
 
 mavlink boot_complete
 replay trystart
+
+# A simulation program starts the time when the boot is complete, and ekf2 starts in the background
+if [ -n "$PX4_SIM_STEP_FD$PX4_SIM_STEP_PORT" ]
+then
+	wait
+fi

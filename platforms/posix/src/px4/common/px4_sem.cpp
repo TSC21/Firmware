@@ -49,6 +49,7 @@
 #if (defined(__PX4_DARWIN) || defined(__PX4_CYGWIN) || defined(__PX4_POSIX)) && !defined(__PX4_QURT)
 
 #include <px4_platform_common/posix.h>
+#include <turns.h>
 
 int px4_sem_init(px4_sem_t *s, int pshared, unsigned value)
 {
@@ -77,6 +78,10 @@ int px4_sem_setprotocol(px4_sem_t *s, int protocol)
 
 int px4_sem_wait(px4_sem_t *s)
 {
+	if (turns::enabled) {
+		return turns::wait(s, 0);
+	}
+
 	int ret = pthread_mutex_lock(&(s->lock));
 
 	if (ret) {
@@ -103,6 +108,11 @@ int px4_sem_wait(px4_sem_t *s)
 
 int px4_sem_trywait(px4_sem_t *s)
 {
+	if (turns::enabled) {
+		errno = turns::try_wait(s);
+		return errno ? -1 : 0;
+	}
+
 	int ret = pthread_mutex_lock(&(s->lock));
 
 	if (ret) {
@@ -124,6 +134,11 @@ int px4_sem_trywait(px4_sem_t *s)
 
 int px4_sem_timedwait(px4_sem_t *s, const struct timespec *abstime)
 {
+	if (turns::enabled) {
+		errno = turns::wait(s, abstime->tv_sec * 1000000ull + abstime->tv_nsec / 1000);
+		return errno ? -1 : 0;
+	}
+
 	int ret = pthread_mutex_lock(&(s->lock));
 
 	if (ret) {
@@ -162,6 +177,10 @@ int px4_sem_timedwait(px4_sem_t *s, const struct timespec *abstime)
 
 int px4_sem_post(px4_sem_t *s)
 {
+	if (turns::enabled) {
+		return turns::post(s);
+	}
+
 	int ret = pthread_mutex_lock(&(s->lock));
 
 	if (ret) {
@@ -190,6 +209,11 @@ int px4_sem_post(px4_sem_t *s)
 
 int px4_sem_getvalue(px4_sem_t *s, int *sval)
 {
+	if (turns::enabled) {
+		*sval = turns::value(s);
+		return 0;
+	}
+
 	int ret = pthread_mutex_lock(&(s->lock));
 
 	if (ret) {

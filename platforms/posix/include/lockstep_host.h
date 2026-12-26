@@ -59,6 +59,9 @@ public:
 	/** A MAVLink message for the host, part of the current step */
 	virtual void send(const uint8_t *message, size_t size) = 0;
 
+	/** The time of the current step in microseconds */
+	virtual uint64_t time() const = 0;
+
 	static LockstepHost *instance; ///< null in the px4 executable
 
 protected:
