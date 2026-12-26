@@ -79,10 +79,9 @@
 #include "px4_daemon/client.h"
 #include "px4_daemon/server.h"
 #include "px4_daemon/pxh.h"
+#include "px4_daemon/sock_protocol.h"
 
 #define MODULE_NAME "px4"
-
-static const char *LOCK_FILE_PATH = "/tmp/px4_lock";
 
 #ifndef PATH_MAX
 #define PATH_MAX 1024
@@ -406,7 +405,7 @@ int main(int argc, char **argv)
 		}
 
 		// delete lock
-		const std::string file_lock_path = std::string(LOCK_FILE_PATH) + '-' + std::to_string(instance);
+		const std::string file_lock_path = px4_daemon::get_runtime_path("px4_lock", instance);
 		int fd_flock = open(file_lock_path.c_str(), O_RDWR, 0666);
 
 		if (fd_flock >= 0) {
@@ -672,7 +671,7 @@ void print_usage()
 
 int get_server_running(int instance, bool *is_server_running)
 {
-	const std::string file_lock_path = std::string(LOCK_FILE_PATH) + '-' + std::to_string(instance);
+	const std::string file_lock_path = px4_daemon::get_runtime_path("px4_lock", instance);
 	int fd = open(file_lock_path.c_str(), O_RDWR | O_CREAT, 0666);
 
 	if (fd < 0) {
@@ -710,7 +709,7 @@ int get_server_running(int instance, bool *is_server_running)
 
 int set_server_running(int instance)
 {
-	const std::string file_lock_path = std::string(LOCK_FILE_PATH) + '-' + std::to_string(instance);
+	const std::string file_lock_path = px4_daemon::get_runtime_path("px4_lock", instance);
 	int fd = open(file_lock_path.c_str(), O_RDWR | O_CREAT, 0666);
 
 	if (fd < 0) {
