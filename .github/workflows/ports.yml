@@ -1,0 +1,18 @@
+name: Which serial ports do the runners have
+# Fork only.
+on:
+  push:
+    branches:
+    - 'ci/flight-*'
+permissions:
+  contents: read
+jobs:
+  ports:
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 5
+    strategy: {fail-fast: false, matrix: {system: [windows-2022, windows-2025, windows-11-arm]}}
+    steps:
+      - shell: pwsh
+        run: |
+          "RESULT ports: $([System.IO.Ports.SerialPort]::GetPortNames() -join ' ')"
+          foreach ($n in [System.IO.Ports.SerialPort]::GetPortNames()) { try { $p = New-Object System.IO.Ports.SerialPort $n; $p.Open(); $p.Close(); "RESULT $n opens" } catch { "RESULT $n does not open: $($_.Exception.Message)" } }
