@@ -1,0 +1,53 @@
+name: Arguments with a slash in PX4_SH
+
+# Fork only. Does an sh.exe that PX4_SH names hand arguments such as /world/default to PX4's commands as they are?
+
+on:
+  push:
+    branches: ['ci/build-gazebo*']
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  PIXI_VERSION: 0.87.0
+
+jobs:
+  arguments:
+    name: px4-sh
+    runs-on: windows-2022
+    timeout-minutes: 40
+    defaults: {run: {shell: cmd, working-directory: 'C:\'}}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: px4-gazebo-windows, path: 'C:\package', run-id: '51967068309', github-token: '${{ github.token }}'}
+      - run: tar -xf C:\package\px4-gazebo.tar -C C:\
+      - shell: powershell
+        run: |
+          irm -useb https://pixi.sh/install.ps1 | iex
+          "$env:USERPROFILE\.pixi\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - working-directory: C:\px4
+        run: pixi install --locked -e gazebo -m Tools\setup\windows || pixi install --locked -e gazebo -m Tools\setup\windows
+      - name: Run a script that passes such arguments
+        run: |
+          mkdir C:\run && cd /d C:\run
+          (echo . px4-alias.sh& echo echo "SCRIPT starts, $0"& echo listener /world/default& echo param show /abc& echo listener //server/share& echo echo "SCRIPT ends"& echo shutdown) > test.sh
+          type test.sh
+          echo @echo off> cases.cmd
+          echo set PX4=C:\px4\build\px4_sitl_default_gazebo\bin\px4.exe -d -s C:/run/test.sh C:/px4/build/px4_sitl_default_gazebo/etc>> cases.cmd
+          echo echo ======== the shell inside px4.exe>> cases.cmd
+          echo %%PX4%%>> cases.cmd
+          echo echo ======== sh.exe of Git>> cases.cmd
+          echo set PX4_SH=C:\Program Files\Git\usr\bin\sh.exe>> cases.cmd
+          echo %%PX4%%>> cases.cmd
+          echo echo ======== sh.exe of the environment>> cases.cmd
+          echo set PX4_SH=C:\px4\Tools\setup\windows\.pixi\envs\gazebo\Library\usr\bin\sh.exe>> cases.cmd
+          echo %%PX4%%>> cases.cmd
+          echo echo ======== sh.exe of Git, without the conversion>> cases.cmd
+          echo set PX4_SH=C:\Program Files\Git\usr\bin\sh.exe>> cases.cmd
+          echo set MSYS_NO_PATHCONV=1>> cases.cmd
+          echo set MSYS2_ARG_CONV_EXCL=*>> cases.cmd
+          echo %%PX4%%>> cases.cmd
+          pixi run --locked -e gazebo -m C:\px4\Tools\setup\windows cmd /c C:\run\cases.cmd
+          exit /b 0
