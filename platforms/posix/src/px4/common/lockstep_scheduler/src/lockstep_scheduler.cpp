@@ -97,6 +97,12 @@ void LockstepScheduler::set_absolute_time(uint64_t time_us)
 			if (timed_wait->time_us <= time_us &&
 			    !timed_wait->timeout) {
 				timed_wait->timeout = true;
+
+				if (timed_wait->follows && timed_wait->component <= 0) {
+					timed_wait->components = &_components;
+					timed_wait->component = _components.register_component();
+				}
+
 				timed_wait->signal_next = to_signal_head;
 				to_signal_head = timed_wait;
 			}
@@ -129,9 +135,8 @@ void LockstepScheduler::set_absolute_time(uint64_t time_us)
 
 int LockstepScheduler::cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *lock, uint64_t time_us)
 {
-	// A TimedWait object might still be in timed_waits_ after we return, so its lifetime needs to be
-	// longer. And using thread_local is more efficient than malloc.
-	static thread_local TimedWait timed_wait;
+	TimedWait &timed_wait = this_threads_wait();
+	int component = -1;
 	{
 		std::lock_guard<std::mutex> lock_timed_waits(_timed_waits_mutex);
 
@@ -152,7 +157,13 @@ int LockstepScheduler::cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *loc
 			timed_wait.next = _timed_waits;
 			_timed_waits = &timed_wait;
 		}
+
+		component = timed_wait.component;
+		timed_wait.component = -1;
 	}
+
+	// This thread has done its part of the step. The next step finds it among the waits
+	_components.unregister_component(component);
 
 	// A single wait, returned on any wakeup. The caller holds 'lock' from
 	// before registering until pthread_cond_wait releases it, and

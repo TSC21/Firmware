@@ -2050,6 +2050,8 @@ void Commander::run()
 
 	arm_auth_init(&_mavlink_log_pub, &_vehicle_status.system_id);
 
+	px4_lockstep_follow_this_thread();
+
 	while (!should_exit()) {
 
 		perf_begin(_loop_perf);
@@ -2227,7 +2229,8 @@ void Commander::run()
 		// worker threads for CPU. Otherwise, sleep only when idle.
 		if (_vehicle_status.calibration_enabled
 		    || (!_vehicle_command_sub.updated() && !_action_request_sub.updated())) {
-			px4_usleep(COMMANDER_MONITORING_INTERVAL);
+			// At the same times in every run
+			px4_usleep(COMMANDER_MONITORING_INTERVAL - hrt_absolute_time() % COMMANDER_MONITORING_INTERVAL);
 		}
 	}
 

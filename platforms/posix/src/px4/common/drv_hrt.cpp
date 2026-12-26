@@ -553,6 +553,11 @@ void px4_lockstep_unregister_component(int component)
 	lockstep_scheduler.components().unregister_component(component);
 }
 
+void px4_lockstep_follow_this_thread()
+{
+	lockstep_scheduler.follow_this_thread();
+}
+
 void px4_lockstep_wait_for_components()
 {
 	lockstep_scheduler.components().wait_for_components();
