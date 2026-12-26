@@ -1,0 +1,60 @@
+name: Fly a packed Gazebo build on Windows 11
+
+# Fork only. Takes the artifact px4-gazebo-windows of the run 51967068309 and flies it on windows-11-arm, where programs for
+# x64 run in emulation. px4.exe is started directly: make would build again, because this machine has another Visual Studio.
+
+on:
+  push:
+    branches: ['ci/build-gazebo*']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PIXI_VERSION: 0.87.0
+
+jobs:
+  fly:
+    name: windows-11-arm
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    defaults: {run: {shell: cmd, working-directory: 'C:\'}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false, sparse-checkout: Tools/ci/probe}
+      - uses: actions/download-artifact@v8
+        with: {name: px4-gazebo-windows, path: 'C:\package', run-id: '51967068309', github-token: '${{ github.token }}'}
+      - name: Unpack
+        run: tar -xf C:\package\px4-gazebo.tar -C C:\ && del C:\package\px4-gazebo.tar
+      - name: Install Pixi
+        shell: powershell
+        run: |
+          irm -useb https://pixi.sh/install.ps1 | iex
+          "$env:USERPROFILE\.pixi\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: Install the environment
+        working-directory: C:\px4
+        run: |
+          pixi install --locked -e gazebo -m Tools\setup\windows || pixi install --locked -e gazebo -m Tools\setup\windows
+          pixi run --locked -e gazebo -m Tools\setup\windows python -m pip install -q pymavlink psutil
+      - name: Fly three times
+        working-directory: C:\px4
+        run: |
+          set bad=0
+          for %%i in (1 2 3) do pixi run --locked -e gazebo -m Tools\setup\windows python %GITHUB_WORKSPACE%\Tools\ci\probe\gazebo_probe.py --name arm-%%i --command "cmake -E env PX4_SIM_MODEL=gz_x500 GZ_IP=127.0.0.1 build\px4_sitl_default_gazebo\bin\px4.exe" --cwd C:\px4 --out C:\arm-%%i.json || set bad=1
+          exit /b %bad%
+      # Why make would build again
+      - name: What make would do
+        if: ${{ !cancelled() }}
+        working-directory: C:\px4\build\px4_sitl_default_gazebo
+        run: |
+          pixi run --locked -e gazebo -m C:\px4\Tools\setup\windows cmake -P CMakeFiles\VerifyGlobs.cmake
+          pixi run --locked -e gazebo -m C:\px4\Tools\setup\windows ninja -n -d explain px4 px4_gz_plugins > C:\explain.txt 2>&1
+          powershell -c "$e = Get-Content C:\explain.txt | Select-String 'ninja explain'; $e.Count; $e | Select-Object -First 25 | ForEach-Object { $_.Line }; ($e | ForEach-Object { $_.Line -replace '.*explain: ', '' -replace 'src/\S+|platforms/\S+|[A-Z]:/\S+', '<file>' } | Group-Object | Sort-Object Count -Descending | Select-Object -First 8 | Format-Table Count, Name -AutoSize | Out-String -Width 200)"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: fly-package-logs, path: 'C:\*.json*', retention-days: 2, if-no-files-found: ignore}
