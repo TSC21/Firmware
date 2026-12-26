@@ -33,6 +33,7 @@
 #include <cmath>
 #include <cstddef>
 #include <functional>
+#include <list>
 #include <memory>
 #include <set>
 #include <thread>
@@ -60,6 +61,24 @@ std::string errors_of(const std::function<void()> &function)
 }
 
 int sign(int value) { return (value > 0) - (value < 0); }
+
+/**
+ * Arguments as main() gets them. They stay until the end, because getopt() of glibc remembers the place in the last one
+ * that it has read, and looks there first when a test begins again with optind = 1.
+ */
+std::vector<char *> arguments_of(std::vector<std::string> texts)
+{
+	static std::list<std::vector<std::string>> all;
+	all.push_back(std::move(texts));
+	std::vector<char *> argv;
+
+	for (std::string &text : all.back()) {
+		argv.push_back(text.data());
+	}
+
+	argv.push_back(nullptr);
+	return argv;
+}
 
 } // namespace
 
@@ -552,19 +571,13 @@ TEST(Environment, VariablesCanBeSetAndRemoved)
 TEST(Options, AreReadOneByOne)
 {
 	const auto parse = [](std::vector<std::string> arguments, const char *letters) {
-		std::vector<char *> argv;
-		argv.reserve(arguments.size());
-
-		for (std::string &argument : arguments) {
-			argv.push_back(argument.data());
-		}
-
-		argv.push_back(nullptr);
+		const std::vector<char *> argv = arguments_of(std::move(arguments));
+		const int argc = static_cast<int>(argv.size()) - 1;
 		std::string result;
 		int option;
 		optind = 1;
 
-		while ((option = getopt(static_cast<int>(arguments.size()), argv.data(), letters)) != -1) {
+		while ((option = getopt(argc, argv.data(), letters)) != -1) {
 			result += static_cast<char>(option);
 			result += option == '?' || option == ':' ? std::string(1, static_cast<char>(optopt)) : optarg ? "=" + std::string(optarg) : "";
 			result += ' ';
@@ -572,7 +585,7 @@ TEST(Options, AreReadOneByOne)
 		}
 
 		// The index may be one too large when the argument of the last option is missing
-		return result + "| " + (optind < static_cast<int>(arguments.size()) ? std::to_string(optind) : "end");
+		return result + "| " + (optind < argc ? std::to_string(optind) : "end");
 	};
 	opterr = 0;
 
@@ -597,21 +610,15 @@ TEST(Options, CanBeWords)
 		{nullptr, 0, nullptr, 0}
 	};
 	const auto parse = [&](std::vector<std::string> arguments) {
-		std::vector<char *> argv;
-		argv.reserve(arguments.size());
-
-		for (std::string &argument : arguments) {
-			argv.push_back(argument.data());
-		}
-
-		argv.push_back(nullptr);
+		const std::vector<char *> argv = arguments_of(std::move(arguments));
+		const int argc = static_cast<int>(argv.size()) - 1;
 		std::string result;
 		int found, position = -1;
 		optind = 1;
 		opterr = 0;
 		optarg = nullptr;
 
-		while ((found = getopt_long(static_cast<int>(arguments.size()), argv.data(), "n:v", words, &position)) != -1) {
+		while ((found = getopt_long(argc, argv.data(), "n:v", words, &position)) != -1) {
 			result += found == 0 ? "0" : std::string(1, static_cast<char>(found));
 			result += optarg ? "=" + std::string(optarg) + " " : " ";
 			optarg = nullptr;
