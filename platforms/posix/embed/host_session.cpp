@@ -129,8 +129,15 @@ void HostSession::open_topic(Reader &message)
 	const uint16_t id = message.take<uint16_t>();
 	const uint32_t hash = message.take<uint32_t>();
 	const orb_id_t topic = find_topic(message.take_text(message.size()));
+	orb_advert_t handle = nullptr;
+	int given_instance = 0;
 
-	if (topic == nullptr) {
+	if (type == Type::Advertise && topic != nullptr) {
+		handle = (instance > 0) ? orb_advertise_multi(topic, nullptr, &given_instance) : orb_advertise(topic, nullptr);
+	}
+
+	if (topic == nullptr || (type == Type::Advertise && given_instance != instance)) { // uORB gives the next free instance and no other
+		orb_unadvertise(handle);
 		Writer writer{_reply};
 		writer.begin(Type::Unknown);
 		writer.add(id);
@@ -143,8 +150,6 @@ void HostSession::open_topic(Reader &message)
 	}
 
 	if (type == Type::Advertise) {
-		int new_instance = 0;
-		orb_advert_t handle = (instance > 0) ? orb_advertise_multi(topic, nullptr, &new_instance) : orb_advertise(topic, nullptr);
 		_advertised.push_back({id, topic, handle});
 
 	} else {
