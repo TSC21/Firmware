@@ -1,0 +1,73 @@
+name: Does simulated time ever stand still?
+
+# Fork only, pushed by tools/win-build with LANES and EXTRA. The commit as it is flies on Windows and Linux until it freezes
+# (freeze_hunt.py, where this one tree has the name "sleeps").
+
+on:
+  push:
+    branches: ['ci/build-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PX4_SBOM_DISABLE: 1
+
+jobs:
+  build:
+    name: build-${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
+    timeout-minutes: 60
+    strategy: {fail-fast: false, matrix: {target: [px4_sitl_mingw, px4_sitl_default]}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - run: git config --system --add safe.directory '*' && apt-get update -qq && apt-get install -y -qq --no-install-recommends g++-mingw-w64-x86-64-posix
+      - uses: actions/cache@v5
+        with:
+          path: ~/.cache/ccache
+          key: final-hunt-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: final-hunt-${{ matrix.target }}-
+      - env: {CCACHE_MAXSIZE: 900M}
+        run: |
+          set -e; b=build/${{ matrix.target }}; exe=; [ ${{ matrix.target }} != px4_sitl_mingw ] || exe=.exe
+          keep() { make ${{ matrix.target }}; mkdir -p up/$1; cp $b/bin/px4$exe $b/bin/px4-alias.sh up/$1/; }
+          keep sleeps; cp -r $b/etc up/
+          cp Tools/ci/probe/freeze_hunt.py up/; ls -la up/*
+      - uses: actions/upload-artifact@v7
+        with: {name: "${{ matrix.target }}", path: up, retention-days: 2}
+
+  windows:
+    name: windows-${{ matrix.n }}
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 75
+    strategy: {fail-fast: false, matrix: {n: [1, 2, 3, 4, 5, 6, 7, 8]}}
+    defaults: {run: {shell: bash}}
+    env: {PYTHONUTF8: 1, MSYS_NO_PATHCONV: 1}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: px4_sitl_mingw, path: up}
+      - run: C:/msys64/usr/bin/bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-x86_64-gdb" > gdb.log 2>&1 || tail -5 gdb.log; C:/msys64/mingw64/bin/gdb.exe --version | head -1
+      - run: |
+          for t in sleeps; do (cd up/$t; sed -n "s/^alias [^=]*='\(px4-[^ ]*\) .*/\1/p" px4-alias.sh | while read -r n; do ln px4.exe $n.exe; done); done
+          python up/freeze_hunt.py --up up --label windows-${{ matrix.n }} --minutes 40 --gdb C:/msys64/mingw64/bin/gdb.exe
+
+  linux:
+    name: linux-${{ matrix.n }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy: {fail-fast: false, matrix: {n: [1, 2, 3, 4]}}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: px4_sitl_default, path: up}
+      - run: |
+          sudo apt-get update -qq; sudo apt-get install -y -qq gdb > /dev/null; chmod +x up/*/px4
+          for t in sleeps; do (cd up/$t; sed -n "s/^alias [^=]*='\(px4-[^ ]*\) .*/\1/p" px4-alias.sh | while read -r n; do ln -s px4 $n; done); done
+          python3 up/freeze_hunt.py --up up --label linux-${{ matrix.n }} --minutes 40 --sudo
