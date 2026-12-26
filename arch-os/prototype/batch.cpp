@@ -1,5 +1,5 @@
 /** Many independent flights, as many at a time as makes sense.   batch PX4 ETC_FOLDER WORK_FOLDER FLIGHTS [AT_A_TIME] */
-#include "px4_sitl.hpp"
+#include "pilot.hpp"
 #include "quadrotor.hpp"
 
 #include <algorithm>
@@ -20,19 +20,19 @@ static double fly(const px4_sitl::Config &config, uint64_t &steps, std::string &
 
 	Quadrotor quadrotor;
 	px4_sitl::Actuators actuators;
-	px4_sitl::Command takeoff;
+	Pilot pilot(vehicle);
 	double top_m = 0.;
 
-	for (int step = 0; step < 7500; step++) { // 30 s
+	// 10 s in the air. How long PX4 needs until it is ready differs, on a busy computer it can be a minute of simulated time
+	for (int step = 0, in_the_air = 0; step < 50000 && in_the_air < 2500; step++, in_the_air += actuators.armed) {
 		const px4_sitl::Result result = vehicle.step(quadrotor.measure(), actuators);
 
 		if (!result) { problem = result.text; return -1.; }
 
 		quadrotor.move(actuators);
 		top_m = std::max(top_m, quadrotor.height_m());
+		pilot.take_off();
 		steps++;
-
-		if (!actuators.armed && step % 1250 == 1249) { takeoff = vehicle.run("commander takeoff"); }
 	}
 
 	return top_m;

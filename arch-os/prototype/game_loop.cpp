@@ -1,5 +1,5 @@
 /** A game engine that draws 60 frames per second, with four vehicles.   game_loop PX4 ETC_FOLDER WORK_FOLDER [VEHICLES] [SECONDS] */
-#include "px4_sitl.hpp"
+#include "pilot.hpp"
 #include "quadrotor.hpp"
 
 #include <algorithm>
@@ -14,7 +14,7 @@ struct Drone {
 	px4_sitl::Vehicle px4;
 	Quadrotor body;
 	px4_sitl::Actuators actuators;
-	px4_sitl::Command command;
+	std::unique_ptr<Pilot> pilot;
 	double top_m{0.};
 };
 
@@ -38,6 +38,8 @@ int main(int argc, char **argv)
 			printf("%s\n", started.text.c_str());
 			return 1;
 		}
+
+		drones[i].pilot.reset(new Pilot(drones[i].px4));
 	}
 
 	const auto frame = std::chrono::microseconds(16667);
@@ -59,12 +61,9 @@ int main(int argc, char **argv)
 				if (!drone.px4.finish_step(drone.actuators)) { return 1; }
 
 				drone.body.move(drone.actuators);
+				drone.pilot->take_off();
 				drone.top_m = std::max(drone.top_m, drone.body.height_m());
 			}
-		}
-
-		if (number == 5 * 60) {
-			for (Drone &drone : drones) { drone.command = drone.px4.run("commander takeoff"); }
 		}
 
 		cost_ms.push_back(std::chrono::duration<double, std::milli>(Clock::now() - now).count());
