@@ -1,0 +1,38 @@
+name: PX4_SH in every combination
+
+# Fork only. Takes the build of run 51970136405, whose px4.exe hands the environment to the shell as it is.
+
+on:
+  push:
+    branches: ['ci/build-gazebo*']
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  PIXI_VERSION: 0.87.0
+
+jobs:
+  cases:
+    name: px4-sh-cases
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults: {run: {shell: cmd, working-directory: 'C:\'}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false, sparse-checkout: Tools/ci/probe}
+      - uses: actions/download-artifact@v8
+        with: {name: px4-gazebo-windows, path: 'C:\package', run-id: '51970136405', github-token: '${{ github.token }}'}
+      - run: tar -xf C:\package\px4-gazebo.tar -C C:\
+      - shell: powershell
+        run: |
+          irm -useb https://pixi.sh/install.ps1 | iex
+          "$env:USERPROFILE\.pixi\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - working-directory: C:\px4
+        run: pixi install --locked -e gazebo -m Tools\setup\windows || pixi install --locked -e gazebo -m Tools\setup\windows
+      - name: All cases
+        run: pixi run --locked -e gazebo -m C:\px4\Tools\setup\windows python %GITHUB_WORKSPACE%\Tools\ci\probe\px4_sh_cases.py C:\px4\build\px4_sitl_default_gazebo
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: px4-sh-cases, path: 'C:\sh-cases\**\px4.log', retention-days: 2, if-no-files-found: ignore}
