@@ -1,0 +1,24 @@
+name: The stop test on Linux
+# Fork only. functional-LogWriterFileStop with the fix of #30614, and with log_writer_file.cpp of main.
+on:
+  push:
+    branches:
+    - 'ci/flight-*'
+permissions:
+  contents: read
+jobs:
+  stop:
+    name: ${{ matrix.logger }}
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
+    timeout-minutes: 40
+    strategy: {fail-fast: false, matrix: {logger: [fixed, main]}}
+    env: {PX4_SBOM_DISABLE: 1}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1, persist-credentials: false}
+      - run: |
+          git config --system --add safe.directory '*'
+          if [ ${{ matrix.logger }} = main ]; then cp Tools/ci/probe/main-log_writer_file.cpp src/modules/logger/log_writer_file.cpp; fi
+          make px4_sitl_test functional-LogWriterFileStop
+      - run: for i in 1 2 3; do timeout 90 build/px4_sitl_test/functional-LogWriterFileStop 2>&1 | grep -aE "^\[ +(OK|FAILED|PASSED) +\]|Result|Actual|died|exit" | head -6 | sed "s/^/RESULT ${{ matrix.logger }} $i /"; done
