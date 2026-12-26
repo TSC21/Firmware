@@ -28,11 +28,12 @@ jobs:
       - run: CXX=clang++ $P/build.sh $PWD $PWD/host
       - name: Fly
         run: |
-          X=$PWD/build/px4_sitl_default/bin/px4; cd host; export PX4_SIM_SHELL=1; bad=0
+          X=$PWD/build/px4_sitl_default/bin/px4; cd host; bad=0
           run() { echo "== $*"; "$@" > out.txt 2>&1 && c=0 || { c=$?; bad=1; }; tail -n ${N:-14} out.txt; echo "exit $c"; }
           N=4 run ./physics_loop $X; run ./game_engine $X; run ./batch $X 24 3
           run ./bench $X 1 40; run ./bench $X 4 40; PX4_SITL_TCP=1 run ./bench $X 1 40
-          run ./repeat $X 4; export PX4_SIM_TURNS=1; run ./repeat $X 11; run ./bench $X 1 40; SIH=1 run ./repeat $X 4; sysctl -n machdep.cpu.brand_string hw.ncpu
+          run ./repeat $X 11; ORDER=7 run ./repeat $X 4; SIH=1 run ./repeat $X 4
+          export PX4_SITL_ALL_AT_ONCE=1; run ./repeat $X 4; run ./bench $X 1 40; run ./bench $X 4 40; sysctl -n machdep.cpu.brand_string hw.ncpu
           exit $bad
 
   mingw:
@@ -94,5 +95,5 @@ jobs:
           cd up; X=$(cygpath -m $PWD)/build/px4_sitl_mingw/bin/px4.exe; bad=0
           run() { echo "== $*"; timeout 300 "$@" > out.txt 2>&1 && c=0 || { c=$?; bad=1; }; tail -n ${N:-14} out.txt; echo "exit $c"; }
           for d in cl host; do N=4 run $d/physics_loop.exe $X; run $d/game_engine.exe $X; run $d/batch.exe $X 12 3; done
-          run cl/repeat.exe $X 4; export PX4_SIM_TURNS=1; run cl/repeat.exe $X 8; run host/repeat.exe $X 3; SIH=1 run cl/repeat.exe $X 4
+          run cl/repeat.exe $X 11; run host/repeat.exe $X 3; ORDER=7 run cl/repeat.exe $X 4; SIH=1 run cl/repeat.exe $X 4; export PX4_SITL_ALL_AT_ONCE=1; run cl/repeat.exe $X 4; nproc
           exit $bad

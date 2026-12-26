@@ -215,6 +215,13 @@ Status Autopilot::Implementation::launch()
 		process.environment.emplace_back("PX4_SIM_STEP_PORT", std::to_string(listener.port()));
 	}
 
+	// PX4 runs its startup script itself, and its threads one at a time. The variables are for comparisons
+	process.environment.emplace_back("PX4_SIM_SHELL", "1");
+
+	if (std::getenv("PX4_SITL_ALL_AT_ONCE") == nullptr) {
+		process.environment.emplace_back("PX4_SIM_TURNS", std::to_string(_config.thread_order + 1));
+	}
+
 	// One IMU, so one estimator. Then the start of ekf2 does not look for more of them during the flight
 	process.environment.emplace_back("PX4_PARAM_SENS_IMU_MODE", "1");
 	process.environment.emplace_back("PX4_PARAM_EKF2_MULTI_IMU", "1");
@@ -478,8 +485,15 @@ Status Autopilot::Implementation::stop()
 	_log.close();
 
 	if (_temporary_folder) {
+		// The link to PX4's etc folder goes first. On Windows it is a junction, and GCC's remove_all() would empty the folder behind it
+		const std::filesystem::path link = _config.work_folder / "etc";
 		std::error_code error;
-		std::filesystem::remove_all(_config.work_folder, error);
+		std::filesystem::remove(link, error);
+
+		if (!std::filesystem::exists(std::filesystem::symlink_status(link, error))) {
+			std::filesystem::remove_all(_config.work_folder, error);
+		}
+
 		_temporary_folder = false;
 	}
 

@@ -4,7 +4,9 @@
  * Is a flight the same when it is flown again? Compares every motor output of
  * every step, bit for bit, with the first flight.
  *
- *     repeat PX4 FLIGHTS [SECONDS]        environment: PX4_SIM_TURNS=1, SIH=1, LOG=1
+ *     repeat PX4 FLIGHTS [SECONDS]
+ *
+ * Environment: PX4_SITL_ALL_AT_ONCE=1, ORDER=number, SIH=1, LOG=1
  */
 
 #include <algorithm>
@@ -65,6 +67,8 @@ int main(int argc, char **argv)
 		config.airframe = sih ? "sihsim_quadx" : "none_iris";
 		config.parameters = {{"MIS_TAKEOFF_ALT", 5.f}};
 
+		config.thread_order = std::getenv("ORDER") ? atoi(std::getenv("ORDER")) : 0;
+
 		if (std::getenv("LOG") == nullptr) { config.parameters.push_back({"SDLOG_BACKEND", 0}); }
 
 		if (flight > 0 && std::getenv("OTHER_CPU") != nullptr) { // the C library then takes its variants for processors without FMA
@@ -77,8 +81,11 @@ int main(int argc, char **argv)
 		Quadrotor vehicle;
 		vehicle.set_wind(3.f, -2.f);
 
+		const auto begin = std::chrono::steady_clock::now();
+
 		if (const Status status = autopilot.start(config); !status) { std::printf("%s\n", status.text().c_str()); return 1; }
 
+		const auto started = std::chrono::steady_clock::now();
 		std::vector<Record> records;
 		bool ordered = false, landing = false;
 		long armed_at = -1;
@@ -105,6 +112,10 @@ int main(int argc, char **argv)
 				landing = true;
 			}
 		}
+
+		const auto milliseconds = [](std::chrono::steady_clock::duration time) { return std::chrono::duration<double, std::milli>(time).count(); };
+		const auto flown = std::chrono::steady_clock::now();
+		std::printf("start %.0f ms, %.0f us for a step. ", milliseconds(started - begin), milliseconds(flown - started) * 1e3 / static_cast<double>(records.size()));
 
 		if (first.empty()) {
 			first = records;

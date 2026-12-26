@@ -85,7 +85,7 @@ static int service(const char *library, const std::string &etc, const std::strin
 	std::fflush(stdout);
 
 	for (const auto &[name, value] : std::initializer_list<std::pair<const char *, std::string>> {
-	{"PX4_SIM_STEP_FD", std::to_string(descriptor)}, {"PX4_SIM_MODEL", "none_iris"}, {"PX4_SIM_NETWORK", "0"}, {"PX4_ROS2_MIDDLEWARE", "none"}, {"PX4_SIM_SHELL", "1"},
+	{"PX4_SIM_STEP_FD", std::to_string(descriptor)}, {"PX4_SIM_MODEL", "none_iris"}, {"PX4_SIM_NETWORK", "0"}, {"PX4_ROS2_MIDDLEWARE", "none"}, {"PX4_SIM_SHELL", "1"}, {"PX4_SIM_TURNS", "1"},
 		{"PX4_PARAM_MIS_TAKEOFF_ALT", "5"}, {"PX4_PARAM_SENS_IMU_MODE", "1"}, {"PX4_PARAM_EKF2_MULTI_IMU", "1"}
 	}) {
 		setenv(name, value.c_str(), 1);

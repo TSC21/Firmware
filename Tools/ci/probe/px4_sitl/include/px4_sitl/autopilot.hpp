@@ -222,6 +222,14 @@ struct Config {
 	int port{0};                       ///< Run::attach: px4 comes to this TCP port of this computer (PX4_SIM_STEP_PORT)
 	int descriptor{-1};                ///< Run::attach: or it has the other end of this socket (PX4_SIM_STEP_FD)
 
+	/**
+	 * PX4's threads run one at a time, in an order that this number selects.
+	 * The same number and the same input give the same flight, to the last bit
+	 * on the same type of processor. Another number finds out whether something
+	 * depends on the order.
+	 */
+	int thread_order{0};
+
 	bool network{false};               ///< open the MAVLink and ROS 2 ports, for QGroundControl and others
 	int instance{0};                   ///< as px4 -i, for these ports and the MAVLink system id
 

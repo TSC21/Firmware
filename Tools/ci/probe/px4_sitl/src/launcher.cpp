@@ -42,6 +42,12 @@ public:
 			return false;
 		}
 
+		for (const auto &[name, value] : config.environment) {
+			::setenv(name.c_str(), value.c_str(), 1);
+		}
+
+		::setenv("PX4_SIM_STEP_FD", std::to_string(config.descriptor).c_str(), 1);
+
 		// An app links PX4 in. Here it is a library, so that the examples can do both
 		void *library = ::dlopen(config.program.c_str(), RTLD_NOW | RTLD_LOCAL);
 		using Main = int (*)(int, char **);
@@ -52,11 +58,6 @@ public:
 			return false;
 		}
 
-		for (const auto &[name, value] : config.environment) {
-			::setenv(name.c_str(), value.c_str(), 1);
-		}
-
-		::setenv("PX4_SIM_STEP_FD", std::to_string(config.descriptor).c_str(), 1);
 		// The startup script looks for px4-alias.sh next to the px4 program
 		static std::vector<std::string> texts{(std::filesystem::path{config.arguments.back()}.parent_path() / "bin/px4").string()};
 		texts.insert(texts.end(), config.arguments.begin(), config.arguments.end());

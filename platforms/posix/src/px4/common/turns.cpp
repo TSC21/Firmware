@@ -19,6 +19,9 @@ namespace turns
 
 const bool enabled = getenv("PX4_SIM_TURNS") != nullptr;
 
+/** 0: the thread that has been ready for the longest time is next. Any other number: another order for each number, which is just as repeatable */
+static uint32_t seed = enabled ? static_cast<uint32_t>(atoi(getenv("PX4_SIM_TURNS")) - 1) : 0;
+
 namespace
 {
 
@@ -55,8 +58,15 @@ void next_turn()
 {
 	if (running == nullptr) {
 		if (!ready.empty()) {
-			running = ready.front();
-			ready.pop_front();
+			size_t next = 0;
+
+			if (seed != 0) {
+				seed = static_cast<uint32_t>(seed * 48271ull % 2147483647ull); // std::minstd_rand
+				next = seed % ready.size();
+			}
+
+			running = ready[next];
+			ready.erase(ready.begin() + static_cast<std::ptrdiff_t>(next));
 
 		} else if (idle != nullptr) {
 			running = idle;
