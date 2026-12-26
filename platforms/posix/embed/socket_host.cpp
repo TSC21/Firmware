@@ -49,7 +49,7 @@
 #include <px4_platform_common/log.h>
 
 #if !defined(MSG_NOSIGNAL)
-#define MSG_NOSIGNAL 0 // px4 ignores SIGPIPE
+#define MSG_NOSIGNAL 0 // macOS has SO_NOSIGPIPE, see connect()
 #endif
 
 SocketHost::~SocketHost()
@@ -92,6 +92,11 @@ bool SocketHost::connect(const char *address, void (*ended)())
 		PX4_ERR("no connection to the simulation program at %s: %s", address, strerror(errno));
 		return false;
 	}
+
+#if defined(SO_NOSIGPIPE)
+	const int yes = 1;
+	setsockopt(_fd, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof(yes)); // as a library PX4 must not end the program with a signal
+#endif
 
 	LockstepHost::instance = this;
 	return true;
