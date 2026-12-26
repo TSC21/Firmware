@@ -24,7 +24,7 @@ if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != 1 ]; 
 adb shell 'getprop ro.build.version.release; getprop ro.build.version.sdk; getenforce; uname -r; ls -ld /bin /bin/sh /tmp; nproc'
 
 echo "=== inside an app"; adb logcat -c; adb install -g $A/px4.apk; adb shell am start -n org.px4.archos/.Main; for i in $(seq 90); do adb logcat -d -s px4app | grep -q "RESULT waiting" && break; sleep 2; done; sleep 5; adb logcat -d -s px4app AndroidRuntime | cut -c1-200 | tail -40
-adb shell 'ps -A -o USER,PID,PPID,LABEL,NAME | grep -E "px4|LABEL"'; adb shell dumpsys activity processes | grep -iE -A3 "phantom" | head -20; adb logcat -d | grep -E "avc: .*px4|org.px4" | head -10
+adb shell 'ps -A -o USER,PID,PPID,LABEL,NAME | grep -E "px4|LABEL"'; adb shell dumpsys activity processes | grep -iE -A3 "phantom" | head -20; echo "what SELinux says:"; adb logcat -d | grep "avc: " | grep -E "px4|org.px4" | head -10
 echo "--- the app goes to the background for 60 s"; adb shell input keyevent HOME; sleep 60; adb shell 'ps -A -o PID,PPID,STAT,TIME,NAME | grep -E "px4"'; sleep 10; adb shell 'ps -A -o PID,PPID,STAT,TIME,NAME | grep -E "px4"'
 echo "--- the app is killed"; adb root > /dev/null; sleep 3; timeout 60 adb shell 'kill -9 $(pidof org.px4.archos); sleep 0.5; echo "left: $(ps -A | grep -c libpx4)"; ps -A | grep px4'; adb shell 'run-as org.px4.archos tail -3 files/work-a/px4.log' 2>/dev/null || adb shell tail -3 /data/data/org.px4.archos/files/work-a/px4.log
 echo "=== as a program, from adb shell"; date; T=/data/local/tmp/px4; adb push out $T > /dev/null; adb shell "chmod 755 $T/bin/*; chmod -R a+rX $T"
