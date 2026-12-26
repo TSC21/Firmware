@@ -24,7 +24,8 @@ enum Kind : uint32_t {
 	STEP = 0,   ///< program: move time to `time`. px4: done
 	READY = 1,  ///< px4: booted, waits for the first step
 	FAILED = 2, ///< px4: the startup script has failed
-	SHELL = 3   ///< program: a line for PX4's shell, in place of messages. px4: its output, and `time` is the return value
+	SHELL = 3,  ///< program: a line for PX4's shell, in place of messages. px4: its output, and `time` is the return value
+	END = 4     ///< program: close the log and end. px4: closes the connection
 };
 
 struct Frame {

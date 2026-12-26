@@ -11,7 +11,9 @@
 #include <lockstep_host.h>
 #include <step_protocol.h>
 
+#include <atomic>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include <uORB/Subscription.hpp>
@@ -46,12 +48,14 @@ private:
 
 	bool receive(void *data, size_t size);
 	bool send_frame(step_protocol::Kind kind, uint64_t time, const std::vector<uint8_t> &topics = {}, const std::vector<uint8_t> &messages = {});
-	void run_shell_line();
+	void run_shell_line(const std::string &line, bool answer);
+	void shut_down();
 	bool read_topics();
 	void collect_topics();
 	void publish(const orb_metadata *topic, uint8_t topic_instance, const uint8_t *data);
 
 	int _fd;
+	std::atomic<int> _lines_running{0};
 	step_protocol::Frame _step{};
 	bool _in_step{false};
 	std::vector<uint8_t> _input{};

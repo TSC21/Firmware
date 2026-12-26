@@ -473,9 +473,7 @@ Status Autopilot::Implementation::stop()
 	Status status;
 
 	if (_running) {
-		ShellResult result;
-		(void)shell("logger stop", result);
-		_connection.close(); // px4 ends when its program is gone
+		(void)send_frame(step_protocol::END, _time, {}, {});
 
 		if (!_px4->wait(std::min<std::chrono::milliseconds>(_config.timeout, 5s))) {
 			status = {Error::timeout, "px4 has not ended by itself"};

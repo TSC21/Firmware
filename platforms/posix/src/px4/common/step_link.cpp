@@ -24,6 +24,10 @@
 
 using namespace step_protocol;
 
+#if !defined(MSG_NOSIGNAL)
+#define MSG_NOSIGNAL 0 // px4 ignores SIGPIPE
+#endif
+
 LockstepHost *LockstepHost::instance{nullptr};
 static StepLink *link_instance{nullptr};
 void (*StepLink::ended)() {nullptr};
@@ -43,7 +47,7 @@ bool StepLink::open_from_environment()
 		return true;
 	}
 
-	const int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	const int fd = socket(AF_INET, SOCK_STREAM, 0);
 	sockaddr_in address{};
 	address.sin_family = AF_INET;
 	address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -108,10 +112,11 @@ bool StepLink::send_frame(Kind kind, uint64_t time, const std::vector<uint8_t> &
 }
 
 /** In the way in which the command server does it for px4-commander and the others */
-void StepLink::run_shell_line()
+void StepLink::run_shell_line(const std::string &text_, bool answer)
 {
-	struct Line { StepLink *link; std::string text; };
-	auto *line = new Line{this, std::string(_input.begin(), _input.end())};
+	struct Line { StepLink *link; std::string text; bool answer; };
+	auto *line = new Line{this, text_, answer};
+	_lines_running++;
 	pthread_t thread;
 	const int ret = pthread_create(&thread, nullptr, [](void *argument) -> void * {
 		const std::unique_ptr<Line> own{static_cast<Line *>(argument)};
@@ -126,13 +131,33 @@ void StepLink::run_shell_line()
 		pthread_setspecific(px4_daemon::Server::get_pthread_key(), nullptr);
 
 		fclose(output);
-		own->link->send_frame(SHELL, static_cast<uint8_t>(code), {}, {text, text + size});
+
+		if (own->answer) {
+			own->link->send_frame(SHELL, static_cast<uint8_t>(code), {}, {text, text + size});
+		}
+
 		free(text);
+		own->link->_lines_running--;
 		return nullptr;
 	}, line);
 
 	if (ret == 0) {
 		pthread_detach(thread);
+	}
+}
+
+/** Threads need simulated time to end, and the program does not move it any more */
+void StepLink::shut_down()
+{
+	run_shell_line("logger stop", false);
+	uint64_t time = hrt_absolute_time();
+
+	for (int steps = 0; _lines_running > 0 && steps < 5000; steps++) {
+		struct timespec ts;
+		abstime_to_ts(&ts, time += 4000);
+		px4_clock_settime(CLOCK_MONOTONIC, &ts);
+		px4_lockstep_wait_for_components();
+		turns::wall_sleep(100);
 	}
 }
 
@@ -163,11 +188,17 @@ bool StepLink::next_step(const uint8_t *&messages, size_t &messages_size)
 		}
 
 		if (_in_step && _step.kind == SHELL) {
-			run_shell_line();
+			run_shell_line(std::string(_input.begin(), _input.end()), true);
 		}
-	} while (_in_step && _step.kind != STEP);
+	} while (_in_step && _step.kind == SHELL);
 
 	turns::enter();
+
+	if (_in_step && _step.kind != STEP) {
+		shut_down();
+		_in_step = false;
+	}
+
 	_in_step = _in_step && read_topics();
 
 	if (!_in_step) {

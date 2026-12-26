@@ -42,7 +42,7 @@ jobs:
     env: {B: build/px4_sitl_default}
     steps:
       - uses: actions/checkout@v6
-        with: {submodules: recursive, fetch-depth: 0, persist-credentials: false}
+        with: {persist-credentials: false}
       - run: git config --system --add safe.directory '*' && apt-get -o Acquire::Retries=5 update -qq && apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends g++-mingw-w64-x86-64-posix
       - run: |
           cmake -S . -B $B -G Ninja -DCONFIG=px4_sitl_default -DCMAKE_TOOLCHAIN_FILE=$PWD/platforms/posix/cmake/Toolchain-x86_64-w64-mingw32.cmake
