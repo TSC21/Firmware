@@ -1,0 +1,30 @@
+name: Suite on macOS
+
+# Fork only. The conformance suite on macOS 15, then the semaphore of PX4 many times without the entry that excuses macOS.
+
+on:
+  push:
+    branches: ['ci/macsuite-*']
+
+permissions:
+  contents: read
+
+jobs:
+  suite:
+    name: suite
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 0}
+      - run: git checkout -q 475a3052b54303fb91d6623243a4d0a0416f5eba && git log -1 --oneline
+      - run: brew list ninja > /dev/null 2>&1 || brew install -q ninja
+      - run: cmake -S platforms/posix/test/conformance -B b -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo > /dev/null && cmake --build b 2>&1 | tail -1
+      - run: ctest --test-dir b -j 3 --output-on-failure | tail -4
+      - name: How often two threads are inside
+        run: |
+          sed -i '' '/LACKS_STEADY_COND_WAIT /d' platforms/posix/test/conformance/reference_gaps.h
+          cmake --build b --target unit-test_px4 2>&1 | tail -1
+          ./b/unit-test_px4 --gtest_filter=Lockstep.ASemaphoreWithoutALoopIsALock --gtest_repeat=300 > out.txt 2>&1 || true
+          echo "SEMAPHORE rounds 300, failed $(grep -c '^\[  FAILED  \] Lockstep.*ms)' out.txt), two inside: $(grep -A1 '^  together' out.txt | grep 'Which is' | awk '{print $3}' | sort -n | uniq -c | tr '\n' ';')"
+          sysctl -n machdep.cpu.brand_string hw.ncpu; sw_vers | tr '\n' ' '
