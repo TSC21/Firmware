@@ -166,6 +166,8 @@ Result Process::start(const std::string &program, const std::vector<std::string>
 	sigset_t none, all;
 	sigemptyset(&none);
 	sigfillset(&all);
+	sigdelset(&all, SIGKILL); // these two have no other action, and Android's posix_spawn() gives up when it cannot set them
+	sigdelset(&all, SIGSTOP);
 	posix_spawnattr_setsigmask(&attributes, &none);
 	posix_spawnattr_setsigdefault(&attributes, &all);
 	posix_spawnattr_setpgroup(&attributes, 0);
