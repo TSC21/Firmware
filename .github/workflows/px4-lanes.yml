@@ -1,0 +1,131 @@
+name: Gazebo on Windows 11 for Arm
+
+# Fork only. Builds px4_sitl with Gazebo on windows-11-arm (all programs are for x64 and run in emulation), flies it,
+# and packs C:\px4. A second machine of the same kind unpacks it, and "make px4_sitl gz_x500" has to fly without a build.
+
+on:
+  push:
+    branches: ['ci/build-gazebo*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PX4_SBOM_DISABLE: 1
+  PIXI_VERSION: 0.87.0
+
+jobs:
+  build:
+    name: build-on-arm
+    runs-on: windows-11-arm
+    timeout-minutes: 180
+    defaults: {run: {shell: cmd, working-directory: 'C:\'}}
+    steps:
+      - name: Clone
+        run: git clone -q --depth 1 -b %GITHUB_REF_NAME% https://github.com/%GITHUB_REPOSITORY% C:\px4
+      - uses: actions/cache/restore@v5
+        with:
+          path: C:\ccache
+          key: px4-gazebo-arm-${{ github.run_id }}
+          restore-keys: px4-gazebo-arm-
+      - name: Install Pixi
+        shell: powershell
+        run: |
+          irm -useb https://pixi.sh/install.ps1 | iex
+          "$env:USERPROFILE\.pixi\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: Install the environment
+        working-directory: C:\px4
+        run: pixi install --locked -e gazebo -m Tools\setup\windows || pixi install --locked -e gazebo -m Tools\setup\windows
+      - name: Build
+        working-directory: C:\px4
+        env: {CCACHE_DIR: 'C:\ccache', CCACHE_MAXSIZE: 700M}
+        run: |
+          pixi run --locked -e gazebo -m Tools\setup\windows make px4_sitl > C:\build.log 2>&1
+          set code=%ERRORLEVEL%
+          python Tools\ci\probe\build_errors.py C:\build.log
+          exit /b %code%
+      - if: always()
+        uses: actions/cache/save@v5
+        with:
+          path: C:\ccache
+          key: px4-gazebo-arm-${{ github.run_id }}
+      - name: Fly
+        working-directory: C:\px4
+        run: |
+          pixi run --locked -e gazebo -m Tools\setup\windows python -m pip install -q pymavlink psutil
+          pixi run --locked -e gazebo -m Tools\setup\windows python Tools\ci\probe\gazebo_probe.py --name built-on-arm --cwd C:\px4 --out C:\built.json
+      # Without the environment (5 GB), which Pixi installs from the lock file, and without the history of git
+      - name: Pack
+        if: ${{ !cancelled() }}
+        run: |
+          cd /d C:\px4\build\px4_sitl_default_gazebo\rootfs
+          for %%d in (etc test_data) do if exist %%d rmdir %%d
+          rmdir /s /q fs
+          del /q *.sdf
+          cd /d C:\
+          powershell -c "Get-ChildItem C:\px4 -Force | ForEach-Object { $s = if ($_.PSIsContainer) { (Get-ChildItem $_.FullName -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum } else { $_.Length }; '{0,8:N0} MB  {1}' -f ($s / 1MB), $_.Name } | Sort-Object -Descending | Select-Object -First 8"
+          mkdir C:\package
+          tar -cf C:\package\px4-gazebo.tar --exclude px4/Tools/setup/windows/.pixi --exclude px4/docs px4
+          dir C:\package
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: px4-gazebo-windows
+          path: C:\package\px4-gazebo.tar
+          compression-level: 3
+          retention-days: 3
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gazebo-arm-logs
+          path: |
+            C:\build.log
+            C:\*.json*
+          retention-days: 2
+
+  package:
+    name: fly-the-package
+    needs: build
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    defaults: {run: {shell: cmd, working-directory: 'C:\'}}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: px4-gazebo-windows, path: 'C:\package'}
+      - name: Unpack
+        run: tar -xf C:\package\px4-gazebo.tar -C C:\ && del C:\package\px4-gazebo.tar
+      - name: Install Pixi
+        shell: powershell
+        run: |
+          irm -useb https://pixi.sh/install.ps1 | iex
+          "$env:USERPROFILE\.pixi\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: Install the environment
+        working-directory: C:\px4
+        run: pixi install --locked -e gazebo -m Tools\setup\windows || pixi install --locked -e gazebo -m Tools\setup\windows
+      - name: What make would do
+        working-directory: C:\px4\build\px4_sitl_default_gazebo
+        run: |
+          pixi run --locked -e gazebo -m C:\px4\Tools\setup\windows cmake -P CMakeFiles\VerifyGlobs.cmake
+          pixi run --locked -e gazebo -m C:\px4\Tools\setup\windows ninja -n -d explain px4 px4_gz_plugins > C:\explain.txt 2>&1
+          powershell -c "$e = @(Get-Content C:\explain.txt | Select-String 'ninja explain'); $e.Count; $e | Select-Object -First 12 | ForEach-Object { $_.Line }; Get-Content C:\explain.txt -Tail 2"
+      - name: Fly three times with make
+        if: ${{ !cancelled() }}
+        working-directory: C:\px4
+        run: |
+          pixi run --locked -e gazebo -m Tools\setup\windows python -m pip install -q pymavlink psutil
+          set bad=0
+          for %%i in (1 2 3) do pixi run --locked -e gazebo -m Tools\setup\windows python Tools\ci\probe\gazebo_probe.py --name package-%%i --cwd C:\px4 --out C:\package-%%i.json || set bad=1
+          exit /b %bad%
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: package-logs
+          path: |
+            C:\explain.txt
+            C:\*.json*
+          retention-days: 2
+          if-no-files-found: ignore
