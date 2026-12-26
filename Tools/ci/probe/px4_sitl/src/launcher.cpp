@@ -32,6 +32,7 @@ public:
 	bool start(const ProcessConfig &config, std::string &error) override
 	{
 #if defined(_WIN32)
+		(void)config;
 		error = "not part of the prototype";
 		return false;
 #else

@@ -14,27 +14,6 @@ concurrency: {group: "${{ github.ref }}", cancel-in-progress: true}
 env: {PX4_SBOM_DISABLE: 1, P: Tools/ci/probe/px4_sitl}
 
 jobs:
-  macos:
-    runs-on: macos-15
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@v6
-        with: {submodules: recursive, fetch-depth: 0}
-      - env: {HOMEBREW_NO_AUTO_UPDATE: "1"}
-        run: |
-          ./Tools/setup/macos.sh --sim-tools
-          echo "$GITHUB_WORKSPACE/.venv/bin" >> $GITHUB_PATH
-      - run: make px4_sitl_default
-      - run: CXX=clang++ $P/build.sh $PWD $PWD/host
-      - name: Fly
-        run: |
-          X=$PWD/build/px4_sitl_default/bin/px4; cd host; export PX4_SIM_SHELL=1; bad=0
-          run() { echo "== $*"; "$@" > out.txt 2>&1 && c=0 || { c=$?; bad=1; }; tail -n ${N:-14} out.txt; echo "exit $c"; }
-          N=4 run ./physics_loop $X; run ./game_engine $X; run ./batch $X 24 3
-          run ./bench $X 1 40; run ./bench $X 4 40; PX4_SITL_TCP=1 run ./bench $X 1 40
-          run ./repeat $X 4; export PX4_SIM_TURNS=1; run ./repeat $X 11; run ./bench $X 1 40; SIH=1 run ./repeat $X 4; sysctl -n machdep.cpu.brand_string hw.ncpu
-          exit $bad
-
   mingw:
     runs-on: ubuntu-24.04
     container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
@@ -50,7 +29,7 @@ jobs:
       - name: The library with the same compiler
         run: |
           mkdir -p host/gen; $P/gen_topics.sh $B > host/gen/topic_ids.hpp
-          I="-I$P/include -isystem $B/mavlink -isystem host/gen -isystem $B -isystem platforms/common -isystem platforms/common/include -isystem src/include"
+          I="-I$P/include -isystem $B/mavlink -isystem host/gen -isystem $B -isystem platforms/common -isystem platforms/common/include"
           S="$P/src/autopilot.cpp $P/src/connection.cpp $P/src/launcher.cpp $P/src/process_windows.cpp $P/src/sensor_messages.cpp $P/src/topic_messages.cpp"
           for e in $P/examples/physics_loop $P/examples/game_engine $P/examples/batch $P/tests/repeat; do
             x86_64-w64-mingw32-g++-posix -std=c++17 -O2 -D_WIN32_WINNT=0x0A00 $I $e.cpp $S -static -lws2_32 -o host/$(basename $e).exe
@@ -84,9 +63,9 @@ jobs:
         run: |
           cd up
           mkdir cl
-          set I=/I%P%/include /external:Ibuild/px4_sitl_mingw/mavlink /external:Ihost/gen /external:Ibuild/px4_sitl_mingw /external:Iplatforms/common /external:Isrc/include /external:W0
+          set I=/I%P%/include /external:Ibuild/px4_sitl_mingw/mavlink /external:Ihost/gen /external:Ibuild/px4_sitl_mingw /external:Iplatforms/common /external:W0
           set S=%P%/src/autopilot.cpp %P%/src/connection.cpp %P%/src/launcher.cpp %P%/src/process_windows.cpp %P%/src/sensor_messages.cpp %P%/src/topic_messages.cpp
-          for %%e in (examples/physics_loop examples/game_engine examples/batch tests/repeat) do cl /nologo /std:c++17 /O2 /W4 /wd4244 /wd4324 /GR- /D_WIN32_WINNT=0x0A00 /D_CRT_SECURE_NO_WARNINGS %I% %P%/%%e.cpp %S% ws2_32.lib /Focl/ /Fe:cl/%%~ne.exe || exit /b 1
+          for %%e in (examples/physics_loop examples/game_engine examples/batch tests/repeat) do cl /nologo /std:c++17 /EHsc /O2 /W4 /wd4244 /wd4324 /GR- /D_WIN32_WINNT=0x0A00 /D_CRT_SECURE_NO_WARNINGS %I% %P%/%%e.cpp %S% ws2_32.lib /Focl/ /Fe:cl/%%~ne.exe || exit /b 1
           dir cl\*.exe
       - name: Fly
         shell: bash

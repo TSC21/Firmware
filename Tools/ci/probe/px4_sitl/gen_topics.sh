@@ -4,7 +4,8 @@
 # version PX4's message generator would write the hash into uORB/topics/*.h.
 echo "#pragma once"
 echo "#include <cstdint>"
-echo "#include <visibility.h>"
+# what PX4's visibility.h says, without its other rules
+printf '#ifndef __EXPORT\n#define __EXPORT\n#endif\n#ifndef __BEGIN_DECLS\n#define __BEGIN_DECLS extern "C" {\n#define __END_DECLS }\n#endif\n'
 echo "namespace px4::sitl { template<typename Data> struct TopicId; }"
 for pair in battery_status:battery_status manual_control_setpoint:manual_control_input vehicle_attitude:vehicle_attitude \
 	vehicle_command:vehicle_command vehicle_command_ack:vehicle_command_ack vehicle_land_detected:vehicle_land_detected vehicle_local_position:vehicle_local_position vehicle_status:vehicle_status; do

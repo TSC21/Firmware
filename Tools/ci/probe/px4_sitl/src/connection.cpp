@@ -7,6 +7,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 using socklen_t = int;
+using Size = int;
 #else
 #include <arpa/inet.h>
 #include <cerrno>
@@ -16,6 +17,7 @@ using socklen_t = int;
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
+using Size = std::size_t;
 #endif
 
 namespace px4::sitl
@@ -163,7 +165,7 @@ bool Connection::send(const void *data, std::size_t size)
 	const char *position = static_cast<const char *>(data);
 
 	while (size > 0) {
-		const auto sent = ::send(_socket.handle(), position, size, NO_SIGNAL);
+		const auto sent = ::send(_socket.handle(), position, static_cast<Size>(size), NO_SIGNAL);
 
 		if (sent <= 0) {
 			if (sent < 0 && interrupted()) {
@@ -192,7 +194,7 @@ Connection::Result Connection::receive(void *data, std::size_t size, std::chrono
 			return Result::timeout;
 		}
 
-		const auto received = (ready > 0) ? ::recv(_socket.handle(), position, size, 0) : -1;
+		const auto received = (ready > 0) ? ::recv(_socket.handle(), position, static_cast<Size>(size), 0) : -1;
 
 		if (received <= 0) {
 			if (interrupted() && received < 0) {
