@@ -1,0 +1,36 @@
+name: PX4's unit tests on Windows
+# Fork only. How long does "make tests" take with the toolchain of the guide, and what passes?
+on:
+  push:
+    branches:
+    - 'ci/flight-*'
+permissions:
+  contents: read
+jobs:
+  unit:
+    name: unit-${{ matrix.toolchain }}
+    strategy: {fail-fast: false, matrix: {toolchain: [gcc]}}
+    env: {ENVIRONMENT: "${{ matrix.toolchain == 'gcc' && 'default' || matrix.toolchain }}", SUFFIX: "${{ matrix.toolchain != 'gcc' && format('_{0}', matrix.toolchain) || '' }}"}
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults: {run: {shell: powershell, working-directory: firstname.lastname/Documents/projects}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 1, persist-credentials: false, path: firstname.lastname/Documents/projects}
+      - env: {PIXI_VERSION: 0.87.0}
+        run: |
+          reg.exe add HKLM\SYSTEM\CurrentControlSet\Control\FileSystem /v LongPathsEnabled /t REG_DWORD /d 0 /f
+          irm -useb https://pixi.sh/install.ps1 | iex
+          "$env:USERPROFILE\.pixi\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, Free
+      - name: Build and run
+        run: pixi run --locked -m Tools\setup\windows -e $env:ENVIRONMENT make tests
+      - name: What was built before an error
+        if: always()
+        run: |
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, Free
+          "test programs: $((Get-ChildItem "build\px4_sitl_test$env:SUFFIX\*.exe" -ErrorAction SilentlyContinue).Count)"
+          "{0:N1} GB in build" -f ((Get-ChildItem -Recurse -File build -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1GB)
+      - name: Everything that does not compile
+        if: failure()
+        run: pixi run --locked -m Tools\setup\windows -e $env:ENVIRONMENT ninja -k 0 -C "build\px4_sitl_test$env:SUFFIX" test_results
