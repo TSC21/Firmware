@@ -744,18 +744,21 @@ TEST_F(ShellTest, ProgramsOfWindowsRun)
 	EXPECT_EQ(result.output, "3\nb\nC:\\Windows\r\nx C:/a b\r\n") << result.error;
 }
 
-TEST_F(ShellTest, TheShellOfGitLeavesArgumentsAlone)
+TEST_F(ShellTest, TheShellOfGitRunsAScriptInEveryWindow)
 {
-	// GIVEN: a shell that makes a path from an argument with a slash at its beginning
 	const std::string git = "C:/Program Files/Git/usr/bin/sh.exe";
 
 	if (access(git.c_str(), F_OK) != 0) { GTEST_SKIP() << "Git for Windows is not in its usual place"; }
 
-	// WHEN: its script calls a program of Windows
-	const Result result = run("cmd /c 'echo /world/default'", {"PX4_SH=" + git, "PATH=C:\\Windows\\System32"});
+	// GIVEN: the PATH of a new window, which has no sed, and that of the toolchain, which has the sed of another MSYS2
+	for (const std::string &path : {std::string("C:\\Windows\\System32"), std::string(getenv("PATH"))}) {
+		// WHEN: a script calls sed as rcS does, and a program of Windows with an argument that looks like a path
+		const Result result = run("echo 10040_x | sed -n 's/^\\([0-9]*\\)_x$/\\1/p'; cmd.exe /c 'echo /world/default'",
+		{"PX4_SH=" + git, "PATH=" + path});
 
-	// THEN: the program gets such arguments as they are
-	EXPECT_EQ(result.output, "/world/default\r\n") << result.error;
+		// THEN: both get their arguments as they are
+		EXPECT_EQ(result.output, "10040\n/world/default\r\n") << path << "\n" << result.error;
+	}
 }
 
 #else // tests with the programs and limits of Unix
