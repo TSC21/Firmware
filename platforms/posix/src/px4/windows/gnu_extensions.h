@@ -87,6 +87,25 @@
 #include <float.h>
 #include <string.h>
 
+// A program cannot define a function that the compiler has built in, and new versions have more of them, such as
+// __builtin_isfinite() since Visual Studio 2026. So the functions below get names that no compiler has
+#define __atomic_always_lock_free px4_atomic_always_lock_free
+#define __atomic_compare_exchange px4_atomic_compare_exchange
+#define __atomic_fetch_add        px4_atomic_fetch_add
+#define __atomic_fetch_and        px4_atomic_fetch_and
+#define __atomic_fetch_nand       px4_atomic_fetch_nand
+#define __atomic_fetch_or         px4_atomic_fetch_or
+#define __atomic_fetch_sub        px4_atomic_fetch_sub
+#define __atomic_fetch_xor        px4_atomic_fetch_xor
+#define __atomic_load             px4_atomic_load
+#define __atomic_load_n           px4_atomic_load_n
+#define __atomic_store            px4_atomic_store
+#define __atomic_store_n          px4_atomic_store_n
+#define __builtin_ctz             px4_ctz
+#define __builtin_isfinite        px4_isfinite
+#define __builtin_isnan           px4_isnan
+#define __builtin_popcount        px4_popcount
+
 constexpr bool __atomic_always_lock_free(size_t size, const volatile void *)
 {
 	return size == 1 || size == 2 || size == 4 || size == 8;
@@ -186,6 +205,9 @@ constexpr int __builtin_ctz(unsigned value) { return std::countr_zero(value); }
 #elif !defined(__cplusplus)
 
 #include <intrin.h>
+
+#define __atomic_load_n  px4_atomic_load_n // see above
+#define __atomic_store_n px4_atomic_store_n
 
 // In C there are the counters of drv_hrt.h only, a pointer to another type is an error
 static __inline unsigned __atomic_load_n(const volatile unsigned *object, int order)
