@@ -57,7 +57,9 @@ function(px4_msvc_add_options)
 			/wd4723 # a division by a float that may be zero
 			/wd4804 /wd4805 # a bool in calculations and comparisons
 
-			/wd4701 # GCC and Clang know better which variables have no value (-Wmaybe-uninitialized)
+			# GCC and Clang know better
+			/wd4701 # which variables have no value (-Wmaybe-uninitialized)
+			/wd4864 # which calls need the keyword "template": none of a template of the class itself
 
 			# PX4 is C++17. cl.exe needs C++20 for designated initializers, and gets the rest of C++17 back
 			/Zc:char8_t- # u8"" is an array of char

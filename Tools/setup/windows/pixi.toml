@@ -8,7 +8,7 @@
 # With "bash" instead of "powershell" the window takes the commands for Linux as the guide prints them.
 #
 # That is GCC. "pixi run -e msvc ..." and "pixi run -e clang ..." have Visual C++ and Clang, and need
-# an installed Visual Studio 2022 or its Build Tools. Every compiler has its own build directory.
+# an installed Visual Studio 2022 or 2026, or its Build Tools. Every compiler has its own build directory.
 #
 # "pixi shell" only works in the command prompt: for PowerShell it runs a script, which Windows blocks
 # by default, and leaves a window without the toolchain.
@@ -79,8 +79,8 @@ CC = "x86_64-w64-mingw32-gcc"
 CXX = "x86_64-w64-mingw32-g++"
 BUILD_DIR_SUFFIX = ""
 
-# Visual C++: uses an installed Visual Studio 2022 or its Build Tools, with the workload "Desktop
-# development with C++"
+# Visual C++: uses an installed Visual Studio 2022 or 2026, or its Build Tools, with the workload "Desktop
+# development with C++". The package takes the compiler of 2022 if there is one, and the newest otherwise
 [feature.msvc.dependencies]
 vs2022_win-64 = "*"
 
