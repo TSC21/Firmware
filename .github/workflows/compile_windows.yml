@@ -42,6 +42,7 @@ env:
 jobs:
   # px4.exe from MinGW-w64, as contributors without a Windows computer build it
   cross:
+    name: Build [windows][mingw]
     runs-on: ubuntu-24.04
     container:
       image: ghcr.io/px4/px4-dev:v1.17.0-rc2
@@ -105,6 +106,7 @@ jobs:
 
   # The compilers on Windows, with the commands of the guide
   native:
+    name: Build [windows][${{ matrix.toolchain }}]
     needs: cross
     if: ${{ !cancelled() && needs.cross.outputs.all }}
     runs-on: windows-2022 # with Visual Studio 2022
@@ -188,6 +190,7 @@ jobs:
   # The POSIX layer on the newest versions of Windows, with the newest Visual Studio. PX4 has no build for
   # Arm, but a processor that orders memory in another way finds other mistakes in the use of threads
   conformance:
+    name: Testing POSIX Layer (${{ matrix.system }})
     needs: cross
     if: ${{ !cancelled() && needs.cross.outputs.all }}
     runs-on: ${{ matrix.system }}
@@ -220,6 +223,7 @@ jobs:
   # Wine has no compiler and no debug runtime, so a px4.exe that needs one of their DLLs does not
   # start there
   fly:
+    name: Testing PX4 on ${{ matrix.system }} (${{ matrix.px4 }})
     needs: [cross, native]
     if: ${{ !cancelled() && needs.cross.result == 'success' }}
     runs-on: ${{ matrix.system == 'Windows' && 'windows-2025' || 'ubuntu-24.04' }}

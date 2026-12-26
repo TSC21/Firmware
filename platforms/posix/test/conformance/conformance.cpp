@@ -16,6 +16,7 @@
 #include <sys/stat.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <map>
@@ -133,6 +134,15 @@ long memory_kb()
 	return static_cast<long>(memory.PeakWorkingSetSize / 1024);
 }
 
+long long steady_nanoseconds()
+{
+	LARGE_INTEGER frequency;
+	LARGE_INTEGER count;
+	QueryPerformanceFrequency(&frequency);
+	QueryPerformanceCounter(&count);
+	return count.QuadPart / frequency.QuadPart * 1000000000 + count.QuadPart % frequency.QuadPart * 1000000000 / frequency.QuadPart;
+}
+
 int wine_version()
 {
 	// Wine tells its version with a function that Windows does not have
@@ -169,6 +179,11 @@ long memory_kb()
 #else
 	return usage.ru_maxrss;
 #endif
+}
+
+long long steady_nanoseconds()
+{
+	return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
 int wine_version()

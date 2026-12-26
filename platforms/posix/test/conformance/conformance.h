@@ -132,6 +132,9 @@ struct Pipe {
 	Fd writer;
 };
 
+/** The time of a clock that nobody sets. steady_clock of some versions of GCC for Windows is the time of day. */
+long long steady_nanoseconds();
+
 /** Time since the construction. */
 class Stopwatch
 {
@@ -140,12 +143,9 @@ public:
 	double ms() const { return static_cast<double>(nanoseconds()) / 1e6; }
 
 private:
-	long long nanoseconds() const
-	{
-		return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - _start).count();
-	}
+	long long nanoseconds() const { return steady_nanoseconds() - _start; }
 
-	std::chrono::steady_clock::time_point _start{std::chrono::steady_clock::now()};
+	long long _start{steady_nanoseconds()};
 };
 
 /** Lets a time pass that is shorter than any sleep. */
