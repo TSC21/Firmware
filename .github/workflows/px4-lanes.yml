@@ -1,0 +1,40 @@
+name: getopt() in unit-test_libc
+
+# Fork only. LANES=getopt-lanes.yml tools/win-build port-getopt COMMIT gcc. unit-test_libc before (e2f47d05a99) and after the
+# repair, in the image of PX4's Checks: as it is, and with freed memory filled (MALLOC_PERTURB_ of glibc). glibc does not fill
+# the small blocks that go into the cache of each thread, so that is switched off
+
+on:
+  push:
+    branches: ['ci/build-*']
+
+permissions:
+  contents: read
+
+jobs:
+  getopt:
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.17.0-rc2'}
+    timeout-minutes: 30
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 0, persist-credentials: false}
+      - run: |
+          set +e +o pipefail
+          git config --system --add safe.directory '*'
+          S=platforms/posix/test/conformance; ldd --version | sed -n 1p
+          for state in after before; do
+            [ $state = after ] || git show e2f47d05a99:$S/test_libc.cpp > $S/test_libc.cpp
+            cmake -S $S -B b-$state -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo > /dev/null
+            cmake --build b-$state --target unit-test_libc 2>&1 | tail -1
+          done
+          for state in before after; do
+            n=0; for i in $(seq 3000); do ./b-$state/unit-test_libc --gtest_filter='-Library.*' > /dev/null 2>&1 || n=$((n+1)); done
+            echo "RESULT $state, as it is: $n of 3000 runs fail"
+            for v in 1 90 165 255; do
+              n=0; for i in $(seq 100); do GLIBC_TUNABLES=glibc.malloc.tcache_count=0 MALLOC_PERTURB_=$v ./b-$state/unit-test_libc --gtest_filter='-Library.*' > out.txt 2>&1 || { n=$((n+1)); cp out.txt failed.txt; }; done
+              [ $n = 0 ] || sed 's/\x1b\[[0-9;]*m//g' failed.txt | grep -aA3 "Expected equality" | sed -n 1,4p
+              echo "RESULT $state, freed memory filled with $v: $n of 100 runs fail; $(sed 's/\x1b\[[0-9;]*m//g' out.txt | grep -aE '^\[  FAILED  \] [A-Z]' | sort -u | cut -c13- | sed 's/ (.*//' | sort -u | tr '\n' ' ')"
+            done
+          done
