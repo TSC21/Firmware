@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""record.py APP WALLPAPER OUTPUT_FOLDER: a person with a mouse uses the app in the window of the Android emulator. DISPLAY is a virtual screen, the emulator runs on it already"""
-import os, re, signal, subprocess, sys, time
+"""record.py APP WALLPAPER OUTPUT_FOLDER [OTHER_APP]: a person with a mouse uses the app in the window of the Android emulator. DISPLAY is a virtual screen, the emulator runs on it already"""
+import os, re, signal, sqlite3, subprocess, sys, time
 
 app_file, wallpaper_file, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
-SCREEN = os.environ.get('SCREEN', '900x1720')
+SCREEN = os.environ['SCREEN']
 start_time = time.time()
-POINT_1, POINT_2 = (235, 950), (625, 1020)  # on the display of the phone: where the mouse sends the quadrotor
+POINT_1, POINT_2 = (176, 712), (469, 765)  # on the display of the phone: where the mouse sends the quadrotor
 
 
 def say(text): print(f'[{time.time() - start_time:6.1f}] {text}', flush=True)
@@ -23,19 +23,43 @@ def adb(command, timeout=60): return run('adb', 'shell', command, timeout=timeou
 def picture(name): run('ffmpeg', '-y', '-loglevel', 'error', '-f', 'x11grab', '-video_size', SCREEN, '-i', os.environ['DISPLAY'], '-frames:v', '1', f'{out}/{name}.png')
 
 
+def arrange_home_screen():
+    """Only the icon of the app above the row at the bottom. The launcher keeps this in a database"""
+    folder, app = '/data/data/com.android.launcher3/databases', 'org.px4.sitl.flight/.MainActivity'
+    run('adb', 'root')
+    time.sleep(3)
+    run('adb', 'wait-for-device')
+    adb('am force-stop com.android.launcher3')
+    names = [n for n in adb(f'ls {folder}').split() if n.startswith('launcher') and n.endswith('.db')]
+    say(f'databases of the launcher: {names}')
+    for name in names:
+        for part in ('', '-wal', '-shm'): run('adb', 'pull', f'{folder}/{name}{part}', f'{out}/{name}{part}')
+        base = sqlite3.connect(f'{out}/{name}')
+        base.execute('delete from favorites where container = -100')
+        columns = [c[1] for c in base.execute('pragma table_info(favorites)')]
+        icon = {'_id': 900, 'title': 'PX4 SITL', 'container': -100, 'screen': 0, 'cellX': 1, 'cellY': 1, 'spanX': 1, 'spanY': 1, 'itemType': 0, 'profileId': 0, 'appWidgetId': -1,
+                'intent': f'#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;launchFlags=0x10200000;component={app};end'}
+        icon = {k: v for k, v in icon.items() if k in columns}
+        base.execute(f"insert into favorites ({','.join(icon)}) values ({','.join('?' * len(icon))})", list(icon.values()))
+        base.commit()
+        base.execute('pragma wal_checkpoint(truncate)')
+        say([tuple(r) for r in base.execute('select title, container, screen, cellX, cellY, itemType from favorites')])
+        base.close()
+        run('adb', 'push', f'{out}/{name}', f'{folder}/{name}')
+        adb(f'rm -f {folder}/{name}-wal {folder}/{name}-shm; chown $(stat -c %u:%g {folder}) {folder}/{name}; chmod 660 {folder}/{name}; restorecon {folder}/{name}')
+    adb('am force-stop com.android.launcher3')
+    adb('input keyevent HOME')
+    time.sleep(4)
+
+
 def bounds():
     """Middle of everything with a text on the phone, in its pixels"""
-    for attempt in range(5):
-        tree = adb('rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml > /dev/null; cat /sdcard/ui.xml')
-        found = {}
-        for node in re.findall(r'<node [^>]*>', tree):
-            text, box = re.search(r' text="([^"]*)"', node), re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
-            description = re.search(r'content-desc="([^"]*)"', node)
-            label = (text and text[1]) or (description and description[1])
-            if label and box: found[label] = ((int(box[1]) + int(box[3])) // 2, (int(box[2]) + int(box[4])) // 2)
-        if found: return found
-        time.sleep(1)
-    return {}
+    tree = adb('rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml > /dev/null; cat /sdcard/ui.xml')
+    found = {}
+    for node in re.findall(r'<node [^>]*>', tree):
+        text, box = re.search(r' (?:text|content-desc)="([^"]+)"', node), re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
+        if text and box: found[text[1]] = ((int(box[1]) + int(box[3])) // 2, (int(box[2]) + int(box[4])) // 2)
+    return found
 
 
 class Phone:
@@ -87,39 +111,49 @@ for dialog in run('xdotool', 'search', '--name', 'Nested Virtualization').split(
 say(f"dialogs left: {run('xdotool', 'search', '--name', 'Nested Virtualization')!r}")
 
 # The phone: no network, a quiet status bar, taps that one can see, a calm picture on the home screen
-for command in ('settings put system show_touches 1', 'settings put system screen_off_timeout 1800000', 'cmd connectivity airplane-mode enable', 'settings put global sysui_demo_allowed 1',
+for command in ('settings put system show_touches 1', 'settings put system screen_off_timeout 1800000', 'cmd connectivity airplane-mode enable', 'settings put global sysui_demo_allowed 1', 'sleep 2',
                 'am broadcast -a com.android.systemui.demo -e command enter', 'am broadcast -a com.android.systemui.demo -e command clock -e hhmm 1200',
                 'am broadcast -a com.android.systemui.demo -e command battery -e level 100 -e plugged false', 'am broadcast -a com.android.systemui.demo -e command notifications -e visible false',
                 'cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural'):
     adb(command)
 say(run('adb', 'install', wallpaper_file, timeout=120))
 say(adb('am start -W -n org.px4.sitl.wallpaper/.Wallpaper'))
-say(run('adb', 'install', '--install-reason', '4', app_file, timeout=120))
-time.sleep(3)
+say(run('adb', 'install', app_file, timeout=120))
+arrange_home_screen()
+say(adb('dumpsys notification --noredact | grep -E "pkg=|android.title=" | sort | uniq | head -12'))
 
-# Rehearsal: where are the icon and the buttons?
-adb('input keyevent HOME')
-time.sleep(2)
+# Rehearsal: where are the icon and the buttons, and how fast is the drawing?
 home = bounds()
 say(f'home screen: {home}')
 picture('home')
-run('adb', 'logcat', '-c')
-adb('am start -W -n org.px4.sitl.flight/.MainActivity')
-wait_for('Ready for takeoff')
-time.sleep(1)
-app = {name: (int(x), int(y)) for name, x, y in re.findall(r'button (.+) at (\d+) (\d+)', log())}
+
+
+def rehearse(app, seconds):
+    say(f"{os.path.basename(app)}: {run('adb', 'install', '-r', app, timeout=120)}")
+    run('adb', 'logcat', '-c')
+    adb('am start -W -n org.px4.sitl.flight/.MainActivity')
+    wait_for('Ready for takeoff')
+    time.sleep(seconds)
+    say('\n'.join(l.split('flight')[-1] for l in log().splitlines() if 'pictures' in l or 'Ready' in l))
+    places = {name: (int(x), int(y)) for name, x, y in re.findall(r'button (.+) at (\d+) (\d+)', log())}
+    picture('app_' + os.path.basename(app))
+    adb('input keyevent BACK')  # ends the flight. The process stays, so the app opens faster the next time
+    time.sleep(2)
+    return places
+
+
+if len(sys.argv) > 4: rehearse(sys.argv[4], 9)
+app = rehearse(app_file, 9)
 say(f'buttons: {app}')
-picture('app')
-adb('input keyevent BACK')  # ends the flight. The process stays, so the app opens faster the next time
-time.sleep(2)
+say(run('sh', '-c', 'top -b -n 1 | head -16'))
 adb('input keyevent HOME')
 time.sleep(2)
 
-phone = Phone(*map(int, os.environ.get('FRAME', '33 37 791').split()))
+phone = Phone(*map(int, os.environ['FRAME'].split()))
 say(f'window {phone.width} x {phone.height} at {phone.x}, {phone.y}, scale {phone.scale:.3f}')
 picture('before')
 run('adb', 'logcat', '-c')
-grab = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'warning', '-f', 'x11grab', '-draw_mouse', '1', '-framerate', '30', '-video_size', SCREEN, '-i', os.environ['DISPLAY'],
+grab = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'warning', '-f', 'x11grab', '-draw_mouse', '1', '-framerate', '25', '-video_size', SCREEN, '-i', os.environ['DISPLAY'],
                          '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '10', '-pix_fmt', 'yuv444p', f'{out}/raw.mkv'], stdin=subprocess.PIPE)
 time.sleep(1.5)
 say('recording')

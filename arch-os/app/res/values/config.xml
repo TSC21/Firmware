@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<integer name="samples">4</integer> <!-- of each pixel, for smooth edges. build.sh takes another number from SAMPLES, for an emulator without graphics hardware -->
+</resources>

@@ -36,7 +36,6 @@ layout = f'''parts {{
     }}
     foreground {{
       mask mask.png
-      cutout hole
     }}
   }}
 }}

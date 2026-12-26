@@ -45,10 +45,12 @@ public class MainActivity extends Activity {
 
 	private static final int INK = 0xff1f2b37, FAINT = 0xff5d6f7d, TEAL = 0xff0b8a8c;
 
-	private final float[] numbers = new float[6];
+	private final float[] numbers = new float[7];
 	private GLSurfaceView scene;
 	private TextView mode, height, time, hint, takeOff, land;
 	private String logged = "";
+	private volatile int pictures;
+	private long counted = System.nanoTime();
 
 	@Override protected void onCreate(Bundle saved) {
 		super.onCreate(saved);
@@ -78,6 +80,9 @@ public class MainActivity extends Activity {
 		buttons.addView(land, right);
 
 		LinearLayout all = column();
+		all.setClipToPadding(false);
+		buttons.setClipToPadding(false);
+		buttons.setClipChildren(false);
 		all.addView(above);
 		all.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
 		all.addView(hint, new LinearLayout.LayoutParams(-1, -2));
@@ -140,6 +145,12 @@ public class MainActivity extends Activity {
 			logged = text;
 			Log.i("flight", String.format(Locale.US, "%.1f s: %s, ready after %.2f s", numbers[1], text, numbers[2]));
 		}
+		double seconds = (System.nanoTime() - counted) * 1e-9;
+		if (seconds > 2) {
+			Log.i("flight", String.format(Locale.US, "%.1f pictures per second, the simulation runs at %.2f of reality", pictures / seconds, numbers[6]));
+			counted = System.nanoTime();
+			pictures = 0;
+		}
 		mode.postDelayed(this::update, 50);
 	}
 
@@ -152,27 +163,18 @@ public class MainActivity extends Activity {
 			}
 		};
 		view.setEGLContextClientVersion(3);
-		view.setEGLConfigChooser(MainActivity::smooth);
+		view.setEGLConfigChooser(this::smooth);
 		view.setRenderer(new GLSurfaceView.Renderer() {
-			private int pictures;
-			private long since = System.nanoTime();
 			@Override public void onSurfaceCreated(GL10 gl, EGLConfig config) { sceneBegins(); }
 			@Override public void onSurfaceChanged(GL10 gl, int width, int height) { sceneChanges(width, height); }
-			@Override public void onDrawFrame(GL10 gl) {
-				sceneDraws();
-				if (++pictures == 100) {
-					Log.i("flight", String.format(Locale.US, "%.1f pictures per second", 1e11 / (System.nanoTime() - since)));
-					since = System.nanoTime();
-					pictures = 0;
-				}
-			}
+			@Override public void onDrawFrame(GL10 gl) { sceneDraws(); pictures++; }
 		});
 		return view;
 	}
 
-	/** Four samples for each pixel, for smooth edges, where the graphics has that */
-	private static EGLConfig smooth(EGL10 egl, EGLDisplay display) {
-		for (int samples : new int[] {4, 0}) {
+	/** Several samples for each pixel, for smooth edges, where the graphics has that */
+	private EGLConfig smooth(EGL10 egl, EGLDisplay display) {
+		for (int samples : new int[] {getResources().getInteger(R.integer.samples), 0}) {
 			int[] wanted = {EGL10.EGL_RED_SIZE, 8, EGL10.EGL_GREEN_SIZE, 8, EGL10.EGL_BLUE_SIZE, 8, EGL10.EGL_DEPTH_SIZE, 24, EGL10.EGL_RENDERABLE_TYPE, 0x40, EGL10.EGL_SAMPLES, samples, EGL10.EGL_NONE};
 			EGLConfig[] found = new EGLConfig[1];
 			int[] count = new int[1];

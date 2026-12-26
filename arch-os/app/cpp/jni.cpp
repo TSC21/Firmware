@@ -38,12 +38,14 @@ EXPORT(void, takeOff)(JNIEnv *, jclass) { flight->take_off(); }
 
 EXPORT(void, land)(JNIEnv *, jclass) { flight->land(); }
 
-/** What PX4 says, for people. numbers: height in m, simulated time in s, time until ready in s, can take off, in the air, can fly to a point */
+/**
+ * What PX4 says, for people. numbers: height in m, simulated time in s, time until ready in s, can take off, in the air, can fly to a
+ * point, seconds of simulated time in one second */
 EXPORT(jstring, status)(JNIEnv *env, jclass, jfloatArray numbers)
 {
 	const Flight::State state = flight ? flight->state() : Flight::State{};
-	const float values[6] {state.height_m, state.simulated_s, state.boot_s, state.can_take_off ? 1.f : 0.f, state.in_the_air ? 1.f : 0.f, state.can_go ? 1.f : 0.f};
-	env->SetFloatArrayRegion(numbers, 0, 6, values);
+	const float values[7] {state.height_m, state.simulated_s, state.boot_s, state.can_take_off ? 1.f : 0.f, state.in_the_air ? 1.f : 0.f, state.can_go ? 1.f : 0.f, state.pace};
+	env->SetFloatArrayRegion(numbers, 0, 7, values);
 	return env->NewStringUTF(state.text.c_str());
 }
 

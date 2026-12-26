@@ -5,6 +5,8 @@
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
 
+#include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -28,13 +30,14 @@ int main(int argc, char **argv)
 	eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, eglCreateContext(display, config, EGL_NO_CONTEXT, version));
 	fprintf(stderr, "%s\n", glGetString(GL_RENDERER));
 
+	const int samples = getenv("SAMPLES") ? atoi(getenv("SAMPLES")) : 4;
 	GLuint frame[2], buffer[3];
 	glGenFramebuffers(2, frame);
 	glGenRenderbuffers(3, buffer);
 
 	for (int i = 0; i < 3; i++) { // 0 and 1: with four samples for each pixel. 2: the picture
 		glBindRenderbuffer(GL_RENDERBUFFER, buffer[i]);
-		glRenderbufferStorageMultisample(GL_RENDERBUFFER, i < 2 ? 4 : 0, i == 1 ? GL_DEPTH_COMPONENT24 : GL_RGBA8, width, height);
+		glRenderbufferStorageMultisample(GL_RENDERBUFFER, i < 2 ? samples : 0, i == 1 ? GL_DEPTH_COMPONENT24 : GL_RGBA8, width, height);
 		glBindFramebuffer(GL_FRAMEBUFFER, frame[i / 2]);
 		glFramebufferRenderbuffer(GL_FRAMEBUFFER, i == 1 ? GL_DEPTH_ATTACHMENT : GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, buffer[i]);
 	}
@@ -45,6 +48,8 @@ int main(int argc, char **argv)
 	FILE *states = fopen(argv[1], "r");
 	char line[400];
 	float next_s = 0.f;
+	double drawing_s = 0.;
+	int pictures = 0;
 
 	while (states && fgets(line, sizeof(line), states)) {
 		float north, east, now_s, value[13];
@@ -69,7 +74,11 @@ int main(int argc, char **argv)
 		for (int i = 0; i < 4; i++) { vehicle.attitude[i] = value[5 + i]; vehicle.motors[i] = value[9 + i]; }
 
 		glBindFramebuffer(GL_FRAMEBUFFER, frame[0]);
+		const auto begin = std::chrono::steady_clock::now();
 		scene.draw(vehicle, step_s);
+		glFinish();
+		drawing_s += std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
+		pictures++;
 
 		if (now_s < from_s) { continue; }
 
@@ -91,6 +100,6 @@ int main(int argc, char **argv)
 		}
 	}
 
-	fprintf(stderr, "error of OpenGL: %x\n", glGetError());
+	fprintf(stderr, "%.1f ms for a picture, error of OpenGL: %x\n", 1e3 * drawing_s / std::max(pictures, 1), glGetError());
 	return 0;
 }

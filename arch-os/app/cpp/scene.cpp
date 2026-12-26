@@ -172,7 +172,7 @@ public:
 
 private:
 	struct Corner { Point position, normal; };
-	static constexpr int AROUND = 32, UP = 16;
+	static constexpr int AROUND = 28, UP = 12; // more than eyes can tell at this size
 
 	void corner(const Corner &c, const Colour &colour)
 	{
@@ -253,14 +253,20 @@ uniform vec3 eye;
 out vec4 colour;
 void main()
 {
-	vec3 view = normalize(far_away - eye);
-	float a = atan(view.x, -view.z), e = view.y / max(length(view.xz), 0.01), pixel = fwidth(e);
-	vec3 sky = mix(HORIZON, ZENITH, pow(clamp(e * 1.25, 0.0, 1.0), 0.62));
-	float hills = 0.072 + 0.020 * sin(a * 5.3 + 0.4) + 0.012 * sin(a * 11.7 + 1.9) + 0.005 * sin(a * 24.1 + 0.7) + 0.0025 * sin(a * 51.0);
-	float woods = 0.036 + 0.010 * sin(a * 7.1 + 2.2) + 0.006 * sin(a * 16.3 + 0.5) + 0.0020 * sin(a * 43.0 + 1.0);
-	sky = mix(sky, mix(HAZE, vec3(0.660, 0.755, 0.805), 0.35 + 0.55 * clamp(e / hills, 0.0, 1.0)), smoothstep(hills + pixel, hills - pixel, e));
-	sky = mix(sky, mix(HAZE, vec3(0.535, 0.660, 0.705), 0.25 + 0.75 * clamp(e / woods, 0.0, 1.0)), smoothstep(woods + pixel, woods - pixel, e));
-	colour = vec4(mix(sky, HAZE, smoothstep(0.010, 0.0, e)), 1.0);
+	vec3 view = far_away - eye;
+	float e = view.y / max(length(view.xz), 0.01), pixel = fwidth(e);
+	vec3 sky = mix(HORIZON, ZENITH, sqrt(clamp(e * 1.15, 0.0, 1.0)));
+
+	if (e < 0.125) { // no hill is higher
+		float a = atan(view.x, -view.z);
+		float hills = 0.072 + 0.020 * sin(a * 5.3 + 0.4) + 0.012 * sin(a * 11.7 + 1.9) + 0.005 * sin(a * 24.1 + 0.7) + 0.0025 * sin(a * 51.0);
+		float woods = 0.036 + 0.010 * sin(a * 7.1 + 2.2) + 0.006 * sin(a * 16.3 + 0.5) + 0.0020 * sin(a * 43.0 + 1.0);
+		sky = mix(sky, mix(HAZE, vec3(0.660, 0.755, 0.805), 0.35 + 0.55 * clamp(e / hills, 0.0, 1.0)), smoothstep(hills + pixel, hills - pixel, e));
+		sky = mix(sky, mix(HAZE, vec3(0.535, 0.660, 0.705), 0.25 + 0.75 * clamp(e / woods, 0.0, 1.0)), smoothstep(woods + pixel, woods - pixel, e));
+		sky = mix(sky, HAZE, smoothstep(0.010, 0.0, e));
+	}
+
+	colour = vec4(sky, 1.0);
 }
 )");
 
@@ -277,53 +283,65 @@ void main()
 )", R"(
 in vec2 place;
 uniform vec3 eye;
-uniform vec4 rotor[4]; // of the shadow: x, z, radius, how soft
+uniform vec4 rotor[4]; // of the shadow: x, z, radius, how dark
 uniform vec4 hull;     // x, z, how soft, how dark
 uniform vec4 target;   // x, z, age in seconds, how visible
 out vec4 colour;
 
-float lines(vec2 p, float width)
+// Lines that become fainter and not thinner when they are thinner than a pixel
+float lines(vec2 p, vec2 pixel, float width)
 {
-	vec2 pixel = fwidth(p), wide = clamp(vec2(width), pixel, vec2(0.5)), near = 1.0 - abs(fract(p) * 2.0 - 1.0);
-	vec2 line = smoothstep(wide + pixel * 1.5, wide - pixel * 1.5, near) * clamp(width / wide, 0.0, 1.0);
-	line = mix(line, vec2(width), clamp(pixel * 2.0 - 1.0, 0.0, 1.0));
-	return mix(line.x, 1.0, line.y);
+	vec2 wide = clamp(vec2(width), pixel, vec2(0.5)), near = 1.0 - abs(fract(p) * 2.0 - 1.0);
+	vec2 line = clamp((wide - near) / (pixel * 2.0) + 0.5, 0.0, 1.0) * (width / wide);
+	return max(line.x, line.y);
 }
 
-float ring(float r, float radius, float half_width) { float pixel = fwidth(r); return smoothstep(half_width + pixel, half_width - pixel * 0.5, abs(r - radius)); }
+float ring(float r, float radius, float half_width, float pixel) { return smoothstep(half_width + pixel, half_width - pixel * 0.5, abs(r - radius)); }
 
 float bar(vec2 p, vec2 a, vec2 b) { vec2 ab = b - a; return length(p - a - ab * clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0)); }
 
 void main()
 {
-	float distance_m = length(place - eye.xz);
+	vec2 pixel = fwidth(place), aside = place - eye.xz;
+	float wide = max(pixel.x, pixel.y), r2 = dot(place, place), far = dot(aside, aside) / 1100.0;
 	vec3 c = GROUND;
-	c = mix(c, LINE, lines(place, 0.018) * 0.55);
-	c = mix(c, LINE, lines(place * 0.2, 0.0065) * 0.85);
 
-	float r = length(place);
-	c = mix(c, vec3(0.93, 0.95, 0.955), smoothstep(0.62 + fwidth(r), 0.62, r) * 0.55);
-	c = mix(c, vec3(0.42, 0.52, 0.58), ring(r, 0.62, 0.014) * 0.8);
+	if (far < 3.0) {
+		c = mix(c, LINE, lines(place, pixel, 0.018) * 0.55);
+		c = mix(c, LINE, lines(place * 0.2, pixel * 0.2, 0.0065) * 0.85);
+	}
 
-	if (target.w > 0.0) {
-		float d = length(place - target.xy), grow = 1.0 - exp(-target.z * 7.0), wave = fract(target.z * 0.55);
+	if (r2 < 0.45) { // where the flight begins
+		float r = sqrt(r2);
+		c = mix(c, vec3(0.93, 0.95, 0.955), smoothstep(0.62 + wide, 0.62, r) * 0.55);
+		c = mix(c, vec3(0.42, 0.52, 0.58), ring(r, 0.62, 0.014, wide) * 0.8);
+	}
+
+	float d = length(place - target.xy);
+
+	if (target.w > 0.0 && d < 0.80) {
+		float grow = 1.0 - exp(-target.z * 7.0), wave = fract(target.z * 0.55);
 		c = mix(c, TEAL, target.w * 0.16 * smoothstep(0.34 * grow, 0.33 * grow, d));
-		c = mix(c, TEAL, target.w * ring(d, 0.34 * grow, 0.020));
-		c = mix(c, TEAL, target.w * ring(d, 0.055, 0.055) * grow);
-		c = mix(c, TEAL, target.w * ring(d, 0.34 + 0.42 * wave, 0.012) * (1.0 - wave) * 0.65);
+		c = mix(c, TEAL, target.w * ring(d, 0.34 * grow, 0.020, wide));
+		c = mix(c, TEAL, target.w * smoothstep(0.110 + wide, 0.110 - wide, d) * grow);
+		c = mix(c, TEAL, target.w * ring(d, 0.34 + 0.42 * wave, 0.012, wide) * (1.0 - wave) * 0.65);
 	}
 
-	float shade = 0.0;
+	float below = length(place - hull.xy), soft = hull.z;
 
-	for (int i = 0; i < 4; i++) {
-		float soft = rotor[i].w;
-		shade += 0.30 * smoothstep(rotor[i].z + soft, rotor[i].z - soft, length(place - rotor[i].xy)) * rotor[i].z / (rotor[i].z + soft * 0.5);
-		shade = max(shade, 0.85 * smoothstep(0.012 + soft, 0.0, bar(place, hull.xy, rotor[i].xy)) * 0.03 / (0.03 + soft * 0.6));
+	if (below < 0.48 + soft) {
+		float shade = 0.0;
+
+		for (int i = 0; i < 4; i++) {
+			shade += rotor[i].w * smoothstep(rotor[i].z + soft, rotor[i].z - soft, length(place - rotor[i].xy)) * rotor[i].z / (rotor[i].z + soft * 0.5);
+			shade = max(shade, 0.85 * smoothstep(0.012 + soft, 0.0, bar(place, hull.xy, rotor[i].xy)) * 0.03 / (0.03 + soft * 0.6));
+		}
+
+		shade = max(shade, smoothstep(0.075 + soft, 0.060 - soft * 0.5, below) * 0.10 / (0.10 + soft * 0.5));
+		c = mix(c, vec3(0.30, 0.38, 0.45), min(shade, 1.0) * hull.w);
 	}
 
-	shade = max(shade, smoothstep(0.075 + hull.z, 0.060 - hull.z * 0.5, length(place - hull.xy)) * 0.10 / (0.10 + hull.z * 0.5));
-	c = mix(c, vec3(0.30, 0.38, 0.45), clamp(shade, 0.0, 1.0) * hull.w);
-	colour = vec4(mix(c, HAZE, 1.0 - exp(-pow(distance_m / 34.0, 1.7))), 1.0);
+	colour = vec4(mix(c, HAZE, far * far / (0.25 + far * far)), 1.0);
 }
 )");
 
@@ -537,7 +555,7 @@ void Scene::draw(const Vehicle &vehicle, float seconds)
 		rotors[i * 4] = rotor.x - SHADOW_X * rotor.y;
 		rotors[i * 4 + 1] = rotor.z - SHADOW_Z * rotor.y;
 		rotors[i * 4 + 2] = ROTOR_RADIUS;
-		rotors[i * 4 + 3] = soft;
+		rotors[i * 4 + 3] = 0.30f * std::min(_spin[i] * 2.5f, 1.f); // a propeller that stands still has hardly any
 	}
 
 	glUniform4fv(at(_ground, "rotor"), 4, rotors.data());
