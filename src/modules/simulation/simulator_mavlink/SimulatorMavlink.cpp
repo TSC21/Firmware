@@ -181,7 +181,7 @@ void SimulatorMavlink::send_controls()
 {
 	orb_copy(ORB_ID(actuator_outputs), _actuator_outputs_sub, &_actuator_outputs);
 
-	if (_actuator_outputs.timestamp > 0) {
+	if (_actuator_outputs.timestamp > 0 || _ip == InternetProtocol::None) {
 		mavlink_hil_actuator_controls_t hil_act_control;
 		actuator_controls_from_outputs(&hil_act_control);
 
@@ -1245,9 +1245,7 @@ void SimulatorMavlink::send()
 	// simulator to start sending sensor data which will set the time and
 	// get everything rolling.
 	// Without this, we get stuck at px4_poll which waits for a time update.
-	if (_ip != InternetProtocol::None) {
-		send_heartbeat();
-	}
+	send_heartbeat();
 
 	px4_pollfd_struct_t fds_actuator_outputs[1] = {};
 	fds_actuator_outputs[0].fd = _actuator_outputs_sub;
@@ -1345,6 +1343,42 @@ void SimulatorMavlink::set_boot_complete()
 	}
 }
 
+/**
+ * The program that has started px4 is the simulator. One HIL_SENSOR is one step, and each step gets one answer as soon
+ * as everything that it has set off is done, also if there are no new outputs.
+ */
+void SimulatorMavlink::run_owned()
+{
+	mavlink_message_t msg;
+	mavlink_status_t status{};
+	ssize_t size;
+	_actuator_outputs_sub = orb_subscribe_multi(ORB_ID(actuator_outputs_sim), 0);
+
+	while ((size = ::read(_fd, _buf, sizeof(_buf))) > 0 || (size < 0 && errno == EINTR)) {
+		for (ssize_t i = 0; i < size; i++) {
+			if (!mavlink_parse_char(MAVLINK_COMM_0, _buf[i], &msg, &status)) {
+				continue;
+			}
+
+			handle_message(&msg);
+
+			if (msg.msgid == MAVLINK_MSG_ID_HIL_SENSOR && mavlink_msg_hil_sensor_get_id(&msg) == 0) {
+				px4_lockstep_wait_for_components();
+
+				parameters_update(false);
+				updateFailureConfig();
+				_vehicle_status_sub.update(&_vehicle_status);
+				_battery_status_sub.update(&_battery_status);
+				send_controls();
+			}
+		}
+	}
+
+	// Whatever has happened to the program: nobody needs this px4 any more
+	PX4_INFO("The simulator has closed the connection");
+	system_exit(0);
+}
+
 void SimulatorMavlink::run()
 {
 #ifdef __PX4_DARWIN
@@ -1373,10 +1407,7 @@ void SimulatorMavlink::run()
 	}
 
 
-	if (_ip == InternetProtocol::None) {
-		_fd = static_cast<int>(_port);
-
-	} else if (_ip == InternetProtocol::UDP) {
+	if (_ip == InternetProtocol::UDP) {
 
 		_fd = socket(AF_INET, SOCK_DGRAM, 0);
 
@@ -1488,20 +1519,9 @@ void SimulatorMavlink::run()
 			continue;
 		}
 
-		if (fds[0].revents & (POLLIN | POLLHUP)) {
+		if (fds[0].revents & POLLIN) {
 
-			int len = (_ip == InternetProtocol::None) ? ::read(_fd, _buf, sizeof(_buf))
-				  : ::recvfrom(_fd, _buf, sizeof(_buf), 0, (struct sockaddr *)&_srcaddr, (socklen_t *)&_addrlen);
-
-			if (len == 0 && _ip != InternetProtocol::UDP) {
-				PX4_INFO("The simulator has closed the connection");
-
-				if (_ip == InternetProtocol::None) {
-					system_exit(0); // whatever has happened to the program: nobody needs this px4 any more
-				}
-
-				return; // time stands still from here on
-			}
+			int len = ::recvfrom(_fd, _buf, sizeof(_buf), 0, (struct sockaddr *)&_srcaddr, (socklen_t *)&_addrlen);
 
 			if (len > 0) {
 				mavlink_message_t msg;
@@ -1626,7 +1646,9 @@ int SimulatorMavlink::start(int argc, char *argv[])
 
 		if (argc == 5 && strcmp(argv[3], "-f") == 0) {
 			_instance->set_ip(InternetProtocol::None);
-			_instance->set_port(atoi(argv[4]));
+			_fd = atoi(argv[4]);
+			_instance->run_owned();
+			return 0;
 		}
 
 		if (argc == 6 && strcmp(argv[3], "-t") == 0) {

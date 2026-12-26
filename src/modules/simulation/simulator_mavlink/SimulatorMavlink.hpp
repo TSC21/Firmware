@@ -239,6 +239,7 @@ private:
 	hrt_abstime _last_sitl_timestamp{0};
 
 	void run();
+	void run_owned();
 #if defined(CONFIG_BOARD_EMBED)
 	void run_in_host();
 #endif // CONFIG_BOARD_EMBED
