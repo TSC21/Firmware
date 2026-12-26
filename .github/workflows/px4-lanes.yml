@@ -1,0 +1,101 @@
+name: PX4 with Visual Studio 2026
+
+# Fork only. LANES=vs2026-lanes.yml tools/win-build port-vs2026 COMMIT cl clang-cl. The image windows-2025 has Visual Studio 2026
+# and no 2022. The jobs "suite" are the job "conformance" of compile_windows.yml.
+# Pushed by tools/win-build. Builds PX4 itself on Windows, lists every compile error and,
+# when px4.exe exists, starts SIH, flies at 1x and 5x, uses the clients and shuts down.
+
+on:
+  push:
+    branches: ['ci/build-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PX4_SBOM_DISABLE: 1
+
+jobs:
+  native:
+    name: ${{ matrix.lane }}
+    if: ${{ true }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    strategy: {fail-fast: false, matrix: {lane: [cl, clang-cl]}}
+    env:
+      PX4_TOOLCHAIN: ${{ fromJSON('{"gcc":"gcc","cl":"msvc","clang-cl":"clang","clang-gnu":"clang"}')[matrix.lane] }}
+      BUILD: build/px4_sitl_sih${{ fromJSON('{"gcc":"","cl":"_msvc","clang-cl":"_clang","clang-gnu":"_clang_gnu"}')[matrix.lane] }}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - uses: actions/cache@v5
+        with:
+          path: |
+            Tools/setup/windows/.pixi
+            ~/AppData/Local/ccache
+          key: vs2026-${{ matrix.lane }}-${{ hashFiles('Tools/setup/windows/pixi.lock') }}-${{ github.run_id }}
+          restore-keys: vs2026-${{ matrix.lane }}-${{ hashFiles('Tools/setup/windows/pixi.lock') }}-
+      # The image has the toolset of Visual Studio 2022 as well, and conda-forge's vs2022_win-64 prefers it. Without
+      # it that package takes the newest one, as on a computer with nothing but Visual Studio 2026
+      - name: Hide the older toolset
+        shell: pwsh
+        run: |
+          $tools = "$(& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath)\VC\Tools\MSVC"
+          Get-ChildItem $tools | Where-Object Name -NotLike '14.5*' | ForEach-Object { "hiding $($_.Name)"; Move-Item $_.FullName "C:\hidden-$($_.Name)" }
+          Get-ChildItem $tools | Select-Object -ExpandProperty Name
+          # vcvars64.bat takes every directory there that has 14.44 anywhere in its name
+      - name: Setup of the guide
+        shell: cmd
+        run: |
+          if exist Tools\setup\windows.bat (call Tools\setup\windows.bat ${{ env.PX4_TOOLCHAIN }}) else (powershell -ExecutionPolicy Bypass -c "irm -useb https://pixi.sh/install.ps1 | iex" && "%USERPROFILE%\.pixi\bin\pixi" install --locked -e ${{ env.PX4_TOOLCHAIN == 'gcc' && 'default' || env.PX4_TOOLCHAIN }} -m Tools\setup\windows)
+      - name: Which Visual Studio
+        shell: cmd
+        run: |
+          "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -products * -property catalog_productDisplayVersion
+          "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -products * -property installationPath
+          "%USERPROFILE%\.pixi\bin\pixi" run -e ${{ env.PX4_TOOLCHAIN == 'gcc' && 'default' || env.PX4_TOOLCHAIN }} -m Tools\setup\windows cmd /c "where cl & cl & where clang-cl & clang-cl --version & exit /b 0"
+      - name: Build, every error
+        shell: cmd
+        env: {CCACHE_MAXSIZE: 700M}
+        run: |
+          set args=
+          rem Clang with GCC's command line and the ABI of Visual C++, as the Gazebo work of #30204 uses it
+          if "${{ matrix.lane }}"=="clang-gnu" set args=BUILD_DIR_SUFFIX=_clang_gnu "CMAKE_ARGS=-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++"
+          echo @make px4_sitl_sih "j=5 -k 0" %args% > %RUNNER_TEMP%\build.cmd
+          if exist make.bat (call make.bat px4_sitl_sih "j=5 -k 0" %args% > build.log 2>&1) else ("%USERPROFILE%\.pixi\bin\pixi" run -e ${{ env.PX4_TOOLCHAIN == 'gcc' && 'default' || env.PX4_TOOLCHAIN }} -m Tools\setup\windows cmd /c %RUNNER_TEMP%\build.cmd > build.log 2>&1)
+          set code=%ERRORLEVEL%
+          python Tools\ci\probe\build_errors.py build.log
+          exit /b %code%
+      - name: Fly at 1x and 5x
+        shell: cmd
+        run: |
+          python -m pip install -q pymavlink psutil
+          set bad=0
+          for %%s in (1 5) do python Tools\ci\probe\flight_probe.py --lane ${{ matrix.lane }} --speed %%s --px4 %GITHUB_WORKSPACE%\%BUILD%\bin\px4.exe --etc %GITHUB_WORKSPACE%\%BUILD%\etc --rundir %RUNNER_TEMP%\probe-%%s --out %RUNNER_TEMP%\probe-%%s.json || set bad=1
+          exit /b %bad%
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-log-${{ matrix.lane }}
+          path: build.log
+          if-no-files-found: ignore
+          retention-days: 2
+
+  suite:
+    name: suite-${{ matrix.system }}
+    if: ${{ false }} # ask for it with the lane mingw
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 45
+    strategy: {fail-fast: false, matrix: {system: [windows-2025, windows-11-arm]}}
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - run: |
+          cmake -S platforms/posix/test/conformance -B build/conformance
+          cmake --build build/conformance --config RelWithDebInfo --parallel 4
+      - run: ctest --test-dir build/conformance -C RelWithDebInfo -j 4 --output-on-failure
