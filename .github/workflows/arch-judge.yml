@@ -1,0 +1,49 @@
+name: The first two steps on Windows
+# Fork only: checks of a comparison of designs. Never part of a pull request.
+on: {push: {branches: ['ci/arch-judge-*']}}
+permissions: {contents: read}
+concurrency: {group: "${{ github.ref }}", cancel-in-progress: true}
+jobs:
+  mingw:
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
+    timeout-minutes: 60
+    env: {PX4_SBOM_DISABLE: 1, B: build/px4_sitl_mingw}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false, submodules: recursive, fetch-depth: 0}
+      - run: git config --system --add safe.directory '*' && apt-get -o Acquire::Retries=5 update -qq && apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends g++-mingw-w64-x86-64-posix
+      - name: Build
+        run: |
+          make px4_sitl_mingw j=5 > build.log 2>&1 || { grep -E "error|undefined" build.log | head -40; tail -5 build.log; exit 1; }
+          mkdir -p $B/judge; P=arch-judge; F="-O2 -std=c++17 -Wall -Wextra -Wno-missing-field-initializers -D_WIN32_WINNT=0x0A00 -isystem $B/mavlink/common -I$P -static"
+          for p in flight life; do x86_64-w64-mingw32-g++-posix $F $P/$p.cpp $P/px4_sitl.cpp $P/process_windows.cpp -o $B/judge/$p.exe -lpsapi; done
+          x86_64-w64-mingw32-strip -g $B/bin/px4.exe; ls -la $B/bin/*.exe $B/judge
+      - uses: actions/upload-artifact@v7
+        with:
+          name: judge-mingw
+          retention-days: 2
+          path: |
+            build/px4_sitl_mingw/bin/px4.exe
+            build/px4_sitl_mingw/bin/px4-alias.sh
+            build/px4_sitl_mingw/judge
+            build/px4_sitl_mingw/etc
+            build/px4_sitl_mingw/mavlink
+            arch-judge
+  windows:
+    needs: mingw
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: judge-mingw, path: up}
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: The program built with Visual C++
+        shell: cmd
+        run: |
+          cd up\arch-judge
+          cl /nologo /std:c++17 /O2 /W4 /wd4127 /EHsc /D_WIN32_WINNT=0x0A00 /DNOMINMAX /external:W0 /external:I ..\build\px4_sitl_mingw\mavlink\common flight.cpp px4_sitl.cpp process_windows.cpp /Fe:..\build\px4_sitl_mingw\judge\flight_cl.exe || exit /b 1
+      - name: Fly and kill
+        shell: bash
+        run: cd up; export WORK=$RUNNER_TEMP/w; arch-judge/windows.sh $PWD/build/px4_sitl_mingw
