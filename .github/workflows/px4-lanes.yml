@@ -1,0 +1,100 @@
+name: Gazebo with every compiler of the Visual C++ ABI
+
+# Fork only, pushed by tools/win-build. Builds px4_sitl with Gazebo Harmonic in C:\px4 and flies the x500
+# without Gazebo's window: on windows-2022, and with the packed build on Windows 11 for Arm. The probe reads the
+# position from PX4 and from Gazebo.
+
+on:
+  push:
+    branches: ['ci/build-gazebo*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PX4_SBOM_DISABLE: 1
+  PIXI_VERSION: 0.87.0
+
+jobs:
+  build:
+    name: ${{ matrix.compiler }}
+    strategy: {fail-fast: false, matrix: {compiler: [cl]}}
+    runs-on: windows-2022
+    timeout-minutes: 120
+    defaults: {run: {shell: cmd, working-directory: 'C:\'}}
+    steps:
+      - name: The machine
+        shell: powershell
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Format-List Caption, Version, OSArchitecture, TotalVisibleMemorySize
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free
+          Get-CimInstance Win32_VideoController | Format-List Name, DriverVersion, CurrentHorizontalResolution, CurrentVerticalResolution
+      - name: Clone
+        run: git clone -q --depth 1 -b %GITHUB_REF_NAME% https://github.com/%GITHUB_REPOSITORY% C:\px4
+      - uses: actions/cache/restore@v5
+        with:
+          path: C:\ccache
+          key: px4-gazebo-${{ matrix.compiler }}-${{ github.run_id }}
+          restore-keys: px4-gazebo-${{ matrix.compiler }}-
+      - name: Install Pixi
+        shell: powershell
+        run: |
+          irm -useb https://pixi.sh/install.ps1 | iex
+          "$env:USERPROFILE\.pixi\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: Install the environment
+        working-directory: C:\px4
+        run: |
+          pixi install --locked -e gazebo -m Tools\setup\windows || pixi install --locked -e gazebo -m Tools\setup\windows
+          pixi run --locked -e gazebo -m Tools\setup\windows cmd /c "set" > C:\environment.txt
+          findstr /b /i "PX4 GZ OGRE SDF CC= CXX= BUILD CMAKE CONDA_PREFIX PATH MSYS QT" C:\environment.txt
+      - name: Build, every error
+        working-directory: C:\px4
+        env: {CCACHE_DIR: 'C:\ccache', CCACHE_MAXSIZE: 700M}
+        run: |
+          echo @set CC=${{ matrix.compiler }}> C:\compiler.cmd
+          echo @set CXX=${{ matrix.compiler }}>> C:\compiler.cmd
+          echo @set BUILD_DIR_SUFFIX=_gazebo_${{ matrix.compiler }}>> C:\compiler.cmd
+          copy C:\compiler.cmd C:\build.cmd
+          echo @make px4_sitl "j=4 -k 0">> C:\build.cmd
+          pixi run --locked -e gazebo -m Tools\setup\windows cmd /c C:\build.cmd > C:\build.log 2>&1
+          set code=%ERRORLEVEL%
+          findstr /i /c:"gz-" /c:"gazebo" /c:"OpenCV" /c:"GStreamer" /c:"protobuf" /c:"ruby" /c:"Zenoh" /c:"compiler ident" C:\build.log
+          python Tools\ci\probe\build_errors.py C:\build.log
+          exit /b %code%
+      - if: always()
+        uses: actions/cache/save@v5
+        with:
+          path: C:\ccache
+          key: px4-gazebo-${{ matrix.compiler }}-${{ github.run_id }}
+      - name: What was built
+        if: ${{ !cancelled() }}
+        working-directory: C:\px4\build\px4_sitl_default_gazebo_${{ matrix.compiler }}
+        run: |
+          dir bin\px4.exe src\modules\simulation\gz_plugins\*.dll gz_ruby
+          type gz_env.sh
+      - name: Fly without the window
+        working-directory: C:\px4
+        run: |
+          pixi run --locked -e gazebo -m Tools\setup\windows python -m pip install -q pymavlink psutil
+          pixi run --locked -e gazebo -m Tools\setup\windows python Tools\ci\probe\gazebo_probe.py --name ${{ matrix.compiler }} --command "call C:\compiler.cmd & make px4_sitl gz_x500" --cwd C:\px4 --out C:\headless.json
+      - name: Logs
+        if: always()
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force C:\logs | Out-Null
+          Copy-Item C:\build.log, C:\environment.txt, C:\headless.json* C:\logs -ErrorAction SilentlyContinue
+          Copy-Item C:\px4\build\px4_sitl_default_gazebo_${{ matrix.compiler }}\rootfs\*.sdf C:\logs -ErrorAction SilentlyContinue
+          Copy-Item C:\px4\build\px4_sitl_default_gazebo_${{ matrix.compiler }}\build.ninja C:\logs -ErrorAction SilentlyContinue
+          Copy-Item C:\px4\build\px4_sitl_default_gazebo_${{ matrix.compiler }}\CMakeCache.txt C:\logs -ErrorAction SilentlyContinue
+          Get-ChildItem C:\logs | Format-Table Name, Length
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gazebo-logs-${{ matrix.compiler }}
+          path: C:\logs
+          retention-days: 2
+
