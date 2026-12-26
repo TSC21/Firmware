@@ -41,7 +41,7 @@ jobs:
       - uses: actions/cache@v4
         with: {path: px4-android, key: "${{ env.PX4_KEY }}", fail-on-cache-miss: true}
       - name: Build the app
-        run: arch-os/app/build.sh px4-android out; SAMPLES=0 arch-os/app/build.sh px4-android out
+        run: SETTINGS="picture_ms=80" arch-os/app/build.sh px4-android out
       - name: Start the emulator on a virtual screen
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
@@ -60,7 +60,7 @@ jobs:
           export PATH=$ANDROID_HOME/platform-tools:$PATH; adb start-server > /dev/null 2>&1
           for i in $(seq 120); do [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done; echo "booted after $((i * 2)) s"; tail -5 emulator.log
       - name: Record
-        run: PATH=$ANDROID_HOME/platform-tools:$PATH timeout 400 python3 arch-os/app/recording/record.py out/flight0.apk out/wallpaper.apk out/recording out/flight.apk
+        run: PATH=$ANDROID_HOME/platform-tools:$PATH timeout 400 python3 arch-os/app/recording/record.py out/flight.apk out/wallpaper.apk out/recording
       - if: always()
         run: |
           mkdir -p out/recording; cp *.log out/recording/ 2> /dev/null; cd out/recording; cat log.txt 2> /dev/null | head -40; ls -la

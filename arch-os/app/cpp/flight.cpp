@@ -46,7 +46,7 @@ Flight::Flight(const std::string &px4, const std::string &etc, const std::string
 	config.etc = etc;
 	config.folder = folder;
 	config.network = false;
-	config.environment = {"PX4_PARAM_MIS_TAKEOFF_ALT=3", "PX4_PARAM_MPC_ACC_HOR=5", "PX4_PARAM_MPC_JERK_AUTO=10"}; // m, m/s^2, m/s^3: a lively flight
+	config.environment = {"PX4_PARAM_MIS_TAKEOFF_ALT=3", "PX4_PARAM_MPC_TKO_RAMP_T=1.5", "PX4_PARAM_MPC_ACC_HOR=5", "PX4_PARAM_MPC_JERK_AUTO=10"}; // m, s, m/s^2, m/s^3: a lively flight
 	_implementation->thread = std::thread(&Implementation::run, _implementation.get());
 }
 

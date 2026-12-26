@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- build.sh takes other numbers from its environment: SETTINGS="samples=0 picture_ms=80" -->
 <resources>
-	<integer name="samples">4</integer> <!-- of each pixel, for smooth edges. build.sh takes another number from SAMPLES, for an emulator without graphics hardware -->
+	<integer name="samples">4</integer>    <!-- of each pixel, for smooth edges -->
+	<integer name="picture_ms">0</integer> <!-- from one picture to the next. 0: as often as the display shows one -->
 </resources>

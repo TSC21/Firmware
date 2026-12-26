@@ -9,12 +9,12 @@ for abi in $(ls $P/lib); do
 		$A/cpp/*.cpp $A/../prototype/px4_sitl.cpp $A/../prototype/process_posix.cpp -llog -landroid -lEGL -lGLESv3 -o lib/$abi/libflight.so
 	$L/llvm-strip lib/$abi/libflight.so
 done
-cp -r $A/res .; [ -z "$SAMPLES" ] || sed -i "s|\(name=\"samples\">\)[0-9]*|\1$SAMPLES|" res/values/config.xml
+cp -r $A/res .; for s in $SETTINGS; do sed -i "s|\(name=\"${s%=*}\">\)[0-9]*|\1${s#*=}|" res/values/config.xml; done; grep -o 'name=.*[0-9]<' res/values/config.xml
 $BT/aapt2 compile --dir res -o res.zip; $BT/aapt2 link -o app.apk --manifest $A/AndroidManifest.xml -I $J -A assets --java generated res.zip
 javac -nowarn -Xlint:-options -source 17 -target 17 -cp $J -d classes $(find $A/java generated -name '*.java'); $BT/d8 --release --lib $J --min-api 34 --output . $(find classes -name '*.class')
 zip -q -r app.apk classes.dex lib; $BT/zipalign -f -p 4 app.apk aligned.apk
 [ -f ../key.jks ] || keytool -genkeypair -keystore ../key.jks -storepass flight -keypass flight -alias k -keyalg RSA -validity 1000 -dname CN=test 2> /dev/null
-$BT/apksigner sign --ks ../key.jks --ks-pass pass:flight --out $O/flight$SAMPLES.apk aligned.apk; ls -la $O/flight$SAMPLES.apk
+$BT/apksigner sign --ks ../key.jks --ks-pass pass:flight --out $O/flight.apk aligned.apk; ls -la $O/flight.apk
 
 # For the recording: a picture for the home screen
 W=$A/recording/wallpaper; mkdir -p $O/wallpaper/classes; cd $O/wallpaper; javac -nowarn -Xlint:-options -source 17 -target 17 -cp $J -d classes $W/Wallpaper.java; $BT/d8 --release --lib $J --min-api 34 --output . $(find classes -name '*.class')

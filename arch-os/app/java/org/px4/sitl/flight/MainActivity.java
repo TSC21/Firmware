@@ -23,6 +23,9 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.Locale;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 import javax.microedition.khronos.egl.EGL10;
 import javax.microedition.khronos.egl.EGLConfig;
@@ -47,6 +50,7 @@ public class MainActivity extends Activity {
 
 	private final float[] numbers = new float[7];
 	private GLSurfaceView scene;
+	private ScheduledExecutorService clock;
 	private TextView mode, height, time, hint, takeOff, land;
 	private String logged = "";
 	private volatile int pictures;
@@ -97,18 +101,21 @@ public class MainActivity extends Activity {
 		both.addView(scene);
 		both.addView(all);
 		setContentView(both);
-		new Thread(this::startFlight).start();
 		update();
 		buttons.postDelayed(() -> { where(takeOff); where(land); }, 500);
 	}
 
 	@Override protected void onResume() { super.onResume(); scene.onResume(); }
 	@Override protected void onPause() { super.onPause(); scene.onPause(); }
-	@Override protected void onDestroy() { super.onDestroy(); stop(); }
+	@Override protected void onDestroy() {
+		super.onDestroy();
+		if (clock != null) { clock.shutdownNow(); }
+		stop();
+	}
 	@Override public void onBackPressed() { finish(); } // and with it the flight
 
 	/** px4 is a program in the app's package, and its scripts have to be files */
-	private void startFlight() {
+	private synchronized void startFlight() {
 		File files = getFilesDir(), unpacked = new File(files, "unpacked");
 		try {
 			if (!unpacked.exists()) {
@@ -151,7 +158,7 @@ public class MainActivity extends Activity {
 			counted = System.nanoTime();
 			pictures = 0;
 		}
-		mode.postDelayed(this::update, 50);
+		mode.postDelayed(this::update, 80);
 	}
 
 	private GLSurfaceView makeScene() {
@@ -167,9 +174,27 @@ public class MainActivity extends Activity {
 		view.setRenderer(new GLSurfaceView.Renderer() {
 			@Override public void onSurfaceCreated(GL10 gl, EGLConfig config) { sceneBegins(); }
 			@Override public void onSurfaceChanged(GL10 gl, int width, int height) { sceneChanges(width, height); }
-			@Override public void onDrawFrame(GL10 gl) { sceneDraws(); pictures++; }
+			@Override public void onDrawFrame(GL10 gl) {
+				sceneDraws();
+				if (!drawn) { runOnUiThread(MainActivity.this::sceneIsThere); }
+				drawn = true;
+				pictures++;
+			}
+			private boolean drawn;
 		});
+		int each = getResources().getInteger(R.integer.picture_ms);
+		if (each > 0) {
+			view.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
+			clock = Executors.newSingleThreadScheduledExecutor();
+			clock.scheduleAtFixedRate(view::requestRender, 0, each, TimeUnit.MILLISECONDS);
+		}
+		view.setBackgroundColor(getColor(R.color.sky)); // until there is a picture
 		return view;
+	}
+
+	private void sceneIsThere() {
+		scene.setBackground(null);
+		new Thread(this::startFlight).start();
 	}
 
 	/** Several samples for each pixel, for smooth edges, where the graphics has that */

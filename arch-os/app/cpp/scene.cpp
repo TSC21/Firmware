@@ -465,9 +465,9 @@ void Scene::follow(const Vehicle &vehicle, float seconds)
 	glide(_focus.x, _focus_speed.x, p[1] + 0.40f * to_east, 0.70f, seconds);
 	glide(_focus.y, _focus_speed.y, height * 0.90f + 0.04f - 0.30f * air, 0.45f, seconds);
 	glide(_focus.z, _focus_speed.z, -p[0] - 0.40f * to_north, 0.70f, seconds);
-	glide(_distance_m, _distance_speed, 2.05f + 2.15f * air + 0.25f * away, 1.1f, seconds);
+	glide(_distance_m, _distance_speed, 2.05f + 1.95f * air + 0.22f * away, 1.1f, seconds);
 
-	const float turn = 0.30f + 0.05f * std::sin(_time_s * 0.35f), down = 0.27f + 0.13f * air;
+	const float turn = 0.30f + 0.05f * std::sin(_time_s * 0.35f), down = 0.27f + 0.02f * air; // so low that the hills stay below the text at the top
 	const Point eye{_focus.x + _distance_m * std::sin(turn) * std::cos(down), _focus.y + _distance_m * std::sin(down), _focus.z + _distance_m * std::cos(turn) * std::cos(down)};
 	_eye = {eye.x, eye.y, eye.z};
 

@@ -48,8 +48,8 @@ int main(int argc, char **argv)
 		if (phase == 0 && s.can_take_off) { ready_s = wall_s; phase = 1; }
 		if (phase == 1 && wall_s > ready_s + 1.f) { printf("--- take off\n"); flight.take_off(); phase = 2; }
 		if (phase == 2 && s.text == "Hold") { go(point(5), point(6)); phase = 3; ready_s = wall_s; }
-		if (phase == 3 && wall_s > ready_s + 3.9f) { go(point(7), point(8)); phase = 4; ready_s = wall_s; }
-		if (phase == 4 && wall_s > ready_s + 4.1f) { printf("--- land\n"); flight.land(); phase = 5; }
+		if (phase == 3 && wall_s > ready_s + 3.6f) { go(point(7), point(8)); phase = 4; ready_s = wall_s; }
+		if (phase == 4 && wall_s > ready_s + 3.8f) { printf("--- land\n"); flight.land(); phase = 5; }
 		if (phase == 5 && !s.in_the_air) { landed_s += 0.02f; }
 	}
 
