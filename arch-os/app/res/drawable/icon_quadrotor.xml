@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A quadrotor from above, 108 dp of which the inner 66 are always visible. The two front arms have another colour -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+	<path android:strokeColor="#ffffff" android:strokeWidth="4.5" android:strokeLineCap="round" android:pathData="M54,56 L38,71 M54,56 L70,71"/>
+	<path android:strokeColor="#ff9166" android:strokeWidth="4.5" android:strokeLineCap="round" android:pathData="M54,52 L38,37 M54,52 L70,37"/>
+	<path android:strokeColor="#ffffff" android:strokeWidth="2.6" android:pathData="M28,71 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 M60,71 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0"/>
+	<path android:strokeColor="#ff9166" android:strokeWidth="2.6" android:pathData="M28,37 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 M60,37 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0"/>
+	<path android:fillColor="#ffffff" android:pathData="M54,43 c5,0 7,4 7,11 c0,7 -2,11 -7,11 c-5,0 -7,-4 -7,-11 c0,-7 2,-11 7,-11 z"/>
+</vector>
