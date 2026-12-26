@@ -79,6 +79,10 @@ endif()
 
 target_link_libraries(px4 PRIVATE uORB)
 
+if(WIN32)
+	px4_windows_configure_executable(px4)
+endif()
+
 #=============================================================================
 # install
 #
@@ -161,6 +165,7 @@ elseif("${PX4_BOARD}" MATCHES "sitl")
 
 	if(BUILD_TESTING)
 		include(sitl_tests)
+		add_subdirectory(test/conformance)
 	endif()
 
 	# "none" legacy SITL helper target
