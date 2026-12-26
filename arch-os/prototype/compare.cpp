@@ -131,7 +131,7 @@ static bool unpack(const uint8_t *data, size_t size, mavlink_status_t &status, A
 }
 
 struct ByTcp : Way {
-	Process px4; Socket link{}; mavlink_status_t status{}; bool answered{false}; Command last; std::string folder; int instance{0};
+	Process px4; Socket link{}; mavlink_status_t status{}; bool answered{false}; Command last; std::string folder, commands; int instance{0};
 	~ByTcp() override { px4.end(0); close_socket(link); }
 	std::string start(const Config &config) override
 	{
@@ -139,7 +139,7 @@ struct ByTcp : Way {
 		const Socket listener = socket(AF_INET, SOCK_STREAM, 0); setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char *>(&yes), sizeof(yes));
 		if (bind(listener, reinterpret_cast<sockaddr *>(&a), sizeof(a)) || listen(listener, 1)) { return "port is taken"; }
 		Stream unused, input; Stream::create_pair(unused, input); std::vector<std::string> environment{config.environment}; environment.push_back("PX4_SIM_MODEL=" + config.model); if (!config.network) { environment.push_back("PX4_ROS2_MIDDLEWARE=none"); environment.push_back("PX4_SIM_NETWORK=none"); }
-		environment.push_back("PX4_RUNTIME_DIR=" + folder); // only so that command() finds it
+		if (getenv("UNCHANGED")) { commands = getenv("TEMP") ? getenv("TEMP") : "/tmp"; } else { environment.push_back("PX4_RUNTIME_DIR=" + folder); commands = folder; } // where its command server is
 		const Result r = px4.start(config.px4, {"-d", "-i", std::to_string(instance), "-w", folder, config.etc}, environment, input, folder + "/px4.log"); if (!r) { return r.text; }
 		fd_set set; FD_ZERO(&set); FD_SET(listener, &set); timeval limit{20, 0}; if (select(static_cast<int>(listener) + 1, &set, nullptr, nullptr, &limit) != 1) { return "px4 does not connect"; }
 		link = accept(listener, nullptr, nullptr); close_socket(listener); setsockopt(link, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char *>(&yes), sizeof(yes)); return "";
@@ -155,7 +155,7 @@ struct ByTcp : Way {
 			if (!answered) { return true; }
 		}
 	}
-	void command(const std::string &line) override { last = Vehicle::run_at(folder, instance, line); }
+	void command(const std::string &line) override { last = Vehicle::run_at(commands, instance, line); }
 	int process_id() override { return px4.id(); }
 };
 
@@ -247,6 +247,7 @@ int main(int argc, char **argv)
 		for (const bool network : {false, true}) {
 			config.network = network; const long count = atol(argv[5]); config.folder = std::string(argv[3]) + "/" + std::to_string(round) + (network ? "n" : "l"); printf("round %d, %s\n", round, network ? "MAVLink and uXRCE-DDS on" : "no ports");
 			{ ByTcp way; config.folder += "-tcp"; bad += fly("tcp", way, config, count); }
+			if (getenv("UNCHANGED")) { config.instance++; continue; } // a px4 that knows only TCP
 			{ ByProcess way; config.folder += "-process"; bad += fly("process", way, config, count); }
 			if (argc > 6) { ByLibrary way{argv[6]}; config.folder += "-library"; bad += fly("library", way, config, count); }
 			config.instance++;

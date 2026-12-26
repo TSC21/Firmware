@@ -54,7 +54,7 @@ extern "C" ssize_t recvfrom(int fd, void *p, size_t n, int flags, sockaddr *a, s
 {
 	REAL(recvfrom);
 	if (fd != link_fd || fd < 0) { return real_recvfrom(fd, p, n, flags, a, l); }
-	const ssize_t r = in_memory ? shared->to_px4.read(p, n) : kind == "pipe" ? read(fd, p, n) : real_recvfrom(fd, p, n, flags, a, l);
+	const ssize_t r = in_memory ? shared->to_px4.read(p, n) : kind != "tcp" ? read(fd, p, n) : real_recvfrom(fd, p, n, flags, a, l); // px4 has no room for the address of a UNIX socket
 	shared->received = now_us(); return r;
 }
 
