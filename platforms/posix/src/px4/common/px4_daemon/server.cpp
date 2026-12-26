@@ -106,6 +106,9 @@ Server::start()
 		return -1;
 	}
 
+	// Not for the startup script: its clients would wait for ever on the socket of a px4 that has ended
+	fcntl(_fd, F_SETFD, FD_CLOEXEC);
+
 	sockaddr_un addr = {};
 	addr.sun_family = AF_UNIX;
 	strncpy(addr.sun_path, sock_path.c_str(), sizeof(addr.sun_path) - 1);
