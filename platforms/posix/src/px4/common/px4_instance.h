@@ -61,9 +61,9 @@ public:
 		std::string commands_file{"etc/init.d-posix/rcS"};
 		std::string binary_path{}; ///< folder of the px4-<command> links, for the startup script
 #ifdef __PX4_WINDOWS
-		bool has_own_shell{true};
+		bool has_own_shell {true};
 #else
-		bool has_own_shell{false}; ///< run the startup script in this process, where there is no /bin/sh or no other process may be started
+		bool has_own_shell {false}; ///< run the startup script in this process, where there is no /bin/sh or no other process may be started
 #endif
 	};
 

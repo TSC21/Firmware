@@ -232,7 +232,7 @@ static int create_dirs()
 }
 
 static int run_startup_script(const std::string &commands_file, const std::string &absolute_binary_path,
-		       int instance)
+			      int instance)
 {
 	std::string shell_command("/bin/sh ");
 
