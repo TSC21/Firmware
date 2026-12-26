@@ -83,9 +83,15 @@ int Shell::run_script(const std::string &script, const Words &arguments, const W
 	int status = 0;
 
 	if (shell.get("PX4_SH", program) && !program.empty()) {
-		// The scripts put the working directory into PATH, where a colon separates two directories. The shells of Git
-		// and MSYS2 have a name without one for it, /c/px4, unless they find C:/px4 here
-		if (ON_WINDOWS) { state.variables.erase("PWD"); }
+		if (ON_WINDOWS) {
+			// The scripts put the working directory into PATH, where a colon separates two directories. The shells of
+			// Git and MSYS2 have a name without one for it, /c/px4, unless they find C:/px4 here
+			state.variables.erase("PWD");
+
+			// For programs of Windows, they make a path from an argument such as /world/default, unless these are set
+			state.variables["MSYS_NO_PATHCONV"] = {"1", true, true};
+			state.variables["MSYS2_ARG_CONV_EXCL"] = {"*", true, true};
+		}
 
 		Words words{"sh", script};
 		words.insert(words.end(), arguments.begin(), arguments.end());
