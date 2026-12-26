@@ -1,9 +1,31 @@
 #!/bin/bash
-# What stops PX4 SITL from being built with the Android NDK? Lists every error by kind.
-N=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}; echo "NDK $(sed -n 's/Pkg.Revision = //p' $N/source.properties)"; B=build/android
-# CMAKE_HAVE_LIBC_PTHREAD: bionic has the threads in libc, and CMake's test program does not compile with PX4's flags
-cmake -S . -B $B -G Ninja -DCONFIG=px4_sitl_embed -DCMAKE_TOOLCHAIN_FILE=$N/build/cmake/android.toolchain.cmake -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-30 -DANDROID_STL=c++_static -DCMAKE_HAVE_LIBC_PTHREAD=1 > cmake.log 2>&1; echo "cmake: exit $?"; grep -iE "error|warning" -A6 cmake.log | head -60; tail -5 cmake.log
-ninja -C $B -j5 -k 0 px4 > build.log 2>&1; echo "ninja: exit $?"
-grep -E "error:|undefined symbol|fatal error" build.log | sed 's|/home/runner/work/Firmware/Firmware/||g' | sort | uniq -c | sort -rn | head -80; tail -3 build.log
-X=$N/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android30-clang++; P=arch-os/prototype
-echo "=== the program side"; $X -O2 -std=c++17 -Wall -Wextra -Wno-missing-field-initializers -isystem $B/mavlink/common -I$P -static-libstdc++ $P/one_vehicle.cpp $P/px4_sitl.cpp $P/process_posix.cpp -o one_vehicle && echo "prototype builds for Android" && file one_vehicle
+# PX4 SITL and the prototype for Android: build, run as a program (adb shell), run inside an app on an emulator
+H=$PWD/arch-os; N=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}; S=${ANDROID_HOME:-/usr/local/lib/android/sdk}; B=$PWD/build/android; L=$N/toolchains/llvm/prebuilt/linux-x86_64/bin; set -x +e
+sed -n 's/Pkg.Revision = //p' $N/source.properties
+F="-include $H/android/compat.h -Wno-error=user-defined-warnings -Wno-error=deprecated-declarations -Wno-user-defined-warnings"
+cmake -S . -B $B -G Ninja -DCONFIG=px4_sitl_embed -DCMAKE_TOOLCHAIN_FILE=$N/build/cmake/android.toolchain.cmake -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-30 -DANDROID_STL=c++_static -DCMAKE_HAVE_LIBC_PTHREAD=1 -DUSE_LD_GOLD=OFF "-DCMAKE_CXX_FLAGS=$F" "-DCMAKE_C_FLAGS=$F" > cmake.log 2>&1 || { tail -30 cmake.log; exit 1; }
+ninja -C $B -j5 -k 0 px4 romfs_gen_files_target > build.log 2>&1; { set +x; } 2>/dev/null; echo "ninja: exit $?"
+grep -E "error:|undefined symbol|fatal error" build.log | sed 's|/home/runner/work/Firmware/Firmware/||g' | sort | uniq -c | sort -rn | head -60; tail -2 build.log
+[ -x $B/bin/px4 ] || exit 1; file $B/bin/px4; $L/llvm-readelf -d $B/bin/px4 | grep NEEDED
+O=$PWD/out; mkdir -p $O/bin; cp $B/bin/px4 $B/bin/px4-alias.sh $O/bin/; $L/llvm-strip -g $O/bin/px4; cp -rL $B/etc $O/etc; ls -la $O/bin
+P=$H/prototype; X="$L/x86_64-linux-android30-clang++ -O2 -std=c++17 -w -isystem $B/mavlink/common -I$P -static-libstdc++"
+for p in one_vehicle life batch repeat; do $X $P/$p.cpp $P/px4_sitl.cpp $P/process_posix.cpp -o $O/bin/$p || exit 1; done; $X -pthread $H/pingpong.cpp -o $O/bin/pingpong
+
+echo "=== the app"; BT=$(ls -d $S/build-tools/* | sort -V | tail -1); J=$(ls -d $S/platforms/android-3[5-9]* | sort -V | head -1)/android.jar; A=$PWD/app; rm -rf $A; mkdir -p $A/classes $A/lib/x86_64 $A/assets/bin; cp -r $O/etc $A/assets/etc; cp $O/bin/px4-alias.sh $A/assets/bin/
+cp $O/bin/px4 $A/lib/x86_64/libpx4.so; $X -shared -fPIC $H/android/jni.cpp $P/px4_sitl.cpp $P/process_posix.cpp -llog -o $A/lib/x86_64/libsimulation.so || exit 1
+javac -nowarn -source 17 -target 17 -cp $J -d $A/classes $H/android/Main.java 2>&1 | grep -v warning; (cd $A && $BT/d8 --lib $J --min-api 30 --output . $(find classes -name '*.class') && $BT/aapt2 link -o app.apk --manifest $H/android/AndroidManifest.xml -I $J -A assets && zip -q -r app.apk classes.dex lib && $BT/zipalign -f -p 4 app.apk aligned.apk && keytool -genkeypair -keystore k.jks -storepass px4px4 -keypass px4px4 -alias k -keyalg RSA -validity 100 -dname CN=test 2>/dev/null; $BT/apksigner sign --ks k.jks --ks-pass pass:px4px4 --out px4.apk aligned.apk) || exit 1; ls -la $A/px4.apk
+
+echo "=== the emulator"; echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm; sleep 1; ls -la /dev/kvm
+I="system-images;android-35;default;x86_64"; yes 2>/dev/null | $S/cmdline-tools/latest/bin/sdkmanager --install platform-tools emulator "$I" > sdk.log 2>&1; tail -2 sdk.log; echo no | $S/cmdline-tools/latest/bin/avdmanager create avd -n t -k "$I" -d pixel > /dev/null 2>&1
+export PATH=$S/platform-tools:$PATH; $S/emulator/emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 & timeout 300 adb wait-for-device; for i in $(seq 120); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
+adb shell 'getprop ro.build.version.release; getprop ro.build.version.sdk; getenforce; uname -r; ls -ld /bin /bin/sh /tmp; nproc'
+
+echo "=== as a program, from adb shell"; T=/data/local/tmp/px4; adb push out $T > /dev/null; adb shell "chmod 755 $T/bin/*; chmod -R a+rX $T"
+adb shell "cd $T; export PATH=$T/bin:\$PATH; time ./bin/one_vehicle $T/bin/px4 $T/etc $T/work; echo exit \$?; tail -5 $T/work/px4.log"
+for t in failures same crash hang fork "orphan 5" "cycles 50"; do adb shell "cd $T; timeout 200 ./bin/life $T/bin/px4 $T/etc $T/life $t"; done; adb shell "cd $T; ./bin/repeat $T/bin/px4 $T/etc $T/work 3; ./bin/batch $T/bin/px4 $T/etc $T/batch 12 3; ./bin/pingpong 50000"
+
+echo "=== inside an app"; adb logcat -c; adb install -g $A/px4.apk; adb shell am start -n org.px4.archos/.Main; for i in $(seq 90); do adb logcat -d -s px4app | grep -q "RESULT waiting" && break; sleep 2; done; sleep 5; adb logcat -d -s px4app AndroidRuntime | cut -c1-200 | tail -40
+adb shell 'ps -A -o USER,PID,PPID,LABEL,NAME | grep -E "px4|LABEL"'; adb shell dumpsys activity processes | grep -iE -A3 "phantom" | head -20; adb logcat -d | grep -E "avc: .*px4|org.px4" | head -10
+echo "--- the app goes to the background for 60 s"; adb shell input keyevent HOME; sleep 60; adb shell 'ps -A -o PID,PPID,STAT,TIME,NAME | grep -E "px4"'; sleep 10; adb shell 'ps -A -o PID,PPID,STAT,TIME,NAME | grep -E "px4"'
+echo "--- the app is killed"; adb root > /dev/null; sleep 3; adb shell 'kill -9 $(pidof org.px4.archos); sleep 0.5; echo "left: $(ps -A | grep -c libpx4)"; ps -A | grep px4'; adb shell 'run-as org.px4.archos tail -3 files/work-a/px4.log' 2>/dev/null || adb shell tail -3 /data/data/org.px4.archos/files/work-a/px4.log
+adb emu kill; exit 0
