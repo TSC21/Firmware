@@ -1,0 +1,18 @@
+{# PX4's events for programs that PX4 SITL is part of, see px4/event.h. For libevents/scripts/generate.py -#}
+// Generated from PX4's event definitions
+#pragma once
+
+#include <px4/event.h>
+
+namespace px4
+{
+namespace event
+{
+{% for component in events.components.values() %}{% for group in component.event_groups.values() %}{% for event in group.events.values() %}
+/// {{ event.message | replace('\n', ' ') }}
+{%- for argument in event.arguments %}{{ ' (' if loop.first else ', ' }}{{ argument.name }}{{ ')' if loop.last }}{% endfor %}
+inline constexpr Event<{% for argument in event.arguments %}{{ argument.base_type | replace('float_t', 'float') }}{{ ', ' if not loop.last }}{% endfor %}> {{ event.name }}{{ '{' }}{{ event.id }}u, "{{ event.message | replace('\\', '\\\\') | replace('"', '\\"') | replace('\n', ' ') }}"{{ '}' }};
+{%- endfor %}{% endfor %}{% endfor %}
+
+} // namespace event
+} // namespace px4
