@@ -79,6 +79,12 @@ ifeq ($(OS),Windows_NT)
     ifneq ($(word 2,$(CONDA_PREFIX)),)
         $(error The toolchain does not work in a directory with spaces. Move PX4 to another one, for example C:\px4)
     endif
+    # make, GCC and ccache cannot use the directories of a user whose name has letters that the code page lacks
+    ifeq ($(wildcard $(subst $(space),\$(space),$(subst \,/,$(TMP)))),)
+        export TMP := $(CURDIR)/Tools/setup/windows/.pixi
+        export TEMP := $(TMP)
+        export CCACHE_DIR := $(TMP)/ccache
+    endif
     ifeq ($(word 2,$(shell sh -c "find Makefile && command -v cmake")),)
         $(error No toolchain in this window. Run "pixi run -m Tools\setup\windows powershell", see https://docs.px4.io/main/en/dev_setup/dev_env_windows_native)
     endif
