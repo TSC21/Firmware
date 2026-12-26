@@ -30,7 +30,7 @@ int main(int argc, char **argv)
 
 	const pid_t pid = fork();
 	if (pid == 0) {
-		setenv("PX4_SIM_MODEL", "none_iris", 1); setenv("SHIM", kind.c_str(), 1); setenv("SHIM_FILE", file.c_str(), 1); setenv("SHIM_PATH", path.c_str(), 1); setenv("INSTANCE", instance.c_str(), 1); setenv("COUNT", count.c_str(), 1);
+		setenv("PX4_SIM_MODEL", "none_iris", 1); setenv("SHIM", kind.c_str(), 1); setenv("LABEL", kind.c_str(), 1); setenv("SHIM_FILE", file.c_str(), 1); setenv("SHIM_PATH", path.c_str(), 1); setenv("INSTANCE", instance.c_str(), 1); setenv("COUNT", count.c_str(), 1);
 		if (!getenv("NETWORK")) { setenv("PX4_ROS2_MIDDLEWARE", "none", 1); }
 		if (kind != "plain") { setenv("LD_PRELOAD", getenv("SHIM_LIBRARY"), 1); }
 		const int log = kind == "inproc" ? dup(1) : -1; const int out = open((work + "/px4.log").c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644); (void)log;

@@ -81,6 +81,9 @@ target_link_libraries(px4 PRIVATE uORB)
 
 if(WIN32)
 	px4_windows_configure_executable(px4)
+else()
+	target_sources(px4 PRIVATE src/px4/windows/px4/startup_script.cpp)
+	target_link_libraries(px4 PRIVATE px4_shell)
 endif()
 
 if(CONFIG_BOARD_EMBED)

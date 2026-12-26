@@ -393,9 +393,4 @@ fi
 . ${R}etc/init.d/rc.logging
 
 mavlink boot_complete
-
-if [ -n "$PX4_SIM_FD" ]; then
-	simulator_mavlink boot_complete
-fi
-
 replay trystart

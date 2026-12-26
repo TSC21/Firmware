@@ -81,9 +81,7 @@
 #include "px4_daemon/sock_protocol.h"
 #include "px4_daemon/pxh.h"
 
-#ifdef __PX4_WINDOWS
-#include "../windows/px4/px4_windows.h"
-#endif
+#include "../windows/px4/px4_windows.h" // the prototype uses it on every system
 
 #define MODULE_NAME "px4"
 
@@ -398,6 +396,10 @@ int main(int argc, char **argv)
 		ret = run_startup_script(commands_file, absolute_binary_path, instance);
 
 		if (ret == 0) {
+			if (getenv("PX4_SIM_FD") != nullptr) {
+				px4_daemon::Pxh::process_line("simulator_mavlink boot_complete", true);
+			}
+
 			// We now block here until we need to exit.
 			if (pxh_off) {
 				wait_to_exit();
@@ -638,11 +640,17 @@ int run_startup_script(const std::string &commands_file, const std::string &abso
 	int ret = 0;
 
 	if (!shell_command.empty()) {
-#ifdef __PX4_WINDOWS
-		ret = px4_windows::run_startup_script(commands_file, instance, [] { return _exit_requested; });
-#else
-		ret = system(shell_command.c_str());
+#ifndef __PX4_WINDOWS
+
+		if (getenv("PX4_SIM_FD") == nullptr) {
+			ret = system(shell_command.c_str());
+
+		} else
 #endif
+		{
+			// Without other processes, which can outlive this one, take their time, and are not allowed everywhere
+			ret = px4_windows::run_startup_script(commands_file, instance, [] { return _exit_requested; });
+		}
 
 		if (ret == 0) {
 			PX4_INFO("Startup script returned successfully");
