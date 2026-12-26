@@ -1,0 +1,59 @@
+name: PX4_SH with the repair
+
+# Fork only. The unit test of the shell with the repair and with each half of it taken out, and px4.exe with every shell.
+
+on:
+  push:
+    branches: ['ci/build-gazebo*']
+
+permissions:
+  contents: read
+
+env:
+  PX4_SBOM_DISABLE: 1
+
+jobs:
+  unit:
+    name: unit-${{ matrix.variant }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy: {fail-fast: false, matrix: {variant: [with, no-variables, no-directory]}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 0, submodules: recursive, persist-credentials: false}
+      - shell: powershell
+        run: |
+          curl.exe -fsSL https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-x86_64-pc-windows-msvc.zip -o pixi.zip
+          Expand-Archive pixi.zip C:\pixi; Add-Content $env:GITHUB_PATH C:\pixi
+      - if: matrix.variant == 'no-variables' # the test has to fail then
+        shell: bash
+        run: sed -i '/variables\["MSYS/d' platforms/posix/src/px4/common/startup_shell/shell.cpp && git diff --stat && ! git diff --quiet
+      - if: matrix.variant == 'no-directory' # the test has to fail then
+        shell: bash
+        run: sed -i '/Variable &path = /d; /path = {program.substr/d' platforms/posix/src/px4/common/startup_shell/shell.cpp && git diff --stat && ! git diff --quiet
+      - shell: cmd
+        run: pixi run --locked -m Tools\setup\windows make tests TESTFILTER=Shell
+
+  px4:
+    name: px4-with-every-shell
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults: {run: {shell: cmd}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - shell: powershell
+        run: |
+          curl.exe -fsSL https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-x86_64-pc-windows-msvc.zip -o pixi.zip
+          Expand-Archive pixi.zip C:\pixi; Add-Content $env:GITHUB_PATH C:\pixi
+      - run: pixi run --locked -m Tools\setup\windows make px4_sitl_sih
+      - name: Every shell in both windows
+        run: pixi run --locked -m Tools\setup\windows python Tools\ci\probe\px4_sh_final.py %GITHUB_WORKSPACE%\build\px4_sitl_sih
+      - name: Fly with the shell of Git in a plain Command Prompt
+        if: ${{ !cancelled() }}
+        run: |
+          python -m pip install -q pymavlink psutil
+          for /f "delims=" %%p in ('where python') do if not defined PY set PY=%%p
+          set PX4_SH=C:\Program Files\Git\usr\bin\sh.exe
+          set PATH=C:\Windows\System32;C:\Windows;C:\Program Files\Git\cmd
+          "%PY%" Tools\ci\probe\flight_probe.py --lane git-sh-plain --speed 1 --px4 %GITHUB_WORKSPACE%\build\px4_sitl_sih\bin\px4.exe --etc %GITHUB_WORKSPACE%\build\px4_sitl_sih\etc --rundir %RUNNER_TEMP%\probe --out %RUNNER_TEMP%\probe.json
