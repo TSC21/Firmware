@@ -30,11 +30,12 @@ public class Main extends Activity {
 				// What the rules of Android 10 forbid: the same program from a folder that the app can write to
 				File copy = new File(files, "px4-copy"); Files.copy(new File(px4).toPath(), copy.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING); copy.setExecutable(true);
 				Log.i("px4app", "RESULT copy in the app's folder: " + fly(copy.getPath(), files + "/etc", files + "/work-copy", files + "/bin", output.getPath(), 0)); log(output);
-				for (int i = 0; i < 3; i++) { long t = System.currentTimeMillis(); Log.i("px4app", "RESULT flight " + i + ": " + fly(px4, files + "/etc", files + "/work", files + "/bin", output.getPath(), 0) + ", " + (System.currentTimeMillis() - t) + " ms"); log(output); }
+				for (int i = 0; i < 3; i++) { long t = System.currentTimeMillis(); Log.i("px4app", "RESULT flight " + i + ": " + fly(px4, files + "/etc", files + "/work", files + "/bin", output.getPath(), 0) + ", " + (System.currentTimeMillis() - t) + " ms"); log(output); logErrors(new File(files, "work/px4.log")); }
 				Log.i("px4app", "RESULT waiting"); fly(px4, files + "/etc", files + "/work", files + "/bin", output.getPath(), 600);
 			} catch (Exception e) { Log.e("px4app", "RESULT exception", e); }
 		}).start();
 	}
 
+	private static void logErrors(File file) throws IOException { for (String line : Files.readAllLines(file.toPath())) { if (line.contains("ERROR")) { Log.i("px4app", "px4: " + line); } } }
 	private static void log(File file) throws IOException { for (String line : Files.readAllLines(file.toPath())) { Log.i("px4app", line); } }
 }

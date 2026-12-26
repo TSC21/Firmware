@@ -366,6 +366,12 @@ WorkQueueManagerRun(int, char **)
 				PX4_ERR("setting sched params for %s failed (%i)", wq->name, ret_setschedparam);
 			}
 
+#ifdef __PX4_POSIX
+			// The scheduling of the creator counts, as glibc has it by default. Android would insist on the policy above, which it
+			// does not allow to apps
+			pthread_attr_setinheritsched(&attr, PTHREAD_INHERIT_SCHED);
+#endif
+
 			// create thread
 			pthread_t thread;
 			int ret_create = pthread_create(&thread, &attr, WorkQueueRunner, (void *)wq);
