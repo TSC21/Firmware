@@ -177,7 +177,7 @@ void SimulatorMavlink::send_controls()
 {
 	orb_copy(ORB_ID(actuator_outputs), _actuator_outputs_sub, &_actuator_outputs);
 
-	if (_actuator_outputs.timestamp > 0) {
+	if (_actuator_outputs.timestamp > 0 || _ip == InternetProtocol::None) {
 		mavlink_hil_actuator_controls_t hil_act_control;
 		actuator_controls_from_outputs(&hil_act_control);
 
@@ -1198,6 +1198,9 @@ void SimulatorMavlink::send_mavlink_message(const mavlink_message_t &aMsg)
 	if (_ip == InternetProtocol::UDP) {
 		len = ::sendto(_fd, buf, bufLen, 0, (struct sockaddr *)&_srcaddr, sizeof(_srcaddr));
 
+	} else if (_ip == InternetProtocol::None) {
+		len = ::write(_fd, buf, bufLen); // a socket or a pipe
+
 	} else {
 		len = ::send(_fd, buf, bufLen, 0);
 	}
@@ -1286,6 +1289,49 @@ void SimulatorMavlink::send_heartbeat()
 	hb.base_mode |= (_vehicle_status.arming_state == vehicle_status_s::ARMING_STATE_ARMED) ? 128 : 0;
 	mavlink_msg_heartbeat_encode(_param_mav_sys_id.get(), _param_mav_comp_id.get(), &message, &hb);
 	send_mavlink_message(message);
+}
+
+void SimulatorMavlink::set_boot_complete()
+{
+	if (_ip == InternetProtocol::None) {
+		send_heartbeat();
+	}
+}
+
+/**
+ * For the program that has started px4: each HIL_SENSOR of the first IMU is one step, and each step gets one answer when
+ * everything that it has set off is done, also if there are no new outputs. px4 ends with the connection.
+ */
+void SimulatorMavlink::run_steps()
+{
+	_actuator_outputs_sub = orb_subscribe_multi(ORB_ID(actuator_outputs_sim), 0);
+
+	mavlink_message_t msg;
+	mavlink_status_t mavlink_status = {};
+	ssize_t len;
+
+	while ((len = ::read(_fd, _buf, sizeof(_buf))) > 0 || (len < 0 && errno == EINTR)) {
+		for (ssize_t i = 0; i < len; i++) {
+			if (!mavlink_parse_char(MAVLINK_COMM_0, _buf[i], &msg, &mavlink_status)) {
+				continue;
+			}
+
+			handle_message(&msg);
+
+			if (msg.msgid == MAVLINK_MSG_ID_HIL_SENSOR && mavlink_msg_hil_sensor_get_id(&msg) == 0) {
+				px4_lockstep_wait_for_components();
+
+				parameters_update(false);
+				updateFailureConfig();
+				_vehicle_status_sub.update(&_vehicle_status);
+				_battery_status_sub.update(&_battery_status);
+				send_controls();
+			}
+		}
+	}
+
+	PX4_INFO("The simulator has closed the connection");
+	system_exit(0);
 }
 
 void SimulatorMavlink::run()
@@ -1553,6 +1599,13 @@ int SimulatorMavlink::start(int argc, char *argv[])
 			_instance->set_port(atoi(argv[4]));
 		}
 
+		if (argc == 5 && strcmp(argv[3], "-f") == 0) {
+			_instance->set_ip(InternetProtocol::None);
+			_fd = atoi(argv[4]);
+			_instance->run_steps();
+			return 0;
+		}
+
 		if (argc == 6 && strcmp(argv[3], "-t") == 0) {
 			PX4_INFO("using TCP on remote host %s port %s", argv[4], argv[5]);
 			PX4_WARN("Please ensure port %s is not blocked by a firewall.", argv[5]);
@@ -1581,10 +1634,11 @@ int SimulatorMavlink::start(int argc, char *argv[])
 
 static void usage()
 {
-	PX4_INFO("Usage: simulator_mavlink {start -[spt] [-u udp_port / -c tcp_port] |stop|status}");
+	PX4_INFO("Usage: simulator_mavlink {start -[spt] [-u udp_port / -c tcp_port / -f descriptor] |boot_complete|stop|status}");
 	PX4_INFO("Start simulator:     simulator_mavlink start");
 	PX4_INFO("Connect using UDP: simulator_mavlink start -u udp_port");
 	PX4_INFO("Connect using TCP: simulator_mavlink start -c tcp_port");
+	PX4_INFO("Use the connection of the program that has started px4: simulator_mavlink start -f descriptor");
 	PX4_INFO("Connect to a remote server using TCP: simulator_mavlink start -t ip_addr tcp_port");
 	PX4_INFO("Connect to a remote server via hostname using TCP: simulator_mavlink start -h hostname tcp_port");
 }
@@ -1613,8 +1667,11 @@ int simulator_mavlink_main(int argc, char *argv[])
 
 		// We want to prevent the rest of the startup script from running until time
 		// is initialized by the HIL_SENSOR messages from the simulator.
+		// With -f it is the other way around: time starts after boot_complete.
+		const bool boots_first = argc == 4 && strcmp(argv[2], "-f") == 0;
+
 		while (true) {
-			if (SimulatorMavlink::getInstance() && SimulatorMavlink::getInstance()->has_initialized()) {
+			if (SimulatorMavlink::getInstance() && (boots_first || SimulatorMavlink::getInstance()->has_initialized())) {
 				break;
 			}
 
@@ -1622,6 +1679,11 @@ int simulator_mavlink_main(int argc, char *argv[])
 		}
 
 #endif
+
+	} else if (argc == 2 && strcmp(argv[1], "boot_complete") == 0) {
+		if (SimulatorMavlink::getInstance()) {
+			SimulatorMavlink::getInstance()->set_boot_complete();
+		}
 
 	} else if (argc == 2 && strcmp(argv[1], "stop") == 0) {
 		if (g_sim_task < 0) {

@@ -13,10 +13,14 @@ fi
 
 simulator_tcp_port=$((4560+px4_instance))
 
+# PX4_SIM_FD: the program that has started px4 is the simulator, and this descriptor is the connection
 # Check if PX4_SIM_HOSTNAME environment variable is empty
 # If empty check if PX4_SIM_HOST_ADDR environment variable is empty
 # If both are empty use localhost for simulator
-if [ -z "${PX4_SIM_HOSTNAME}" ]; then
+if [ -n "${PX4_SIM_FD}" ]; then
+	simulator_mavlink start -f "${PX4_SIM_FD}"
+
+elif [ -z "${PX4_SIM_HOSTNAME}" ]; then
 
 	if [ -z "${PX4_SIM_HOST_ADDR}" ]; then
 		echo "INFO  [init] PX4_SIM_HOSTNAME: localhost"

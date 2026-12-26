@@ -394,3 +394,10 @@ fi
 
 mavlink boot_complete
 replay trystart
+
+# Time starts now if the simulator has started px4. ekf2 can still be starting in the background
+if [ -n "$PX4_SIM_FD" ]
+then
+	wait
+	simulator_mavlink boot_complete
+fi
