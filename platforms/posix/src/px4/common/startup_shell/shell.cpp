@@ -83,10 +83,17 @@ int Shell::run_script(const std::string &script, const Words &arguments, const W
 	int status = 0;
 
 	if (shell.get("PX4_SH", program) && !program.empty()) {
-		if (ON_WINDOWS) {
+		program = shell.find_program(program);
+
+		if (ON_WINDOWS && !program.empty()) {
 			// The scripts put the working directory into PATH, where a colon separates two directories. The shells of
 			// Git and MSYS2 have a name without one for it, /c/px4, unless they find C:/px4 here
 			state.variables.erase("PWD");
+
+			// ls and sed have to be the ones next to the shell. Git does not put them into PATH, and those of another
+			// MSYS2, such as the toolchain, take the backslashes out of the arguments that this shell gives them
+			Variable &path = state.variables["PATH"];
+			path = {program.substr(0, program.find_last_of("/\\")) + ";" + path.value, true, true};
 
 			// For programs of Windows, they make a path from an argument such as /world/default, unless these are set
 			state.variables["MSYS_NO_PATHCONV"] = {"1", true, true};
@@ -95,7 +102,7 @@ int Shell::run_script(const std::string &script, const Words &arguments, const W
 
 		Words words{"sh", script};
 		words.insert(words.end(), arguments.begin(), arguments.end());
-		status = shell.start_program(shell.find_program(program), words);
+		status = shell.start_program(program, words);
 
 	} else if (!shell.run_file(script, script, status)) {
 		status = shell.error(std::string("cannot open the script: ") + strerror(errno));
