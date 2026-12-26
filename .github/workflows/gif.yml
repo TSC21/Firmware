@@ -1,0 +1,70 @@
+name: PX4 in an Android app, recorded
+
+# Fork only: an app for a picture. Never part of a pull request.
+
+on:
+  push:
+    branches: ['ci/arch-os-gif-*']
+
+permissions:
+  contents: read
+
+concurrency: {group: "${{ github.ref }}", cancel-in-progress: true}
+
+env: {PX4_SBOM_DISABLE: 1, PX4_KEY: px4-android-x86_64-1}
+
+jobs:
+  px4:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - id: cache
+        uses: actions/cache@v4
+        with: {path: px4-android, key: "${{ env.PX4_KEY }}"}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v6
+        with: {submodules: recursive, fetch-depth: 0}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build
+          python3 -m pip install -q --break-system-packages -r Tools/setup/requirements.txt
+          arch-os/app/px4.sh x86_64 $PWD/px4-android
+
+  record:
+    needs: px4
+    strategy: {fail-fast: false, matrix: {take: [1, 2, 3]}} # GitHub's machines differ, so there is a best one
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: {DISPLAY: ':7', SCREEN: 860x1600, FRAME: 24 28 594}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v4
+        with: {path: px4-android, key: "${{ env.PX4_KEY }}", fail-on-cache-miss: true}
+      - name: Build the app
+        run: SETTINGS="picture_ms=80" arch-os/app/build.sh px4-android out
+      - name: Start the emulator on a virtual screen
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb openbox xdotool ffmpeg x11-utils x11-xserver-utils python3-pil libxcb-cursor0 libxcb-xinerama0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxkbcommon-x11-0 libnss3 libpulse0 libsm6 libxkbfile1 > /dev/null
+          S=$ANDROID_HOME; I="system-images;android-35;default;x86_64"; yes 2> /dev/null | $S/cmdline-tools/latest/bin/sdkmanager --install platform-tools emulator "$I" > sdk.log 2>&1; $S/emulator/emulator -version | head -1
+          export ANDROID_AVD_HOME=$HOME/.android/avd ANDROID_SDK_ROOT=$S; mkdir -p $ANDROID_AVD_HOME; echo no | $S/cmdline-tools/latest/bin/avdmanager create avd -f -n phone -k "$I" | tail -1
+          python3 arch-os/app/recording/frame.py 540 $PWD/skin; C=$ANDROID_AVD_HOME/phone.avd
+          for k in hw.lcd.width hw.lcd.height hw.lcd.density skin.name skin.path showDeviceFrame hw.ramSize hw.cpu.ncore hw.keyboard hw.mainKeys disk.dataPartition.size; do sed -i "/^$k *=/d" $C/config.ini; done
+          printf '%s\n' hw.lcd.width=540 hw.lcd.height=1200 hw.lcd.density=210 skin.name=skin skin.path=$PWD/skin showDeviceFrame=yes hw.ramSize=4096 hw.cpu.ncore=4 hw.keyboard=yes hw.mainKeys=no disk.dataPartition.size=2G >> $C/config.ini
+          printf '%s\n' 'window.x = 20' 'window.y = 20' 'window.scale = 1.0' > $C/emulator-user.ini
+          nohup Xvfb $DISPLAY -screen 0 ${SCREEN}x24 -dpi 96 > xvfb.log 2>&1 &
+          sleep 2; xsetroot -cursor_name left_ptr; nohup openbox > openbox.log 2>&1 &
+          nohup $ANDROID_HOME/emulator/emulator -avd phone -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect > emulator.log 2>&1 &
+          export PATH=$ANDROID_HOME/platform-tools:$PATH; adb start-server > /dev/null 2>&1
+          for i in $(seq 120); do [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done; echo "booted after $((i * 2)) s"; tail -5 emulator.log
+      - name: Record
+        run: PATH=$ANDROID_HOME/platform-tools:$PATH timeout 400 python3 arch-os/app/recording/record.py out/flight.apk out/wallpaper.apk out/recording
+      - if: always()
+        run: |
+          mkdir -p out/recording; cp *.log out/recording/ 2> /dev/null; cd out/recording; cat log.txt 2> /dev/null | head -40; ls -la
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "recording-${{ matrix.take }}", retention-days: 3, path: "out/recording\nout/*.apk\nskin"}
