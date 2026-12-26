@@ -84,7 +84,8 @@
 
 #include <atomic>
 #include <bit>
-#include <float.h>
+#include <concepts>
+#include <limits>
 #include <string.h>
 
 constexpr bool __atomic_always_lock_free(size_t size, const volatile void *)
@@ -172,8 +173,12 @@ T __atomic_fetch_nand(T *object, std::type_identity_t<T> value, int)
  * __builtin_*(), usable in constant expressions like those of GCC
  ****************************************************************************/
 
-constexpr bool __builtin_isfinite(float value) { return value >= -FLT_MAX && value <= FLT_MAX; }
-constexpr bool __builtin_isfinite(double value) { return value >= -DBL_MAX && value <= DBL_MAX; }
+// Templates, because Visual Studio 2026 has functions of its own for double, and prefers them
+template <std::floating_point T>
+constexpr bool __builtin_isfinite(T value)
+{
+	return value >= -std::numeric_limits<T>::max() && value <= std::numeric_limits<T>::max();
+}
 
 template <typename T>
 constexpr bool __builtin_isnan(T value) { return value != value; }
