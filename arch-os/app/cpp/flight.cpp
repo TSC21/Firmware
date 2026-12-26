@@ -35,7 +35,7 @@ struct Flight::Implementation {
 	std::atomic<bool> stop{false};
 	std::thread thread;
 
-	void order(uint32_t number, float param1 = NAN, float param2 = NAN, double param5 = NAN, double param6 = NAN);
+	void order(uint32_t number, float param1 = NAN, float param2 = NAN, float param4 = NAN, double param5 = NAN, double param6 = NAN);
 	void run();
 };
 
@@ -68,17 +68,20 @@ void Flight::land() { _implementation->order(vehicle_command_s::VEHICLE_CMD_NAV_
 
 void Flight::go_to(float north_m, float east_m)
 {
-	const px4_sitl::Gnss point = Quadrotor::gnss_at(north_m, east_m);
-	_implementation->order(vehicle_command_s::VEHICLE_CMD_DO_REPOSITION, -1.f, 1.f, point.latitude_deg, point.longitude_deg); // PX4's own speed, in Hold
+	const px4_sitl::Gnss point = Quadrotor::gnss_at(north_m, east_m, 0.f);
+	const State now = state();
+	const float yaw_rad = std::atan2(east_m - now.position_ned_m[1], north_m - now.position_ned_m[0]);
+	_implementation->order(vehicle_command_s::VEHICLE_CMD_DO_REPOSITION, -1.f, 1.f, yaw_rad, point.latitude_deg, point.longitude_deg); // at PX4's own speed, in Hold
 }
 
-void Flight::Implementation::order(uint32_t number, float param1, float param2, double param5, double param6)
+void Flight::Implementation::order(uint32_t number, float param1, float param2, float param4, double param5, double param6)
 {
 	vehicle_command_s command{};
 	command.command = number;
 	command.param1 = param1;
 	command.param2 = param2;
-	command.param3 = command.param4 = command.param7 = NAN;
+	command.param4 = param4;
+	command.param3 = command.param7 = NAN;
 	command.param5 = param5;
 	command.param6 = param6;
 	const std::lock_guard<std::mutex> lock(mutex);
@@ -100,6 +103,7 @@ static const char *name_of(uint8_t flight_mode)
 
 void Flight::Implementation::run()
 {
+	const auto begin = Clock::now();
 	px4_sitl::Vehicle vehicle;
 	px4_sitl::Result result = vehicle.start(config);
 
@@ -144,10 +148,11 @@ void Flight::Implementation::run()
 		result = vehicle.step(quadrotor.measure(), actuators);
 		quadrotor.move(actuators);
 		steps++;
-		ready |= status->pre_flight_checks_pass;
 
 		// As fast as it goes until PX4 is ready, then in the pace of reality
 		const auto wall = Clock::now();
+		const bool first = !ready && status->pre_flight_checks_pass;
+		ready |= first;
 
 		if (ready) {
 			next = std::max(next + std::chrono::milliseconds(4), wall - std::chrono::milliseconds(50));
@@ -164,11 +169,13 @@ void Flight::Implementation::run()
 			state.motors[i] = actuators.armed ? actuators.controls[i] : 0.f;
 		}
 
+		if (first) { state.boot_s = std::chrono::duration<float>(wall - begin).count(); }
+
 		state.position_ned_m = quadrotor.position_ned_m();
 		state.height_m = position->z_valid ? -position->z : 0.f;
 		state.simulated_s = static_cast<float>(actuators.time_us * 1e-6 - 1.);
 		state.can_take_off = !actuators.armed && status->pre_flight_checks_pass;
-		state.in_the_air = actuators.armed && quadrotor.height_m() > 0.1;
+		state.in_the_air = actuators.armed && !quadrotor.stands();
 		state.text = actuators.armed ? name_of(status->nav_state) : state.can_take_off ? "Ready for takeoff" : ready ? "Landed" : "PX4 gets ready";
 
 		if (wall - second > std::chrono::milliseconds(500)) {

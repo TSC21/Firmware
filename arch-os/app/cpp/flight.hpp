@@ -21,6 +21,7 @@ public:
 		float height_m{};                                    ///< above the place of the start, as PX4 estimates it
 		float simulated_s{};                                 ///< since the first step
 		float pace{};                                        ///< seconds of simulated time in one second, 1 is reality
+		float boot_s{};                                      ///< of real time, from the start of the program px4 until it was ready to fly
 		std::string text{"Starting PX4"};                    ///< for people: how far PX4 is, or its flight mode
 		bool can_take_off{false};
 		bool in_the_air{false};
@@ -31,7 +32,7 @@ public:
 	~Flight(); ///< ends PX4
 
 	void take_off();
-	void go_to(float north_m, float east_m); ///< at the present height
+	void go_to(float north_m, float east_m); ///< at the present height, nose first
 	void land();
 
 	State state() const;
