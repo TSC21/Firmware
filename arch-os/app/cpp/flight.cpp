@@ -46,7 +46,7 @@ Flight::Flight(const std::string &px4, const std::string &etc, const std::string
 	config.etc = etc;
 	config.folder = folder;
 	config.network = false;
-	config.environment = {"PX4_PARAM_MIS_TAKEOFF_ALT=3", "PX4_PARAM_MPC_TKO_RAMP_T=1.5", "PX4_PARAM_MPC_ACC_HOR=5", "PX4_PARAM_MPC_JERK_AUTO=10"}; // m, s, m/s^2, m/s^3: a lively flight
+	config.environment = {"PX4_PARAM_MIS_TAKEOFF_ALT=2.3", "PX4_PARAM_MPC_TKO_RAMP_T=1.5", "PX4_PARAM_MPC_ACC_HOR=5", "PX4_PARAM_MPC_JERK_AUTO=10"}; // m, s, m/s^2, m/s^3: a lively flight
 	_implementation->thread = std::thread(&Implementation::run, _implementation.get());
 }
 
@@ -71,7 +71,8 @@ void Flight::go_to(float north_m, float east_m)
 	const px4_sitl::Gnss point = Quadrotor::gnss_at(north_m, east_m, 0.f);
 	const State now = state();
 	const float yaw_rad = std::atan2(east_m - now.position_ned_m[1], north_m - now.position_ned_m[0]);
-	_implementation->order(vehicle_command_s::VEHICLE_CMD_DO_REPOSITION, -1.f, 1.f, yaw_rad, point.latitude_deg, point.longitude_deg); // at PX4's own speed, in Hold
+	_implementation->order(vehicle_command_s::VEHICLE_CMD_DO_REPOSITION, -1.f, 1.f, yaw_rad, point.latitude_deg,
+			       point.longitude_deg); // at PX4's own speed, in Hold
 }
 
 void Flight::Implementation::order(uint32_t number, float param1, float param2, float param4, double param5, double param6)
@@ -177,7 +178,7 @@ void Flight::Implementation::run()
 		state.can_take_off = !actuators.armed && status->pre_flight_checks_pass;
 		state.in_the_air = actuators.armed && !quadrotor.stands();
 		state.can_go = state.in_the_air && status->nav_state == vehicle_status_s::NAVIGATION_STATE_AUTO_LOITER;
-		state.text = actuators.armed ? name_of(status->nav_state) : state.can_take_off ? "Ready for takeoff" : ready ? "Landed" : "PX4 gets ready";
+		state.text = actuators.armed ? name_of(status->nav_state) : state.can_take_off ? "Ready for takeoff" : ready ? "Landed" : "Getting ready";
 
 		if (wall - second > std::chrono::milliseconds(500)) {
 			state.pace = steps * Quadrotor::DT / std::chrono::duration<float>(wall - second).count();

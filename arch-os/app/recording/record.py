@@ -6,7 +6,7 @@ app_file, wallpaper_file, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 SCREEN = os.environ['SCREEN']
 start_time = time.time()
-POINT_1, POINT_2 = (152, 750), (456, 835)  # on the display of the phone: where the mouse sends the quadrotor
+POINT_1, POINT_2 = (152, 742), (456, 828)  # on the display of the phone: where the mouse sends the quadrotor
 
 
 def say(text): print(f'[{time.time() - start_time:6.1f}] {text}', flush=True)
@@ -36,6 +36,8 @@ def arrange_home_screen():
         for part in ('', '-wal', '-shm'): run('adb', 'pull', f'{folder}/{name}{part}', f'{out}/{name}{part}')
         base = sqlite3.connect(f'{out}/{name}')
         base.execute('delete from favorites where container = -100')
+        base.execute("delete from favorites where title like 'WebView%'")  # at the bottom stay telephone, messages and camera, in the middle
+        for title, cell in (('Phone', 1), ('Messaging', 2), ('Camera', 3)): base.execute('update favorites set screen = ?, cellX = ? where title = ?', (cell, cell, title))
         columns = [c[1] for c in base.execute('pragma table_info(favorites)')]
         icon = {'_id': 900, 'title': 'PX4 SITL', 'container': -100, 'screen': 1, 'cellX': 1, 'cellY': 1, 'spanX': 1, 'spanY': 1, 'itemType': 0, 'profileId': 0, 'appWidgetId': -1,
                 'intent': f'#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;launchFlags=0x10200000;component={app};end'}
@@ -103,9 +105,9 @@ class Phone:
         self.move(x, y, seconds)
         time.sleep(0.12)
         if not self.console: return adb(f'input tap {x} {y}')
-        for pressed in ('1', '0'):
+        for pressed, seconds in (('1', 0.2), ('0', 0.05)):
             run('adb', 'emu', 'event', 'mouse', str(x), str(y), '0', pressed)
-            time.sleep(0.09)
+            time.sleep(seconds)
 
 
 def log(): return run('adb', 'logcat', '-d', '-s', 'flight')
@@ -140,6 +142,7 @@ go_home()
 
 # Rehearsal: where are the icon and the buttons, and how fast is the drawing?
 home = bounds()
+home['PX4 SITL'] = (home['PX4 SITL'][0] + 4, home['PX4 SITL'][1] - 18)  # on the picture, not on the name
 say(f'home screen: {home}')
 picture('home')
 
@@ -167,6 +170,7 @@ def rehearse(app, seconds):
 phone = Phone(*map(int, os.environ['FRAME'].split()))
 say(f'window {phone.width} x {phone.height} at {phone.x}, {phone.y}, scale {phone.scale:.3f}')
 app = rehearse(app_file, 6)
+app = {'Take off': (app['Take off'][0] + 66, app['Take off'][1] + 2), 'Land': (app['Land'][0] + 52, app['Land'][1] + 2)}  # beside the words
 say(f'buttons: {app}')
 say(run('sh', '-c', 'grep -m1 "model name" /proc/cpuinfo; top -b -n 1 | head -9'))
 go_home()

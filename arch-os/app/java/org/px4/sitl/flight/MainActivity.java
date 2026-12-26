@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
 	private ScheduledExecutorService clock;
 	private TextView mode, height, time, hint, takeOff, land;
 	private String logged = "";
+	private boolean flown;
 	private volatile int pictures;
 	private long counted = System.nanoTime();
 
@@ -145,7 +146,14 @@ public class MainActivity extends Activity {
 		mode.setText(text);
 		height.setText(String.format(Locale.US, "%.1f m", Math.max(numbers[0], 0)));
 		time.setText(String.format(Locale.US, "%.1f s", numbers[1]));
-		hint.setText(canGo ? "Tap the ground to fly there" : canTakeOff ? String.format(Locale.US, "PX4 was ready %.1f s after its start", numbers[2]) : "");
+		flown |= inTheAir;
+		if (canGo) {
+			hint.setText("Tap the ground to fly there");
+		} else if (canTakeOff && !flown) {
+			hint.setText(String.format(Locale.US, "PX4 was ready %.1f s after its start", numbers[2]));
+		} else {
+			hint.setText(numbers[1] > 0 && numbers[2] == 0 ? "Faster than reality until PX4 is ready" : "");
+		}
 		enable(takeOff, canTakeOff);
 		enable(land, inTheAir);
 		if (!text.equals(logged)) {

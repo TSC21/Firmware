@@ -1,9 +1,10 @@
 #!/bin/bash
+# shellcheck disable=SC2046,SC2086 # no name here has a space
 # The app: build.sh PX4_FOLDER OUTPUT_FOLDER. Only the tools of the Android SDK and NDK, no Gradle and no dependencies
 set -e; A=$(cd "$(dirname "$0")" && pwd); P=$(cd "$1" && pwd); mkdir -p "$2"; O=$(cd "$2" && pwd); S=${ANDROID_HOME:-/usr/local/lib/android/sdk}; N=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
 BT=$(ls -d $S/build-tools/* | sort -V | tail -1); J=$S/platforms/android-35/android.jar; [ -f $J ] || J=$(ls -d $S/platforms/android-3[5-9]*/android.jar | sort -V | head -1); L=$N/toolchains/llvm/prebuilt/linux-x86_64/bin
 rm -rf $O/app; mkdir -p $O/app/{classes,assets,generated}; cd $O/app; cp -r $P/etc $P/bin assets/
-for abi in $(ls $P/lib); do
+for lib in $P/lib/*; do abi=$(basename $lib)
 	mkdir -p lib/$abi; cp $P/lib/$abi/libpx4.so lib/$abi/; case $abi in x86_64) t=x86_64;; arm64-v8a) t=aarch64;; esac
 	$L/$t-linux-android34-clang++ -shared -fPIC -O2 -std=c++17 -Wall -Wextra -Wno-missing-field-initializers -static-libstdc++ -isystem $P/include/mavlink/common -isystem $P/include -I$A/../prototype \
 		$A/cpp/*.cpp $A/../prototype/px4_sitl.cpp $A/../prototype/process_posix.cpp -llog -landroid -lEGL -lGLESv3 -o lib/$abi/libflight.so

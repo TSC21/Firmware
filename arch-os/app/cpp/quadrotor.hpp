@@ -62,8 +62,8 @@ public:
 		}
 
 		const float *w = _rate.data();
-		const float turn[4] {-q[1] * w[0] - q[2] * w[1] - q[3] * w[2], q[0] * w[0] + q[2] * w[2] - q[3] * w[1],
-				     q[0] * w[1] - q[1] * w[2] + q[3] * w[0], q[0] * w[2] + q[1] * w[1] - q[2] * w[0]
+		const float turn[4] {-q[1] *w[0] - q[2] *w[1] - q[3] *w[2], q[0] *w[0] + q[2] *w[2] - q[3] *w[1],
+				     q[0] *w[1] - q[1] *w[2] + q[3] *w[0], q[0] *w[2] + q[1] *w[1] - q[2] *w[0]
 				    };
 		const float length = 1.5f - 0.5f * (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]); // keeps it at 1
 
@@ -121,7 +121,7 @@ private:
 	{
 		static constexpr float SPRING = 1500.f, DAMPER = 24.f, FRICTION = 0.8f; // N/m, N s/m
 		const float foot[3] {leg & 1 ? LEG_X : -LEG_X, leg & 2 ? LEG_Y : -LEG_Y, LEG_Z};
-		const float swing[3] {_rate[1] * foot[2] - _rate[2] * foot[1], _rate[2] * foot[0] - _rate[0] * foot[2], _rate[0] * foot[1] - _rate[1] * foot[0]};
+		const float swing[3] {_rate[1] *foot[2] - _rate[2] *foot[1], _rate[2] *foot[0] - _rate[0] *foot[2], _rate[0] *foot[1] - _rate[1] *foot[0]};
 		float down = _position[2], speed[3], push[3], push_frd[3] {};
 
 		for (int i = 0; i < 3; i++) {

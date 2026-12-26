@@ -18,7 +18,8 @@ int main(int argc, char **argv)
 	if (argc < 7) { return 64; }
 
 	const int width = atoi(argv[2]), height = atoi(argv[3]);
-	const float step_s = 1.f / static_cast<float>(atof(argv[4])), from_s = static_cast<float>(atof(argv[5])), to_s = static_cast<float>(atof(argv[6]));
+	const float step_s = 1.f / static_cast<float>(atof(argv[4])), from_s = static_cast<float>(atof(argv[5])),
+		    to_s = static_cast<float>(atof(argv[6]));
 	const EGLDisplay display = eglGetPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, nullptr);
 	const EGLint wanted[] {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_NONE}, version[] {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
 	EGLConfig config;
@@ -57,7 +58,8 @@ int main(int argc, char **argv)
 
 		if (sscanf(line, "target %f %f", &north, &east) == 2) { scene.show_target(north, east); }
 
-		if (sscanf(line, "state %f %d %f %f %f %f %f %f %f %f %f %f %f %f %f", &now_s, &in_the_air, &value[0], &value[1], &value[2], &value[3], &value[4], &value[5], &value[6], &value[7], &value[8], &value[9],
+		if (sscanf(line, "state %f %d %f %f %f %f %f %f %f %f %f %f %f %f %f", &now_s, &in_the_air, &value[0], &value[1], &value[2], &value[3],
+			   &value[4], &value[5], &value[6], &value[7], &value[8], &value[9],
 			   &value[10], &value[11], &value[12]) != 15 || now_s < next_s) { continue; }
 
 		if (now_s > to_s) { break; }
