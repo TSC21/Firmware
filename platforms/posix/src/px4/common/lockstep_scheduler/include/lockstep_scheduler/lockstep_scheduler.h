@@ -53,12 +53,6 @@ public:
 	int cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *lock, uint64_t time_us);
 	int usleep_until(uint64_t timed_us);
 
-	/**
-	 * A step is complete only when the calling thread sleeps again: it is a component from the moment when time wakes it until
-	 * its next timed wait. For threads whose work has to belong to the step, and that do not run on a work queue.
-	 */
-	void follow_this_thread() { this_threads_wait().follows = true; }
-
 	LockstepComponents &components() { return _components; }
 
 private:
@@ -80,10 +74,6 @@ private:
 				done = true;
 			}
 
-			if (component > 0) {
-				components->unregister_component(component);
-			}
-
 			// If a thread quickly exits after a cond_timedwait(), the
 			// thread_local object can still be in the linked list. In that case
 			// we need to wait until it's removed.
@@ -99,21 +89,9 @@ private:
 		std::atomic<bool> done{false};
 		std::atomic<bool> removed{true};
 
-		bool follows{false};                    ///< see follow_this_thread()
-		int component{-1};                      ///< from the wake-up until the next wait
-		LockstepComponents *components{nullptr};
-
 		TimedWait *next{nullptr}; ///< linked list
 		TimedWait *signal_next{nullptr}; ///< temporary list used by set_absolute_time() to signal outside _timed_waits_mutex
 	};
-
-	// A TimedWait object might still be in _timed_waits after cond_timedwait() returns, so its lifetime needs to be longer.
-	// And using thread_local is more efficient than malloc.
-	static TimedWait &this_threads_wait()
-	{
-		static thread_local TimedWait timed_wait;
-		return timed_wait;
-	}
 
 	LockstepComponents _components;
 
