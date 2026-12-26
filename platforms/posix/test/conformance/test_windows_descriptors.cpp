@@ -7,7 +7,7 @@
  * @file test_windows_descriptors.cpp
  *
  * What the layer promises for descriptors where POSIX says nothing, and what only exists on Windows: the console as a
- * terminal, descriptors that the C runtime closes, the pipes behind a socket with a name, and the end of a library.
+ * terminal, descriptors that the C runtime closes, the handles behind them, and the pipes behind a socket with a name.
  */
 
 #include "files.h"
@@ -17,7 +17,6 @@
 
 #include <fcntl.h>
 #include <poll.h>
-#include <px4_posix/descriptors.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
@@ -821,38 +820,48 @@ std::vector<int> open_everything()
 	return {fds[0], fds[1], pair[0], pair[1], socket(AF_INET, SOCK_DGRAM, 0), open("/dev/null", O_RDWR)};
 }
 
-CHILD(release)
+/** Tries every number that a handle can have, because GetProcessHandleCount() of Wine returns 0. */
+int open_handles()
 {
-	// GIVEN: a program that has used everything once, because some libraries of Windows keep handles for good
-	Findings findings;
-	DWORD before = 0, after = 0;
+	int count = 0;
 
-	for (int fd : open_everything()) {
-		CHECK_IN_CHILD(close(fd) == 0);
+	for (uintptr_t number = 4; number < 0x10000; number += 4) {
+		DWORD flags;
+		count += GetHandleInformation(reinterpret_cast<HANDLE>(number), &flags) != 0;
 	}
 
-	CHECK_IN_CHILD(fcntl(STDOUT_FILENO, F_GETFL) != -1);
-	GetProcessHandleCount(GetCurrentProcess(), &before);
-	const std::vector<int> open_now = open_everything();
-
-	// WHEN: a host unloads the library
-	px4_posix_release();
-
-	// THEN: nothing is open but the streams of the host, and the handles are given back
-	for (int fd : open_now) {
-		CHECK_IN_CHILD(fd >= 0 && _get_osfhandle(fd) == -1);
-	}
-
-	CHECK_IN_CHILD(_get_osfhandle(STDOUT_FILENO) != -1);
-	GetProcessHandleCount(GetCurrentProcess(), &after);
-	CHECK_IN_CHILD(after <= before);
-	return findings.result();
+	return count;
 }
 
-TEST(WindowsDescriptor, NothingIsOpenAfterTheRelease)
+CHILD(opens_and_closes_everything)
 {
-	const std::string line = "\"" + conformance::program() + "\" --child release";
-	EXPECT_EQ(WEXITSTATUS(system(line.c_str())), 0) << "is the last byte of the line of the first check that failed";
+	int handles = 0;
+
+	for (int round = 0; round < 4; round++) {
+		// WHEN: a thread uses descriptors of every kind, closes them, and ends
+		conformance::Thread([] {
+			for (int fd : open_everything())
+			{
+				EXPECT_EQ(close(fd), 0);
+			}
+		}).join();
+
+		// THEN: Windows gets all handles back, also those of the thread. Some of its libraries keep a few from the first use on
+		const int left = open_handles();
+
+		if (round > 0) {
+			EXPECT_LE(left, handles) << "in round " << round;
+		}
+
+		handles = left;
+	}
+
+	return testing::Test::HasFailure();
+}
+
+TEST(WindowsDescriptor, NoHandleIsLeftBehind)
+{
+	EXPECT_EQ(conformance::exit_code(conformance::status_of_child(conformance::spawn("opens_and_closes_everything"))), 0);
 }
 
 /** Sockets with a name in the file system. */

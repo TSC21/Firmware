@@ -591,6 +591,13 @@ TEST(ThreadName, CanBeSetForAnyThread)
 	EXPECT_EQ(pthread_getname_np(other.id(), name, sizeof(name)), 0);
 	EXPECT_STREQ(name, "fifteen_letters");
 
+	// THEN: a new thread has the name of the one that starts it, until it gets one of its own
+	Thread([] {
+		char inherited[16] {};
+		EXPECT_EQ(pthread_getname_np(pthread_self(), inherited, sizeof(inherited)), 0);
+		EXPECT_STREQ(inherited, "wq:rate_ctrl");
+	}).join();
+
 	// THEN: a longer name is refused as a whole, and so is a short buffer
 	EXPECT_EQ(pthread_setname_np(pthread_self(), "sixteen_letters_"), ERANGE);
 	EXPECT_EQ(pthread_getname_np(pthread_self(), name, sizeof(name)), 0);

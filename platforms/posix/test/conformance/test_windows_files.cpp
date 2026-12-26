@@ -6,14 +6,12 @@
 /**
  * @file test_windows_files.cpp
  *
- * What only Windows has: names of its own, streams of its C runtime, files that others do not share, and px4 inside
- * another program. The tests of the other files know POSIX alone.
+ * What only Windows has: names of its own, streams of its C runtime, and files that others do not share. The tests of
+ * the other files know POSIX alone.
  */
 
 #include "files.h"
 #include "processes.h"
-
-#include <px4_posix/host.h>
 
 #include <dlfcn.h>
 #include <fnmatch.h>
@@ -562,60 +560,6 @@ TEST_F(Windows, TheWorkingDirectoryHasALimit)
 	EXPECT_EQ(unlink((deep + "/file").c_str()), 0);
 }
 
-namespace
-{
-
-/** What a host program sees of the px4 inside it. */
-struct Host {
-	std::map<int, std::string> text;
-	int status{-1};
-};
-
-} // namespace
-
-/** Becomes a library in another program, uses everything that belongs to that program, and calls exit(). */
-CHILD(lives_in_a_host)
-{
-	static Host host;
-	static const px4_posix_host interface
-	{
-		&host,
-		[](void *context, int fd, const char *data, size_t size) { static_cast<Host *>(context)->text[fd].append(data, size); },
-		[](void *context, int status) {
-			static_cast<Host *>(context)->status = status;
-			pthread_exit(nullptr);
-		}
-	};
-	wchar_t before[PATH_MAX], after[PATH_MAX];
-	GetCurrentDirectoryW(PATH_MAX, before);
-	px4_posix_set_host(&interface);
-
-	// The directory of the process and its environment stay as they are
-	const std::string deep = args.at(0) + "/" + std::string(200, 'd');
-	int failures = mkdir(deep.c_str(), 0755) != 0;
-	failures += chdir(deep.c_str()) != 0;
-	write_file("file", "x");
-	failures += !exists(deep + "/file");
-	char now[PATH_MAX];
-	failures += getcwd(now, sizeof(now)) != now || std::string(now).size() < 200;
-	GetCurrentDirectoryW(PATH_MAX, after);
-	failures += std::wstring(before) != after;
-	failures += setenv("CONFORMANCE_GUEST", "x", 1) != 0 || std::string(getenv("CONFORMANCE_GUEST")) != "x";
-	failures += GetEnvironmentVariableW(L"CONFORMANCE_GUEST", after, 10) != 0;
-
-	// What is printed goes to the host, and exit() ends the thread only
-	printf("one %d\n", 1);
-	puts("two");
-	putchar('3');
-	fflush(stdout);
-	fprintf(stderr, "error");
-	std::thread([] { exit(7); }).join();
-	const std::string report = std::to_string(failures) + " " + std::to_string(host.status) + " [" + host.text[1] + "] [" + host.text[2] + "]";
-	DWORD written; // to the output of the process, because descriptor 1 is that of the library now
-	WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), report.data(), static_cast<DWORD>(report.size()), &written, nullptr);
-	_exit(0);
-}
-
 TEST_F(Windows, StreamsRefuseWhatMakesNoSense)
 {
 	FILE *stream = fopen(path("file").c_str(), "w");
@@ -906,16 +850,6 @@ TEST_F(Windows, CommandsHaveToBeText)
 	EXPECT_EQ(status_of_child(conformance::spawn("quick_end", {}, &actions)), 0);
 	EXPECT_EQ(posix_spawn_file_actions_destroy(&actions), 0);
 	EXPECT_EQ(read_file(path("output")), "all");
-}
-
-TEST_F(Windows, ALibraryLeavesItsHostAlone)
-{
-	posix_spawn_file_actions_t actions;
-	ASSERT_EQ(posix_spawn_file_actions_init(&actions), 0);
-	ASSERT_EQ(posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, path("output").c_str(), O_CREAT | O_WRONLY, 0644), 0);
-	EXPECT_EQ(status_of_child(conformance::spawn("lives_in_a_host", {directory()}, &actions)), 0);
-	EXPECT_EQ(posix_spawn_file_actions_destroy(&actions), 0);
-	EXPECT_EQ(read_file(path("output")), "0 7 [one 1\ntwo\n3] [error]");
 }
 
 TEST_F(Windows, BatchFilesAreNotStartedByAccident)
