@@ -1,0 +1,74 @@
+name: headers of px4/sitl.h
+on: push
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Visual C++ and clang-cl
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          cl 2>&1 | findstr Version
+          mkdir out
+          echo === C header, C11, all topics
+          cl /nologo /std:c11 /W4 /wd4505 /wd4100 /Iinclude /c t\offsets.c /Foout\offsets.obj || exit /b 1
+          cl /nologo /std:c11 /W4 /Iinclude /c t\c.c /Foout\c.obj || exit /b 1
+          echo === all topics as C++, also after windows.h
+          cl /nologo /std:c++17 /permissive- /W4 /EHsc /Zc:__cplusplus /Iinclude /c t\headers.cpp /Foout\headers.obj || exit /b 1
+          cl /nologo /std:c++17 /permissive- /W4 /EHsc /Iinclude /c t\windows_lean.cpp /Foout\lean.obj || exit /b 1
+          for %%p in (physics_loop game_engine batch) do (
+            echo === %%p cl
+            cl /nologo /std:c++17 /permissive- /W4 /EHsc /Iinclude /c programs\%%p.cpp /Foout\%%p.obj || exit /b 1
+            echo === %%p cl without exceptions and RTTI
+            cl /nologo /std:c++17 /permissive- /W4 /EHs-c- /D_HAS_EXCEPTIONS=0 /GR- /Iinclude /c programs\%%p.cpp /Foout\%%p-noexcept.obj || exit /b 1
+            echo === %%p cl C++20
+            cl /nologo /std:c++20 /W4 /EHsc /Iinclude /c programs\%%p.cpp /Foout\%%p-20.obj || exit /b 1
+            echo === %%p clang-cl
+            clang-cl /nologo /std:c++17 /W4 /EHsc /Iinclude /c programs\%%p.cpp /Foout\%%p-clang.obj || exit /b 1
+          )
+          echo === layout test
+          cl /nologo /std:c++17 /permissive- /W4 /EHsc /Iinclude test\layout_test.cpp src\message_layout.cpp /Feout\layout_test.exe /Foout\ || exit /b 1
+          out\layout_test.exe || exit /b 1
+      - name: GCC of MSYS2 (UCRT64)
+        shell: cmd
+        run: |
+          set PATH=C:\msys64\ucrt64\bin;%PATH%
+          where g++ && g++ --version || echo no g++ here
+          for %%p in (physics_loop game_engine batch) do g++ -std=c++17 -Wall -Wextra -Wpedantic -Iinclude -c programs/%%p.cpp -o out/%%p.o || echo not compiled
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          clang++ --version
+          mkdir -p out
+          clang -std=c99 -Wall -Wextra -Wpedantic -Wno-unused-const-variable -Iinclude -c t/offsets.c -o out/offsets.o
+          clang -std=c99 -Wall -Wextra -Wpedantic -Wno-unused-const-variable -Iinclude -c t/c.c -o out/c.o
+          for p in physics_loop game_engine batch; do
+            clang++ -std=c++17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Iinclude -c programs/$p.cpp -o out/$p.o
+            clang++ -std=c++17 -fno-exceptions -fno-rtti -Iinclude -c programs/$p.cpp -o out/$p.o
+            xcrun -sdk iphoneos clang++ -target arm64-apple-ios16.0 -std=c++17 -Wall -Wextra -Iinclude -c programs/$p.cpp -o out/$p-ios.o
+          done
+          clang++ -std=c++17 -Wall -Wextra -Iinclude test/layout_test.cpp src/message_layout.cpp -o out/layout_test && out/layout_test
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -e
+          N=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin; mkdir -p out; $N/clang++ --version | head -1
+          for t in aarch64-linux-android29 armv7a-linux-androideabi29 x86_64-linux-android29; do
+            echo "=== $t"
+            $N/clang --target=$t -std=c99 -Wall -Wextra -Wpedantic -Wno-unused-const-variable -Iinclude -c t/offsets.c -o out/offsets.o
+            for p in physics_loop game_engine batch; do $N/clang++ --target=$t -std=c++17 -Wall -Wextra -Wpedantic -Iinclude -c programs/$p.cpp -o out/$p.o; done
+            for f in message_layout os_posix socket_link sitl instance topics requests log_file sensor_messages; do $N/clang++ --target=$t -fPIC -std=c++17 -Wall -Wextra -DPX4_SITL_BUILD -Iinclude -Isrc -Iplatforms -isystem mavlink -isystem mavlink/common -c src/$f.cpp -o out/$f.o; done
+            $N/clang++ --target=$t -std=c++17 -Wall -Wextra -DPX4_SITL_BUILD -fPIC -Iinclude -Isrc -Iplatforms -c src/library_link.cpp -o out/library_link.o
+            $N/clang++ --target=$t -shared -static-libstdc++ -o out/libpx4_sitl-$t.so out/message_layout.o out/os_posix.o out/socket_link.o out/sitl.o out/instance.o out/topics.o out/requests.o out/log_file.o out/sensor_messages.o out/library_link.o -Wl,-z,defs -ldl
+            ls -la out/libpx4_sitl-$t.so
+          done
