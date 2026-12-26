@@ -158,7 +158,8 @@ Server::_server_main()
 	std::vector<FILE *> stdouts;
 
 	while (true) {
-		int n_ready = poll(poll_fds.data(), poll_fds.size(), -1);
+		// While a client is there, look for finished threads as well: on macOS shutdown() in _cleanup() sometimes wakes nobody
+		int n_ready = poll(poll_fds.data(), poll_fds.size(), poll_fds.size() > 1 ? 100 : -1);
 
 		if (n_ready < 0) {
 			// Reboot command causes System Interrupt to stop poll(). This is not an error
@@ -172,7 +173,6 @@ Server::_server_main()
 
 		// Handle any new connections.
 		if (poll_fds[0].revents & POLLIN) {
-			--n_ready;
 			int client = accept(_fd, nullptr, nullptr);
 
 			if (client == -1) {
@@ -214,10 +214,11 @@ Server::_server_main()
 		}
 
 		// Handle any closed connections.
-		for (size_t i = 1; n_ready > 0 && i < poll_fds.size();) {
-			if (poll_fds[i].revents) {
-				--n_ready;
-				auto thread = _fd_to_thread.find(poll_fds[i].fd);
+		for (size_t i = 1; i < poll_fds.size();) {
+			auto thread = _fd_to_thread.find(poll_fds[i].fd);
+			const bool has_finished = (n_ready == 0 && thread == _fd_to_thread.end());
+
+			if (poll_fds[i].revents || has_finished) {
 
 				if (thread != _fd_to_thread.end()) {
 					// Thread is still running, so we cancel it.
@@ -312,16 +313,15 @@ void
 Server::_cleanup(int fd)
 {
 	_instance->_lock();
-	_instance->_fd_to_thread.erase(fd);
-	_instance->_unlock();
-
 	// We can't close() the fd here, since the main thread is probably
 	// polling for it: close()ing it causes a race condition.
 	// So, we only call shutdown(), which causes the main thread to register a
 	// 'POLLHUP', such that the main thread can close() it for us.
-	// We already removed this thread from _fd_to_thread, so there is no risk
-	// of the main thread trying to cancel this thread after it already exited.
 	shutdown(fd, SHUT_RDWR);
+	// From here on the main thread may close() it, and there is no risk
+	// of it trying to cancel this thread after it already exited.
+	_instance->_fd_to_thread.erase(fd);
+	_instance->_unlock();
 }
 
 } //namespace px4_daemon
