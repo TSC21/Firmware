@@ -48,7 +48,7 @@ bool make_pair(Socket &ours, Socket &theirs);
 class Listener
 {
 public:
-	bool open(); ///< on a free port of this computer, not reachable from outside
+	bool open(std::uint16_t port = 0); ///< on this port of this computer, 0: a free one. Not reachable from outside
 	std::uint16_t port() const { return _port; }
 	Socket accept(std::chrono::milliseconds timeout);
 

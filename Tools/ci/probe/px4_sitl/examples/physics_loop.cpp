@@ -47,12 +47,12 @@ int main(int argc, char **argv)
 		const State &state = autopilot.state();
 
 		if (phase == WAITING && state.ready_to_arm) {
-			(void)autopilot.send(takeoff());
-			(void)autopilot.send(arm());
+			autopilot.send(takeoff());
+			autopilot.send(arm());
 			phase = FLYING;
 
 		} else if (phase == FLYING && vehicle.height() > 4.5f && (airborne += 4ms) > 10s) {
-			(void)autopilot.send(land());
+			autopilot.send(land());
 			phase = LANDING;
 
 		} else if (phase == LANDING && !state.armed) {

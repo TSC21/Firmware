@@ -80,10 +80,10 @@ public:
 	Status stop();
 	Status begin_step(Time time, const Sensors *sensors);
 	Status finish_step();
-	Status send(const Command &command);
+	void send(const Command &command) { write_command(command, _topics); }
 	Status shell(const std::string &line, ShellResult &result);
-	Status publish(const Topic &topic, const void *data, int instance);
-	Status subscribe(const Topic &topic, int instance);
+	void publish(const Topic &topic, const void *data, int instance) { write_topic(topic, instance, data, _topics); }
+	void subscribe(const Topic &topic, int instance);
 	unsigned copy(const Topic &topic, void *data, int instance) const;
 
 	const Actuators &actuators() const { return _actuators; }
@@ -177,6 +177,15 @@ Status Autopilot::Implementation::start(const Config &config)
 
 Status Autopilot::Implementation::launch()
 {
+#if !defined(_WIN32)
+
+	if (_config.run == Run::attach && _config.descriptor >= 0) {
+		_connection = Connection{Socket{_config.descriptor}};
+		return {};
+	}
+
+#endif
+
 	Listener listener;
 	Socket ours, theirs;
 	ProcessConfig process;
@@ -186,7 +195,7 @@ Status Autopilot::Implementation::launch()
 
 #if !defined(_WIN32)
 
-	if (std::getenv("PX4_SITL_TCP") == nullptr) { // for the comparison only
+	if (_config.run != Run::attach && std::getenv("PX4_SITL_TCP") == nullptr) { // the variable is for the comparison only
 		if (!make_pair(ours, theirs)) {
 			return {Error::start_failed, "cannot make a pair of sockets"};
 		}
@@ -198,7 +207,7 @@ Status Autopilot::Implementation::launch()
 #endif
 
 	if (!ours.is_open()) {
-		if (!listener.open()) {
+		if (!listener.open(static_cast<std::uint16_t>(_config.port))) {
 			return {Error::start_failed, "cannot listen on a port of this computer"};
 		}
 
@@ -333,6 +342,11 @@ Status Autopilot::Implementation::begin_step(Time time, const Sensors *sensors)
 		return {Error::invalid_argument, "time has to move forward: " + std::to_string(time.count()) + " us after " + std::to_string(_time.count()) + " us"};
 	}
 
+	if (time - _time > 1s) {
+		return {Error::invalid_argument, "a step of " + std::to_string(std::chrono::duration_cast<std::chrono::seconds>(time - _time).count())
+			+ " s. Simulated time begins at 0"};
+	}
+
 	_messages.clear();
 
 	if (sensors) {
@@ -399,35 +413,10 @@ Status Autopilot::Implementation::finish_step()
 	return status;
 }
 
-Status Autopilot::Implementation::send(const Command &command)
+void Autopilot::Implementation::subscribe(const Topic &topic, int instance)
 {
-	if (!_running) {
-		return {Error::not_running, "start() comes first"};
-	}
-
-	write_command(command, _topics);
-	return {};
-}
-
-Status Autopilot::Implementation::publish(const Topic &topic, const void *data, int instance)
-{
-	if (!_running) {
-		return {Error::not_running, "start() comes first"};
-	}
-
-	write_topic(topic, instance, data, _topics);
-	return {};
-}
-
-Status Autopilot::Implementation::subscribe(const Topic &topic, int instance)
-{
-	const Status status = publish(topic, nullptr, instance);
-
-	if (status) {
-		_updates[ {topic.id, instance}];
-	}
-
-	return status;
+	write_topic(topic, instance, nullptr, _topics);
+	_updates[ {topic.id, instance}];
 }
 
 unsigned Autopilot::Implementation::copy(const Topic &topic, void *data, int instance) const
@@ -545,13 +534,13 @@ Status Autopilot::start(const Config &config) { return _implementation->start(co
 Status Autopilot::stop() { return _implementation->stop(); }
 Status Autopilot::begin_step(Time time, const Sensors &sensors) { return _implementation->begin_step(time, &sensors); }
 Status Autopilot::finish_step() { return _implementation->finish_step(); }
-Status Autopilot::send(const Command &command) { return _implementation->send(command); }
+void Autopilot::send(const Command &command) { _implementation->send(command); }
 const Actuators &Autopilot::actuators() const { return _implementation->actuators(); }
 const State &Autopilot::state() const { return _implementation->state(); }
 const std::vector<Answer> &Autopilot::answers() const { return _implementation->answers(); }
 Status Autopilot::shell(const std::string &line, ShellResult &result) { return _implementation->shell(line, result); }
-Status Autopilot::publish(const Topic &topic, const void *data, int instance) { return _implementation->publish(topic, data, instance); }
-Status Autopilot::subscribe(const Topic &topic, int instance) { return _implementation->subscribe(topic, instance); }
+void Autopilot::publish(const Topic &topic, const void *data, int instance) { _implementation->publish(topic, data, instance); }
+void Autopilot::subscribe(const Topic &topic, int instance) { _implementation->subscribe(topic, instance); }
 unsigned Autopilot::copy(const Topic &topic, void *data, int instance) const { return _implementation->copy(topic, data, instance); }
 
 Status Autopilot::step(Time time, const Sensors &sensors)

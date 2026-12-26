@@ -39,14 +39,13 @@ jobs:
     runs-on: ubuntu-24.04
     container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
     timeout-minutes: 60
-    env: {B: build/px4_sitl_default}
+    env: {B: build/px4_sitl_mingw}
     steps:
       - uses: actions/checkout@v6
         with: {persist-credentials: false}
       - run: git config --system --add safe.directory '*' && apt-get -o Acquire::Retries=5 update -qq && apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends g++-mingw-w64-x86-64-posix
       - run: |
-          cmake -S . -B $B -G Ninja -DCONFIG=px4_sitl_default -DCMAKE_TOOLCHAIN_FILE=$PWD/platforms/posix/cmake/Toolchain-x86_64-w64-mingw32.cmake
-          ninja -C $B -j5 -k 0 px4 romfs_gen_files_target > build.log 2>&1 || { grep -E "error|undefined" build.log | sort | uniq -c | sort -rn | head -40; exit 1; }
+          make px4_sitl_mingw j="5 -k 0" > build.log 2>&1 || { grep -E "error|undefined" build.log | sort | uniq -c | sort -rn | head -40; exit 1; }
           x86_64-w64-mingw32-strip -g $B/bin/px4.exe; ls -la $B/bin | head
       - name: The library with the same compiler
         run: |
@@ -61,11 +60,11 @@ jobs:
           name: up
           retention-days: 2
           path: |
-            build/px4_sitl_default/bin/px4.exe
-            build/px4_sitl_default/bin/px4-alias.sh
-            build/px4_sitl_default/etc
-            build/px4_sitl_default/mavlink
-            build/px4_sitl_default/uORB
+            build/px4_sitl_mingw/bin/px4.exe
+            build/px4_sitl_mingw/bin/px4-alias.sh
+            build/px4_sitl_mingw/etc
+            build/px4_sitl_mingw/mavlink
+            build/px4_sitl_mingw/uORB
             platforms/common/uORB/*.h
             src/include
             host
@@ -85,14 +84,14 @@ jobs:
         run: |
           cd up
           mkdir cl
-          set I=/I%P%/include /external:Ibuild/px4_sitl_default/mavlink /external:Ihost/gen /external:Ibuild/px4_sitl_default /external:Iplatforms/common /external:Isrc/include /external:W0
+          set I=/I%P%/include /external:Ibuild/px4_sitl_mingw/mavlink /external:Ihost/gen /external:Ibuild/px4_sitl_mingw /external:Iplatforms/common /external:Isrc/include /external:W0
           set S=%P%/src/autopilot.cpp %P%/src/connection.cpp %P%/src/launcher.cpp %P%/src/process_windows.cpp %P%/src/sensor_messages.cpp %P%/src/topic_messages.cpp
           for %%e in (examples/physics_loop examples/game_engine examples/batch tests/repeat) do cl /nologo /std:c++17 /O2 /W4 /wd4244 /wd4324 /GR- /D_WIN32_WINNT=0x0A00 /D_CRT_SECURE_NO_WARNINGS %I% %P%/%%e.cpp %S% ws2_32.lib /Focl/ /Fe:cl/%%~ne.exe || exit /b 1
           dir cl\*.exe
       - name: Fly
         shell: bash
         run: |
-          cd up; X=$(cygpath -m $PWD)/build/px4_sitl_default/bin/px4.exe; bad=0
+          cd up; X=$(cygpath -m $PWD)/build/px4_sitl_mingw/bin/px4.exe; bad=0
           run() { echo "== $*"; timeout 300 "$@" > out.txt 2>&1 && c=0 || { c=$?; bad=1; }; tail -n ${N:-14} out.txt; echo "exit $c"; }
           for d in cl host; do N=4 run $d/physics_loop.exe $X; run $d/game_engine.exe $X; run $d/batch.exe $X 12 3; done
           run cl/repeat.exe $X 4; export PX4_SIM_TURNS=1; run cl/repeat.exe $X 8; run host/repeat.exe $X 3; SIH=1 run cl/repeat.exe $X 4

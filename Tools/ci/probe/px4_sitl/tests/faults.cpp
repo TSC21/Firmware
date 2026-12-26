@@ -90,8 +90,8 @@ struct Flight {
 	{
 		for (int i = 0; i < 100 && !autopilot.state().ready_to_arm; i++) { (void)run(100ms); }
 
-		(void)autopilot.send(takeoff());
-		(void)autopilot.send(arm());
+		autopilot.send(takeoff());
+		autopilot.send(arm());
 		(void)run(8s);
 		return std::abs(vehicle.height() - 3.f) < 0.5f;
 	}
@@ -130,6 +130,9 @@ int main(int argc, char **argv)
 		status = flight.autopilot.step(flight.time, flight.vehicle.sensors());
 		expect(status.error() == Error::invalid_argument, "time stands still", status.text());
 
+		status = flight.autopilot.step(std::chrono::duration_cast<Time>(std::chrono::system_clock::now().time_since_epoch()), flight.vehicle.sensors());
+		expect(status.error() == Error::invalid_argument, "the time of the day in place of simulated time", status.text());
+
 		Sensors sensors = flight.vehicle.sensors();
 		sensors.imu.acceleration.x = std::numeric_limits<float>::quiet_NaN();
 		status = flight.autopilot.step(flight.time + 4ms, sensors);
@@ -144,7 +147,7 @@ int main(int argc, char **argv)
 		expect(status.error() == Error::invalid_argument, "an air pressure in hPa", status.text());
 
 		// WHEN it goes on THEN nothing has happened to the flight
-		(void)flight.autopilot.send(arm());
+		flight.autopilot.send(arm());
 		(void)flight.run(200ms);
 		expect(!flight.answers.empty() && !flight.answers.front().accepted, "PX4 refuses to arm after one second, and says so");
 		const bool flies = flight.take_off();

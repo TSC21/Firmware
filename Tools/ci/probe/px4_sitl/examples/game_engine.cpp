@@ -56,8 +56,8 @@ public:
 				drone.body.advance(STEP, drone.autopilot.actuators());
 
 				if (!drone.has_orders && drone.autopilot.state().ready_to_arm) {
-					(void)drone.autopilot.send(takeoff());
-					(void)drone.autopilot.send(arm());
+					drone.autopilot.send(takeoff());
+					drone.autopilot.send(arm());
 					drone.has_orders = true;
 				}
 			}

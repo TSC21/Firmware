@@ -53,8 +53,8 @@ static Result fly(const char *px4, unsigned seed)
 		result.drift = vehicle.distance();
 
 		if (!ordered && autopilot.state().ready_to_arm) {
-			(void)autopilot.send(takeoff());
-			(void)autopilot.send(arm());
+			autopilot.send(takeoff());
+			autopilot.send(arm());
 			ordered = true;
 		}
 	}

@@ -88,7 +88,11 @@
 
 #define MODULE_NAME "px4"
 
-static const char *LOCK_FILE_PATH = (getenv("PX4_SIM_STEP_FD") || getenv("PX4_SIM_STEP_PORT")) ? "./px4_lock" : "/tmp/px4_lock";
+/** With a simulation program there are no names that the whole computer shares: the file is in the working folder */
+static std::string lock_file_path()
+{
+	return (getenv("PX4_SIM_STEP_FD") || getenv("PX4_SIM_STEP_PORT")) ? "./px4_lock" : "/tmp/px4_lock";
+}
 
 #ifndef PATH_MAX
 #define PATH_MAX 1024
@@ -432,7 +436,7 @@ int main(int argc, char **argv)
 		}
 
 		// delete lock
-		const std::string file_lock_path = std::string(LOCK_FILE_PATH) + '-' + std::to_string(instance);
+		const std::string file_lock_path = lock_file_path() + '-' + std::to_string(instance);
 		int fd_flock = open(file_lock_path.c_str(), O_RDWR, 0666);
 
 		if (fd_flock >= 0) {
@@ -715,7 +719,7 @@ void print_usage()
 
 int get_server_running(int instance, bool *is_server_running)
 {
-	const std::string file_lock_path = std::string(LOCK_FILE_PATH) + '-' + std::to_string(instance);
+	const std::string file_lock_path = lock_file_path() + '-' + std::to_string(instance);
 	int fd = open(file_lock_path.c_str(), O_RDWR | O_CREAT, 0666);
 
 	if (fd < 0) {
@@ -753,7 +757,7 @@ int get_server_running(int instance, bool *is_server_running)
 
 int set_server_running(int instance)
 {
-	const std::string file_lock_path = std::string(LOCK_FILE_PATH) + '-' + std::to_string(instance);
+	const std::string file_lock_path = lock_file_path() + '-' + std::to_string(instance);
 	int fd = open(file_lock_path.c_str(), O_RDWR | O_CREAT, 0666);
 
 	if (fd < 0) {

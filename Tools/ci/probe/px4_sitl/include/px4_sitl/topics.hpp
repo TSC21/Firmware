@@ -34,7 +34,7 @@ public:
 	explicit Publication(Autopilot &autopilot, int instance = 0) : _autopilot(autopilot), _instance(instance) {}
 
 	/** PX4 fills in the time */
-	Status publish(const Data &data) { return _autopilot.publish(topic_of<Data>(), &data, _instance); }
+	void publish(const Data &data) { _autopilot.publish(topic_of<Data>(), &data, _instance); }
 
 private:
 	Autopilot &_autopilot;
@@ -45,12 +45,11 @@ template<typename Data>
 class Subscription
 {
 public:
+	/** While the autopilot runs. A new start needs a new subscription */
 	explicit Subscription(Autopilot &autopilot, int instance = 0) : _autopilot(autopilot), _instance(instance)
 	{
-		_status = _autopilot.subscribe(topic_of<Data>(), _instance);
+		_autopilot.subscribe(topic_of<Data>(), _instance);
 	}
-
-	const Status &status() const { return _status; }
 
 	/** @return true if there is something new since the last call */
 	bool update()
@@ -65,7 +64,6 @@ public:
 private:
 	Autopilot &_autopilot;
 	int _instance;
-	Status _status;
 	unsigned _count{0};
 	Data _data{};
 };

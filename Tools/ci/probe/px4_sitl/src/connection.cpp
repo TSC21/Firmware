@@ -116,13 +116,19 @@ bool make_pair(Socket &ours, Socket &theirs)
 }
 #endif
 
-bool Listener::open()
+bool Listener::open(std::uint16_t port)
 {
 	_socket = Socket{new_socket()};
 	sockaddr_in address{};
 	address.sin_family = AF_INET;
 	address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	address.sin_port = htons(port);
 	socklen_t size = sizeof(address);
+
+	if (port != 0) { // it may have belonged to the last flight a moment ago
+		const int yes = 1;
+		setsockopt(_socket.handle(), SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char *>(&yes), sizeof(yes));
+	}
 
 	if (!_socket.is_open() || ::bind(_socket.handle(), reinterpret_cast<sockaddr *>(&address), size) != 0
 	    || ::listen(_socket.handle(), 1) != 0

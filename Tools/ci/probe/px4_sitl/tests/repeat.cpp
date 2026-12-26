@@ -96,12 +96,12 @@ int main(int argc, char **argv)
 			if (state.armed && armed_at < 0) { armed_at = static_cast<long>(records.size()); }
 
 			if (!ordered && state.ready_to_arm && time > 6s) {
-				(void)autopilot.send(takeoff());
-				(void)autopilot.send(arm());
+				autopilot.send(takeoff());
+				autopilot.send(arm());
 				ordered = true;
 
 			} else if (!landing && time > 25s) {
-				(void)autopilot.send(land());
+				autopilot.send(land());
 				landing = true;
 			}
 		}

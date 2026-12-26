@@ -261,8 +261,9 @@ public:
 	 * does all the work that is due and stands still again: call it at any
 	 * speed, and pause as long as you like.
 	 *
-	 * @param time later than in the last step. PX4 expects 4 ms from step to
-	 *             step; for another rate set IMU_INTEG_RATE
+	 * @param time later than in the last step, but not more than a second.
+	 *             PX4 expects 4 ms from step to step; for another rate set
+	 *             IMU_INTEG_RATE
 	 */
 	Status step(Time time, const Sensors &sensors);
 
@@ -277,7 +278,7 @@ public:
 	Status finish_step();
 
 	/** Goes along with the next step. The answer comes with a later one, the reason of a refusal is in the log */
-	Status send(const Command &command);
+	void send(const Command &command);
 
 	const Actuators &actuators() const;         ///< of the last step
 	const State &state() const;                 ///< after the last step
@@ -293,8 +294,8 @@ public:
 	 * Any uORB topic, for programs that are built with the messages of the same
 	 * PX4: topics.hpp has the typed form. Topics travel with the steps too.
 	 */
-	Status publish(const Topic &topic, const void *data, int instance = 0);
-	Status subscribe(const Topic &topic, int instance = 0);
+	void publish(const Topic &topic, const void *data, int instance = 0);
+	void subscribe(const Topic &topic, int instance = 0);
 
 	/** @return the number of updates so far. Copies the last one to `data` if there is one */
 	unsigned copy(const Topic &topic, void *data, int instance = 0) const;

@@ -140,8 +140,8 @@ int main(int argc, char **argv)
 			vehicle.body.advance(4ms, vehicle.autopilot.actuators());
 
 			if (!vehicle.ordered && vehicle.autopilot.state().ready_to_arm) {
-				(void)vehicle.autopilot.send(takeoff());
-				(void)vehicle.autopilot.send(arm());
+				vehicle.autopilot.send(takeoff());
+				vehicle.autopilot.send(arm());
 				vehicle.ordered = true;
 			}
 		}
