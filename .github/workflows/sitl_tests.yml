@@ -97,6 +97,10 @@ jobs:
             ulimit -c unlimited
             echo "`pwd`/%e.core" > /proc/sys/kernel/core_pattern
 
+      - name: Test a simulator that starts PX4
+        run: python3 test/test_simulator_owns_px4.py build/${PX4_SITL_TARGET}
+        timeout-minutes: 5
+
       - name: Run SITL / MAVSDK Tests
         env:
           PX4_HOME_LAT: ${{matrix.config.latitude}}

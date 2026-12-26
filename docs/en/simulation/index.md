@@ -112,6 +112,19 @@ The messages are described below (see links for specific detail).
 
 <!-- above ^^^ links for table -->
 
+### A Simulator that Starts PX4
+
+A simulator can also start PX4 itself, as a child process that belongs to it.
+Then no TCP port is needed, and PX4 ends when the simulator ends, however that happens.
+
+1. Create a pair of connected sockets, and start `px4 -d -i <instance> -w <working_directory> <build_directory>/etc` with one of them as its standard input.
+   Set `PX4_SIM_FD=0` in its environment, and `PX4_SIM_MODEL` to an airframe such as `none_iris`.
+2. Wait for the first `HEARTBEAT`: PX4 has booted, and simulated time is still 0.
+3. Send `HIL_SENSOR` with the time of the next step, after the other messages that belong to it.
+   PX4 answers each of them with one `HIL_ACTUATOR_CONTROLS`, when all modules are done with the step.
+
+[test_simulator_owns_px4.py](https://github.com/PX4/PX4-Autopilot/blob/main/test/test_simulator_owns_px4.py) does this with Python.
+
 PX4 directly uses the [Gazebo API](https://gazebosim.org/docs/) to interface with [Gazebo](../sim_gazebo_gz/index.md) and MAVlink is not required.
 
 ## Default PX4 MAVLink UDP Ports
