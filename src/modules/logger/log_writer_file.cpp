@@ -424,7 +424,7 @@ void LogWriterFile::run()
 					if (written < 0) {
 						// retry once
 						PX4_ERR("write failed errno:%i (%s), retrying", errno, strerror(errno));
-						px4_usleep(10000); // 10 milliseconds
+						system_usleep(10000); // 10 milliseconds, in real time because the logger can wait for this thread
 						written = buffer.write_to_file(read_ptr, available, call_fsync);
 					}
 
@@ -502,6 +502,7 @@ void LogWriterFile::run()
 int LogWriterFile::write_message(LogType type, void *ptr, size_t size, uint64_t dropout_start)
 {
 	if (_need_reliable_transfer) {
+		// Wait in real time: in lockstep, simulated time stands still until the logger is done with the step
 		int ret;
 
 		// if there's a dropout, write it first (because we might split the message)
@@ -509,7 +510,7 @@ int LogWriterFile::write_message(LogType type, void *ptr, size_t size, uint64_t 
 			while ((ret = write(type, ptr, 0, dropout_start)) == -1) {
 				unlock();
 				notify();
-				px4_usleep(3000);
+				system_usleep(3000);
 				lock();
 			}
 		}
@@ -523,7 +524,7 @@ int LogWriterFile::write_message(LogType type, void *ptr, size_t size, uint64_t 
 			while ((ret = write(type, uptr, write_size, 0)) == -1) {
 				unlock();
 				notify();
-				px4_usleep(3000);
+				system_usleep(3000);
 				lock();
 			}
 
