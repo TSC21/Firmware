@@ -115,16 +115,14 @@ if(config_romfs_root)
 	add_dependencies(px4_embed romfs_gen_files_target) # the etc folder
 endif()
 
-if(NOT WIN32)
-	# px4 as a library, one for each process (study)
-	add_library(px4_main SHARED px4_library.cpp ../src/px4/common/px4_instance.cpp ../apps.cpp)
-	target_compile_definitions(px4_main PRIVATE MODULE_NAME="px4")
-	target_link_libraries(px4_main PRIVATE ${module_libraries} m parameters px4_shell uORB ${CMAKE_DL_LIBS})
-	set_target_properties(px4_main PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+# px4 as a library, one for each process (study)
+add_library(px4_main SHARED px4_library.cpp ../src/px4/common/px4_instance.cpp ../apps.cpp)
+target_compile_definitions(px4_main PRIVATE MODULE_NAME="px4")
+target_link_libraries(px4_main PRIVATE ${module_libraries} m parameters px4_shell uORB ${CMAKE_DL_LIBS})
+set_target_properties(px4_main PROPERTIES PREFIX "lib" LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
-	if(NOT APPLE)
-		target_link_options(px4_main PRIVATE LINKER:-Bsymbolic LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/main_exports.map)
-	endif()
+if(NOT APPLE AND NOT WIN32)
+	target_link_options(px4_main PRIVATE LINKER:-Bsymbolic LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/main_exports.map)
 endif()
 
 # Tests: ctest --test-dir build/px4_sitl_embed/platforms/posix/embed

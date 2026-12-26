@@ -54,7 +54,12 @@ static std::atomic<bool> has_ended{false};
  * @param address of the program, as in PX4_SIM_HOST
  * @return 0, or an error after a message
  */
-extern "C" __attribute__((visibility("default"))) int px4_sitl_run(int number, const char *data_path, const char *working_directory, const char *address)
+#if defined(_WIN32)
+extern "C" __declspec(dllexport) int px4_sitl_run(
+#else
+extern "C" __attribute__((visibility("default"))) int px4_sitl_run(
+#endif
+	int number, const char *data_path, const char *working_directory, const char *address)
 {
 	static SocketHost host;
 	Px4Instance::Options options;
