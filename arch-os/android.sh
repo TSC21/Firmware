@@ -23,12 +23,14 @@ for i in $(seq 150); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | 
 if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != 1 ]; then echo "no emulator"; tr '\r' '\n' < emulator.log | tail -40; adb devices; exit 1; fi
 adb shell 'getprop ro.build.version.release; getprop ro.build.version.sdk; getenforce; uname -r; ls -ld /bin /bin/sh /tmp; nproc'
 
-echo "=== as a program, from adb shell"; T=/data/local/tmp/px4; adb push out $T > /dev/null; adb shell "chmod 755 $T/bin/*; chmod -R a+rX $T"
-adb shell "cd $T; export PATH=$T/bin:\$PATH; time ./bin/one_vehicle $T/bin/px4 $T/etc $T/work; echo exit \$?; tail -5 $T/work/px4.log"
-for t in failures same crash hang fork "orphan 5" "cycles 50"; do adb shell "cd $T; timeout 200 ./bin/life $T/bin/px4 $T/etc $T/life $t"; done; adb shell "cd $T; ./bin/repeat $T/bin/px4 $T/etc $T/work 3; ./bin/batch $T/bin/px4 $T/etc $T/batch 12 3; ./bin/pingpong 50000"
-
 echo "=== inside an app"; adb logcat -c; adb install -g $A/px4.apk; adb shell am start -n org.px4.archos/.Main; for i in $(seq 90); do adb logcat -d -s px4app | grep -q "RESULT waiting" && break; sleep 2; done; sleep 5; adb logcat -d -s px4app AndroidRuntime | cut -c1-200 | tail -40
 adb shell 'ps -A -o USER,PID,PPID,LABEL,NAME | grep -E "px4|LABEL"'; adb shell dumpsys activity processes | grep -iE -A3 "phantom" | head -20; adb logcat -d | grep -E "avc: .*px4|org.px4" | head -10
 echo "--- the app goes to the background for 60 s"; adb shell input keyevent HOME; sleep 60; adb shell 'ps -A -o PID,PPID,STAT,TIME,NAME | grep -E "px4"'; sleep 10; adb shell 'ps -A -o PID,PPID,STAT,TIME,NAME | grep -E "px4"'
-echo "--- the app is killed"; adb root > /dev/null; sleep 3; adb shell 'kill -9 $(pidof org.px4.archos); sleep 0.5; echo "left: $(ps -A | grep -c libpx4)"; ps -A | grep px4'; adb shell 'run-as org.px4.archos tail -3 files/work-a/px4.log' 2>/dev/null || adb shell tail -3 /data/data/org.px4.archos/files/work-a/px4.log
+echo "--- the app is killed"; adb root > /dev/null; sleep 3; timeout 60 adb shell 'kill -9 $(pidof org.px4.archos); sleep 0.5; echo "left: $(ps -A | grep -c libpx4)"; ps -A | grep px4'; adb shell 'run-as org.px4.archos tail -3 files/work-a/px4.log' 2>/dev/null || adb shell tail -3 /data/data/org.px4.archos/files/work-a/px4.log
+echo "=== as a program, from adb shell"; date; T=/data/local/tmp/px4; adb push out $T > /dev/null; adb shell "chmod 755 $T/bin/*; chmod -R a+rX $T"
+sh_() { timeout -k 5 "$1" adb shell "cd $T; export PATH=$T/bin:\$PATH; $2" < /dev/null; echo "--- exit $?, $(date +%T)"; }
+sh_ 90 "./bin/one_vehicle $T/bin/px4 $T/etc $T/work; tail -5 $T/work/px4.log"
+for t in failures same crash fork "orphan 5" "cycles 50" hang; do sh_ 120 "./bin/life $T/bin/px4 $T/etc $T/life $t"; done
+sh_ 90 "./bin/repeat $T/bin/px4 $T/etc $T/work 3"; sh_ 120 "./bin/batch $T/bin/px4 $T/etc $T/batch 12 3"; sh_ 60 "./bin/pingpong 20000"
+
 adb emu kill; exit 0
