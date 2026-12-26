@@ -1,0 +1,107 @@
+name: px4/sitl.h on macOS and Windows
+
+# Fork only: the study's interface, its test and its programs. Never part of a pull request.
+
+on: push
+permissions:
+  contents: read
+concurrency: {group: "${{ github.ref }}", cancel-in-progress: true}
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env: {CCACHE_DIR: "${{ github.workspace }}/.ccache-sitl", CCACHE_MAXSIZE: 300M, PYTHONDONTWRITEBYTECODE: 1}
+    steps:
+      - uses: actions/checkout@v6
+        with: {submodules: recursive, fetch-depth: 0}
+      - uses: actions/cache@v4
+        with: {path: .ccache-sitl, key: "sitl-macos-${{ github.sha }}", restore-keys: "sitl-macos-"}
+      - env: {HOMEBREW_NO_AUTO_UPDATE: "1"}
+        run: |
+          ./Tools/setup/macos.sh --sim-tools || ./Tools/setup/macos.sh --sim-tools # a download may break off
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> $GITHUB_PATH
+      - name: PX4
+        run: make px4_sitl_embed j='4 -k 0'
+      - name: Client library, test, programs
+        run: |
+          B=$PWD/build/px4_sitl_embed; S=$PWD/platforms/posix/sitl_study
+          (cd msg && python3 ../Tools/msg/px_generate_uorb_topic_files.py --headers -f $(ls *.msg versioned/*.msg) -i $PWD $PWD/versioned -o $S/include/px4/topics -e $PWD/../Tools/msg/templates/sitl)
+          cp $B/src/lib/parameters/sitl_parameters.hpp $S/include/px4/parameters.hpp
+          mkdir -p gen; python3 src/lib/events/libevents/scripts/generate.py -t $PWD/src/lib/events/templates/sitl_events.hpp.jinja -o $PWD/gen $B/events/all_events.json; cp gen/sitl_events.hpp $S/include/px4/events.hpp
+          cmake -S $S -B out -G Ninja -DCMAKE_BUILD_TYPE=Release -DPX4_BUILD_DIR=$B && cmake --build out
+          otool -L $B/bin/libpx4_sitl.dylib
+      - name: Fly
+        run: |
+          B=$PWD/build/px4_sitl_embed; mkdir -p w; cd w; bad=0
+          run() { n=$1; c=0; shift; "$@" > $n.txt 2>&1 || c=$?; echo "RESULT $n: exit $c"; tail -n 60 $n.txt; [ $c = 0 ] || bad=1; }
+          run layout $B/bin/layout_test
+          for where in process library copies; do run interface-$where $B/bin/interface_test $PWD/i-$where $where; done
+          for where in process library; do run physics-$where $B/bin/physics_loop $PWD/p-$where $where; done
+          run game $B/bin/game_engine $PWD/g/deep process
+          # A px4 of the batch lives about 6 s. One that lives longer than 15 s hangs: look at it once, and at all that runs
+          mkdir -p hang; ( set +e; while sleep 1; do ps -axo pid=,etime=,comm= | awk '$3 ~ /\/px4$/ { n = split($2, t, ":"); if (t[n] + 60 * t[n - 1] > 15) print $1 }' | while read p; do
+            [ -e hang/$p.txt ] && continue; { date; ps -axo pid,ppid,stat,etime,command | grep -v "ps -axo" | grep "[p]x4\|rcS"; cp $(lsof -p $p 2>/dev/null | awk '$4 ~ /^1w/ { print $NF }') hang/$p.log
+            for q in $p $(ps -axo pid=,comm= | awk '$2 ~ /px4-/ { print $1 }' | head -3); do echo "== sockets of $q"; sudo lsof -nP -p $q | grep -v "txt\|cwd"; sudo sample $q 1 -mayDie 2>&1 | sed '/^Binary Images/,$d'; done; echo "== every end of the command socket"; sudo lsof -nP -U | grep "px4"; } > hang/$p.txt 2>&1; done; done ) & watcher=$!
+          for i in 1 2 3 4 5 6 7 8; do run batch-sh-$i $B/bin/batch $PWD/b- 60 3 process; done; PX4_OWN_SHELL=1 run batch-own-shell $B/bin/batch $PWD/bo- 60 3 process
+          kill $watcher || true; for f in $(ls hang); do echo "HANG $f"; tail -n 400 hang/$f; done
+          exit $bad
+      - if: failure()
+        run: tail -n 40 w/*/px4.log
+
+  windows:
+    # px4.exe with the GCC of the guide, the program and the client library with Visual C++
+    runs-on: windows-2022
+    timeout-minutes: 75
+    env: {PX4_SBOM_DISABLE: 1, PX4_TOOLCHAIN: gcc, PIXI_ENV: default, B: build/px4_sitl_embed, PYTHONDONTWRITEBYTECODE: 1}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - uses: actions/cache@v5
+        with:
+          path: |
+            Tools/setup/windows/.pixi
+            ~/AppData/Local/ccache
+          key: sitl-gcc-${{ hashFiles('Tools/setup/windows/pixi.lock') }}-${{ github.run_id }}
+          restore-keys: sitl-gcc-${{ hashFiles('Tools/setup/windows/pixi.lock') }}-
+      - name: Setup of the guide
+        shell: cmd
+        run: powershell -ExecutionPolicy Bypass -c "irm -useb https://pixi.sh/install.ps1 | iex" && "%USERPROFILE%\.pixi\bin\pixi" install --locked -e %PIXI_ENV% -m Tools\setup\windows
+      - name: PX4, every error
+        shell: cmd
+        env: {CCACHE_MAXSIZE: 700M}
+        run: |
+          echo @make px4_sitl_embed "j=5 -k 0" > %RUNNER_TEMP%\build.cmd
+          "%USERPROFILE%\.pixi\bin\pixi" run -e %PIXI_ENV% -m Tools\setup\windows cmd /c %RUNNER_TEMP%\build.cmd > build.log 2>&1
+          set code=%ERRORLEVEL%
+          python platforms\posix\sitl_study\build_errors.py build.log
+          exit /b %code%
+      - name: Headers of the topics
+        shell: bash
+        run: |
+          python -m pip install -q empy==3.3.4 pyros-genmsg jinja2 pyyaml
+          S=$PWD/platforms/posix/sitl_study; cd msg; W=$(pwd -W)
+          python ../Tools/msg/px_generate_uorb_topic_files.py --headers -f $(ls *.msg versioned/*.msg) -i $W $W/versioned -o $S/include/px4/topics -e $W/../Tools/msg/templates/sitl
+          mkdir -p ../gen; python ../src/lib/events/libevents/scripts/generate.py -t $W/../src/lib/events/templates/sitl_events.hpp.jinja -o $W/../gen ../$B/events/all_events.json; cp ../gen/sitl_events.hpp $S/include/px4/events.hpp
+          cp ../$B/src/lib/parameters/sitl_parameters.hpp $S/include/px4/parameters.hpp; ls $S/include/px4/topics | wc -l
+      - name: Client library, test, programs with Visual C++
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          cmake -S platforms\posix\sitl_study -B out -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl -DPX4_BUILD_DIR=%GITHUB_WORKSPACE:\=/%/%B% || exit /b 1
+          cmake --build out || exit /b 1
+          dumpbin /nologo /dependents %B:/=\%\bin\px4_sitl.dll
+      - name: Fly
+        shell: bash
+        run: |
+          B=$(cygpath -m $PWD/$B); W=$(cygpath -m $RUNNER_TEMP)/w; mkdir -p $W; bad=0
+          run() { local n=$1 c=0; shift; timeout -k 5 300 "$@" > $W/$n.txt 2>&1 || c=$?; echo "RESULT $n: exit $c"; tail -n 60 $W/$n.txt; [ $c = 0 ] || bad=1; }
+          run layout $B/bin/layout_test.exe
+          run interface $B/bin/interface_test.exe $W/i process
+          run library $B/bin/interface_test.exe $W/il library
+          run physics $B/bin/physics_loop.exe $W/p process; run physics-library $B/bin/physics_loop.exe $W/pl library
+          run game $B/bin/game_engine.exe $W/g/deep process
+          run batch $B/bin/batch.exe $W/b- 20 3 process
+          for i in 1 2 3; do run measure-$i $B/bin/measure.exe $W/m process 10 tcp; run measure-library-$i $B/bin/measure.exe $W/ml library 10 tcp; done
+          [ $bad = 0 ] || tail -n 30 $W/*/px4.log
+          exit $bad
