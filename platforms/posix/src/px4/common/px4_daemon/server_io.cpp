@@ -64,7 +64,7 @@ FILE *get_stdout(bool *isatty_)
 	if (!Server::is_running() || !Server::has_pthread_key()) {
 		if (isatty_) { *isatty_ = isatty(1); }
 
-		return stdout;
+		return Server::get_log();
 	}
 
 	Server::CmdThreadSpecificData *thread_data_ptr = static_cast<Server::CmdThreadSpecificData *>(pthread_getspecific(
@@ -76,7 +76,7 @@ FILE *get_stdout(bool *isatty_)
 	if (thread_data_ptr == nullptr || thread_data_ptr->thread_stdout == nullptr) {
 		if (isatty_) { *isatty_ = isatty(1); }
 
-		return stdout;
+		return Server::get_log();
 	}
 
 	if (isatty_) { *isatty_ = thread_data_ptr->is_atty; }

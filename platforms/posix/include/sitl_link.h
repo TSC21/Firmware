@@ -63,10 +63,10 @@ struct Header {
 };
 
 enum class Type : uint8_t {
-	Subscribe = 'A', ///< ULog: instance, id, name of a topic. The answer is Fields and the current message, or Unknown
+	Subscribe = 'A', ///< instance, id, hash of the definition, name of a topic. The answer is the current message, Unknown, or Fields if the hash is another one
 	Advertise = 'a', ///< the same for a topic that the program publishes
 	Unknown = 'R', ///< id: there is no such topic
-	Fields = 'F', ///< ULog: "name:type field;...", one for each message type
+	Fields = 'F', ///< ULog: "name:type field;...", one for each message type. The first one is that of the topic
 	Data = 'D', ///< ULog: id and message
 	Parameter = 'P', ///< ULog: length of the key, key "float MC_ROLL_P", value. Without the value it is a question
 	Command = 'C', ///< id and a line for the shell. The answer comes with a later reply: id, return value (int32_t), output

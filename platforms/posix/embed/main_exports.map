@@ -1,4 +1,4 @@
 {
-	global: *px4_main*;
+	global: px4_sitl_run;
 	local: *;
 };

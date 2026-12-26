@@ -63,7 +63,7 @@ bool SocketHost::connect(const char *address, void (*ended)())
 
 	if (text.rfind("fd:", 0) == 0) {
 		_fd = atoi(text.c_str() + 3);
-		return true;
+		ret = 0;
 
 	} else if (text.rfind("unix:", 0) == 0) {
 		sockaddr_un remote{};
@@ -86,9 +86,11 @@ bool SocketHost::connect(const char *address, void (*ended)())
 
 	if (ret != 0) {
 		PX4_ERR("no connection to the simulation program at %s: %s", address, strerror(errno));
+		return false;
 	}
 
-	return ret == 0;
+	LockstepHost::instance = this;
+	return true;
 }
 
 void SocketHost::set_ready()

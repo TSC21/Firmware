@@ -54,6 +54,7 @@
 #include <stdbool.h>
 #include <pthread.h>
 #include <map>
+#include <string>
 
 #include "sock_protocol.h"
 
@@ -79,6 +80,17 @@ public:
 		FILE *thread_stdout; // stdout of this thread
 		bool is_atty; // whether file descriptor refers to a terminal
 	};
+
+	/**
+	 * Run one line of the shell in this thread. What the command prints goes to the stream
+	 *
+	 * @return the return value of the command, -1 if there is no such command
+	 */
+	static int run_command(const std::string &line, FILE *output, bool is_terminal);
+
+	/** Where PX4 prints what is not for a client. stdout, unless the process belongs to another program */
+	static void set_log(FILE *log) { _log = log; }
+	static FILE *get_log() { return _log != nullptr ? _log : stdout; }
 
 	static bool is_running()
 	{
@@ -127,6 +139,7 @@ private:
 	static void _pthread_key_destructor(void *arg);
 
 	static Server *_instance;
+	static FILE *_log;
 };
 
 

@@ -75,5 +75,5 @@ PX4_MESSAGES_END
 #define PX4_FIELDS_@(name_snake_case) "@(name_snake_case):@(fields_text)"@(''.join(' "\\n" PX4_FIELDS_' + name for name in nested))
 
 @[for topic in topics]@
-PX4_TOPIC(@(topic), @(struct_name), @(struct_size), PX4_FIELDS_@(name_snake_case))
+PX4_TOPIC(@(topic), @(struct_name), @(struct_size), @(get_message_hash(spec.parsed_fields(), search_path))u, PX4_FIELDS_@(name_snake_case))
 @[end for]@

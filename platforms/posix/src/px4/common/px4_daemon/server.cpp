@@ -61,6 +61,7 @@ namespace px4_daemon
 {
 
 Server *Server::_instance = nullptr;
+FILE *Server::_log = nullptr;
 
 Server::Server(int instance_id)
 	: _mutex(PTHREAD_MUTEX_INITIALIZER),
@@ -278,19 +279,8 @@ void
 	uint8_t isatty = cmd.back();
 	cmd.pop_back();
 
-	// We register thread specific data. This is used for PX4_INFO (etc.) log calls.
-	CmdThreadSpecificData *thread_data_ptr = static_cast<CmdThreadSpecificData *>(pthread_getspecific(_instance->_key));
-
-	if (thread_data_ptr == nullptr) {
-		thread_data_ptr = new CmdThreadSpecificData;
-		thread_data_ptr->thread_stdout = out;
-		thread_data_ptr->is_atty = isatty;
-
-		(void)pthread_setspecific(_instance->_key, (void *)thread_data_ptr);
-	}
-
 	// Run the actual command.
-	int retval = Pxh::process_line(cmd, true);
+	int retval = run_command(cmd, out, isatty);
 
 	// Report return value.
 	char buf[2] = {0, (char)retval};
@@ -304,6 +294,18 @@ void
 
 	_cleanup(fd);
 	return nullptr;
+}
+
+int
+Server::run_command(const std::string &line, FILE *output, bool is_terminal)
+{
+	// Thread specific data, because PX4_INFO (etc.) log calls look for it. The key deletes it if the command ends the thread.
+	auto *data = new CmdThreadSpecificData{output, is_terminal};
+	(void)pthread_setspecific(_instance->_key, data);
+	const int retval = Pxh::process_line(line, true);
+	(void)pthread_setspecific(_instance->_key, nullptr);
+	delete data;
+	return retval;
 }
 
 void

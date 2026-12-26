@@ -368,11 +368,7 @@ bool Vehicle::run_script_command(const px4_shell::Words &words, int output, int 
 	}
 
 	setvbuf(stream, nullptr, _IOLBF, BUFSIZ);
-	auto *data = new px4_daemon::Server::CmdThreadSpecificData{stream, false}; // the key deletes it if the thread ends here
-	pthread_setspecific(px4_daemon::Server::get_pthread_key(), data);
-	status = px4_daemon::Pxh::process_line(line, true) & 0xff;
-	pthread_setspecific(px4_daemon::Server::get_pthread_key(), nullptr);
-	delete data;
+	status = px4_daemon::Server::run_command(line, stream, false) & 0xff;
 	fclose(stream);
 	return true;
 }

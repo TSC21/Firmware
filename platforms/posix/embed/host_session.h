@@ -45,6 +45,7 @@
 #include <stdint.h>
 
 #include <atomic>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -100,7 +101,15 @@ private:
 	void open_topic(sitl_link::Reader &message);
 	void answer_parameter(sitl_link::Reader &message);
 	void add_fields(orb_id_size_t orb_id);
+	void read_fields();
 	void add_updates(Subscribed &subscribed);
+
+	struct Fields {
+		std::string text;
+		std::vector<orb_id_size_t> nested;
+	};
+
+	std::map<orb_id_size_t, Fields> _fields{}; ///< of all topics, when the first one is needed: PX4 has them in one compressed block
 
 	sitl_link::Header _header{};
 	std::vector<uint8_t> _reply{};

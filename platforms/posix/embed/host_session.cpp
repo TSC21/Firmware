@@ -35,7 +35,6 @@
  */
 
 #include "host_session.h"
-#include "../src/px4/common/px4_daemon/pxh.h"
 #include "../src/px4/common/px4_daemon/server.h"
 
 #include <pthread.h>
@@ -128,6 +127,7 @@ void HostSession::open_topic(Reader &message)
 	const Type type = message.type();
 	const uint8_t instance = message.take<uint8_t>();
 	const uint16_t id = message.take<uint16_t>();
+	const uint32_t hash = message.take<uint32_t>();
 	const orb_id_t topic = find_topic(message.take_text(message.size()));
 
 	if (topic == nullptr) {
@@ -138,7 +138,9 @@ void HostSession::open_topic(Reader &message)
 		return;
 	}
 
-	add_fields(topic->o_id);
+	if (hash != topic->message_hash) {
+		add_fields(topic->o_id);
+	}
 
 	if (type == Type::Advertise) {
 		int new_instance = 0;
@@ -154,36 +156,47 @@ void HostSession::open_topic(Reader &message)
 /** As the logger writes them, and those of nested messages too */
 void HostSession::add_fields(orb_id_size_t orb_id)
 {
-	char buffer[2048];
-	uORB::MessageFormatReader reader{buffer, sizeof(buffer)};
-
-	if (!reader.readUntilFormat(orb_id)) {
-		PX4_ERR("no fields for topic %u", orb_id);
-		return;
+	if (_fields.empty()) {
+		read_fields();
 	}
 
-	std::string fields;
-	int field_length = 0;
-
-	while (reader.readNextField(field_length)) {
-		const char *type = orb_get_c_type(static_cast<unsigned char>(buffer[0]));
-		fields += (type != nullptr) ? type : std::string{buffer[0]};
-		fields += buffer + 1;
-		fields += ';';
-	}
-
+	const Fields &fields = _fields[orb_id];
 	const char *name = get_orb_meta(static_cast<ORB_ID>(orb_id))->o_name;
 	Writer writer{_reply};
 	writer.begin(Type::Fields);
 	writer.add(name, strlen(name));
 	writer.add(':');
-	writer.add(fields.data(), fields.size());
+	writer.add(fields.text.data(), fields.text.size());
 	writer.end();
 
-	const auto dependencies = reader.orbIDsDependencies();
-
-	for (const orb_id_size_t nested : dependencies) {
+	for (const orb_id_size_t nested : fields.nested) {
 		add_fields(nested);
+	}
+}
+
+void HostSession::read_fields()
+{
+	using State = uORB::MessageFormatReader::State;
+	char buffer[uORB::orb_untokenized_fields_max_length + 500];
+	uORB::MessageFormatReader reader{buffer, sizeof(buffer)};
+
+	for (State state = reader.readMore(); state != State::Complete && state != State::Failure; state = reader.readMore()) {
+		if (state == State::FormatComplete) {
+			const unsigned length = reader.formatLength();
+			const unsigned rest = reader.moveLeftoverToBufferEnd();
+			const int expanded_length = uORB::MessageFormatReader::expandMessageFormat(buffer, length, sizeof(buffer) - rest);
+			Fields fields{std::string{buffer, static_cast<size_t>(expanded_length)}, {}};
+
+			for (const orb_id_size_t nested : reader.orbIDsDependencies()) {
+				fields.nested.push_back(nested);
+			}
+
+			for (const orb_id_size_t orb_id : reader.orbIDs()) {
+				_fields[orb_id] = fields;
+			}
+
+			reader.clearFormatAndRestoreLeftover();
+		}
 	}
 }
 
@@ -247,12 +260,7 @@ void *HostSession::run_command(void *argument)
 	char *text = nullptr;
 	size_t size = 0;
 	FILE *const output = open_memstream(&text, &size);
-	const pthread_key_t key = px4_daemon::Server::get_pthread_key(); // PX4_INFO and others print to the stream of the thread
-	auto *data = new px4_daemon::Server::CmdThreadSpecificData{output, false};
-	pthread_setspecific(key, data);
-	command.result = px4_daemon::Pxh::process_line(command.line, true);
-	pthread_setspecific(key, nullptr);
-	delete data;
+	command.result = px4_daemon::Server::run_command(command.line, output, false);
 	fclose(output);
 	command.output.assign(text, size);
 	free(text);
