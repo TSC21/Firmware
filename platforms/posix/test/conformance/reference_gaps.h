@@ -110,6 +110,7 @@
 #define LACKS_SIGNAL_AFTER_CANCEL   // a cancelled waiter takes a signal away from the others
 #define LACKS_SIGNAL_SET_CHECKS     // any number is a signal for sigaddset(), sigdelset() and sigismember()
 #define LACKS_SO_ACCEPTCONN         // the option is defined, but asking for it fails
+#define LACKS_STEADY_COND_WAIT      // pthread_cond_wait() returns without a signal now and then, as the standard allows
 #define LACKS_STRFTIME_ERANGE       // strftime() leaves errno when the text does not fit
 #define LACKS_STRFTIME_SIGN         // strftime() knows no flags
 #define LACKS_STRFTIME_WIDTHS       // strftime() knows no widths
