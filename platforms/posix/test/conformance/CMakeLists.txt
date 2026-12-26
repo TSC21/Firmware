@@ -182,12 +182,12 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND PROJECT_NAME STREQUAL "px4_posix_c
 	endif()
 endif()
 
-# What test_libc.cpp loads while it runs, with the ending of PX4's own modules
+# What test_libc.cpp loads while it runs, next to that program and with the ending of PX4's own modules
 add_library(conformance_module MODULE EXCLUDE_FROM_ALL conformance_module.cpp)
 set_target_properties(conformance_module PROPERTIES
 	PREFIX ""
 	SUFFIX ".px4mod"
-	LIBRARY_OUTPUT_DIRECTORY ${PX4_BINARY_DIR}
+	LIBRARY_OUTPUT_DIRECTORY $<TARGET_FILE_DIR:unit-test_libc>
 	WINDOWS_EXPORT_ALL_SYMBOLS ON
 )
 

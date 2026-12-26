@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <set>
@@ -549,17 +550,24 @@ TEST(Environment, VariablesCanBeSetAndRemoved)
 	EXPECT_EQ(unsetenv("CONFORMANCE_Y"), 0);
 }
 
+/** The arguments as main() has them. They stay valid, because getopt() of glibc remembers its place in the last one. */
+static std::vector<char *> argv_of(const std::vector<std::string> &arguments)
+{
+	static std::deque<std::string> kept;
+	std::vector<char *> argv;
+
+	for (const std::string &argument : arguments) {
+		argv.push_back(kept.emplace_back(argument).data());
+	}
+
+	argv.push_back(nullptr);
+	return argv;
+}
+
 TEST(Options, AreReadOneByOne)
 {
-	const auto parse = [](std::vector<std::string> arguments, const char *letters) {
-		std::vector<char *> argv;
-		argv.reserve(arguments.size());
-
-		for (std::string &argument : arguments) {
-			argv.push_back(argument.data());
-		}
-
-		argv.push_back(nullptr);
+	const auto parse = [](const std::vector<std::string> &arguments, const char *letters) {
+		const std::vector<char *> argv = argv_of(arguments);
 		std::string result;
 		int option;
 		optind = 1;
@@ -596,15 +604,8 @@ TEST(Options, CanBeWords)
 	const option words[] {{"name", required_argument, nullptr, 'n'}, {"level", optional_argument, nullptr, 'l'}, {"verbose", no_argument, &flag, 7},
 		{nullptr, 0, nullptr, 0}
 	};
-	const auto parse = [&](std::vector<std::string> arguments) {
-		std::vector<char *> argv;
-		argv.reserve(arguments.size());
-
-		for (std::string &argument : arguments) {
-			argv.push_back(argument.data());
-		}
-
-		argv.push_back(nullptr);
+	const auto parse = [&](const std::vector<std::string> &arguments) {
+		const std::vector<char *> argv = argv_of(arguments);
 		std::string result;
 		int found, position = -1;
 		optind = 1;
@@ -741,11 +742,6 @@ TEST(Library, AModuleCanBeLoaded)
 	// GIVEN: a module next to this program, with the ending that PX4 uses
 	const std::string &program = conformance::program();
 	const std::string path = program.substr(0, program.rfind('/') + 1) + "conformance_module.px4mod";
-
-	if (access(path.c_str(), F_OK) == -1) {
-		GTEST_SKIP() << path << " is missing";
-	}
-
 	void *const module = dlopen(path.c_str(), RTLD_NOW);
 	ASSERT_NE(module, nullptr) << dlerror();
 	const auto answer = reinterpret_cast<int (*)()>(dlsym(module, "conformance_answer"));
