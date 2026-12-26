@@ -3,7 +3,10 @@
  *
  * N autopilots that take off and hover, all of them stepped by one thread.
  *
- *     bench PX4 N SECONDS [together|in-turn]
+ *     bench PX4 N SECONDS [together|in-turn|overlap]
+ *
+ * overlap: the vehicles move while PX4 works, with the motor outputs of the step before. For motors with a delay
+ * of one step or more that is no loss, and the program does not wait for PX4 with nothing to do.
  */
 
 #include <algorithm>
@@ -94,6 +97,7 @@ int main(int argc, char **argv)
 	const int count = argc > 2 ? atoi(argv[2]) : 1;
 	const Time end = std::chrono::seconds(argc > 3 ? atoi(argv[3]) : 20);
 	const bool together = argc < 5 || strcmp(argv[4], "in-turn") != 0;
+	const bool overlap = argc > 4 && strcmp(argv[4], "overlap") == 0;
 	std::deque<Vehicle> vehicles(static_cast<std::size_t>(count));
 	const auto begin = Clock::now();
 
@@ -129,6 +133,10 @@ int main(int argc, char **argv)
 		}
 
 		for (Vehicle &vehicle : vehicles) {
+			if (overlap) { vehicle.body.advance(4ms, vehicle.autopilot.actuators()); }
+		}
+
+		for (Vehicle &vehicle : vehicles) {
 			if (together) {
 				if (const Status status = vehicle.autopilot.finish_step(); !status) { std::printf("%s\n", status.text().c_str()); return 1; }
 			}
@@ -137,7 +145,7 @@ int main(int argc, char **argv)
 		if (time >= warm_up) { step_us.push_back(std::chrono::duration<float, std::micro>(Clock::now() - t).count()); }
 
 		for (Vehicle &vehicle : vehicles) {
-			vehicle.body.advance(4ms, vehicle.autopilot.actuators());
+			if (!overlap) { vehicle.body.advance(4ms, vehicle.autopilot.actuators()); }
 
 			if (!vehicle.ordered && vehicle.autopilot.state().ready_to_arm) {
 				vehicle.autopilot.send(takeoff());
@@ -157,7 +165,7 @@ int main(int argc, char **argv)
 	for (const Vehicle &vehicle : vehicles) { flying += vehicle.body.height() > 3.f; }
 
 	std::printf("N %4d %s: flying %d, start %.0f ms each, one step of all: median %.0f us, 99 %% %.0f us; %.0f vehicle steps/s = %.1f x real time each, "
-		    "CPU %.0f us per vehicle step; for each px4 %.1f MB PSS, %.1f MB private, %.0f threads\n", count, together ? "together" : "in turn ", flying, start_ms,
+		    "CPU %.0f us per vehicle step; for each px4 %.1f MB PSS, %.1f MB private, %.0f threads\n", count, overlap ? "overlap " : together ? "together" : "in turn ", flying, start_ms,
 		    static_cast<double>(step_us[step_us.size() / 2]), static_cast<double>(step_us[step_us.size() * 99 / 100]), steps / wall, steps / wall / count * 0.004,
 		    cpu / steps * 1e6, px4.pss / count, px4.private_memory / count, static_cast<double>(px4.threads) / count);
 	return 0;

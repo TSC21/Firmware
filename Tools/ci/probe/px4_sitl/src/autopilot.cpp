@@ -219,7 +219,8 @@ Status Autopilot::Implementation::launch()
 	process.environment.emplace_back("PX4_SIM_SHELL", "1");
 
 	if (std::getenv("PX4_SITL_ALL_AT_ONCE") == nullptr) {
-		process.environment.emplace_back("PX4_SIM_TURNS", std::to_string(_config.thread_order + 1));
+		const char *order = std::getenv("PX4_SITL_THREAD_ORDER"); // an experiment: 1 is the usual one
+		process.environment.emplace_back("PX4_SIM_TURNS", order ? order : "1");
 	}
 
 	// One IMU, so one estimator. Then the start of ekf2 does not look for more of them during the flight

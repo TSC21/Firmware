@@ -243,13 +243,16 @@ px4_task_t px4_task_spawn_cmd(const char *name, int scheduler, int priority, int
 		return -ENOSPC;
 	}
 
-	rv = turns::create_thread(&taskmap[taskid].pid, &attr, &entry_adapter, (void *) taskdata);
+	// This one waits for the network, in wall time. A real version gives its turn away only while it does so
+	const auto create_thread = strcmp(name, "uxrce_dds_client") == 0 ? pthread_create : turns::create_thread;
+
+	rv = create_thread(&taskmap[taskid].pid, &attr, &entry_adapter, (void *) taskdata);
 
 	if (rv != 0) {
 
 		if (rv == EPERM) {
 			//printf("WARNING: NOT RUNING AS ROOT, UNABLE TO RUN REALTIME THREADS\n");
-			rv = turns::create_thread(&taskmap[taskid].pid, nullptr, &entry_adapter, (void *) taskdata);
+			rv = create_thread(&taskmap[taskid].pid, nullptr, &entry_adapter, (void *) taskdata);
 
 			if (rv != 0) {
 				PX4_ERR("px4_task_spawn_cmd: failed to create thread for %s (%i): %s", name, rv, strerror(rv));

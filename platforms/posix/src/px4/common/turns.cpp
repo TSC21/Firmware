@@ -20,7 +20,8 @@ namespace turns
 const bool enabled = getenv("PX4_SIM_TURNS") != nullptr;
 
 /** 0: the thread that has been ready for the longest time is next. Any other number: another order for each number, which is just as repeatable */
-static uint32_t seed = enabled ? static_cast<uint32_t>(atoi(getenv("PX4_SIM_TURNS")) - 1) : 0;
+static const uint32_t first_seed = enabled ? static_cast<uint32_t>(atoi(getenv("PX4_SIM_TURNS")) - 1) : 0;
+static uint32_t seed = first_seed;
 
 namespace
 {
@@ -30,6 +31,7 @@ struct Thread {
 	~Thread() { pthread_cond_destroy(&condition); }
 
 	const unsigned number; ///< in the order of creation
+	uint32_t name{0};      ///< a hash of its name, the same in every run. 0: has not waited yet
 	pthread_cond_t condition = PTHREAD_COND_INITIALIZER;
 	bool member{false};
 	bool woken{false};
@@ -63,7 +65,12 @@ void next_turn()
 
 			if (seed != 0) {
 				seed = static_cast<uint32_t>(seed * 48271ull % 2147483647ull); // std::minstd_rand
-				next = seed % ready.size();
+
+				// Which one it is must not depend on places in the queue or on the order of creation: some of that is from the boot
+				const auto rank = [](const Thread * thread) { return (seed ^ thread->name) * 2654435761u; };
+				next = static_cast<size_t>(std::min_element(ready.begin(), ready.end(), [&rank](const Thread * a, const Thread * b) {
+					return rank(a) < rank(b);
+				}) - ready.begin());
 			}
 
 			running = ready[next];
@@ -134,6 +141,16 @@ void wake(Thread &thread, bool timed_out)
 /** @return true if the deadline has passed first */
 bool wait(Thread &me)
 {
+	if (me.name == 0) {
+		char name[32] {};
+		pthread_getname_np(pthread_self(), name, sizeof(name));
+		me.name = 2166136261u;
+
+		for (const char *letter = name; *letter != '\0'; letter++) {
+			me.name = (me.name ^ static_cast<uint8_t>(*letter)) * 16777619u;
+		}
+	}
+
 	me.woken = me.timed_out = false;
 	waiting.push_back(&me);
 
@@ -292,6 +309,14 @@ void sleep_until(uint64_t time)
 
 void sleep_in_boot(uint32_t duration)
 {
+	static const bool jitter = getenv("PX4_SIM_BOOT_JITTER") != nullptr; // TEST: a computer on which every boot takes another time
+
+	if (jitter) {
+		static uint32_t state = static_cast<uint32_t>(getpid()) * 7919u + 1u;
+		state = static_cast<uint32_t>(state * 48271ull % 2147483647ull);
+		duration = duration / 4 + state % (duration + 1);
+	}
+
 	timespec end;
 	clock_gettime(CLOCK_REALTIME, &end);
 	const uint64_t nanoseconds = static_cast<uint64_t>(end.tv_nsec) + duration * 1000ull;
@@ -348,6 +373,13 @@ void boot_is_over()
 void time_has_moved(uint64_t time)
 {
 	const Lock lock;
+	static bool time_runs = false;
+
+	if (!time_runs) {
+		time_runs = true;
+		seed = first_seed; // how often the turn has changed in the boot depends on wall time
+	}
+
 	std::vector<Thread *> due;
 
 	for (Thread *thread : waiting) {

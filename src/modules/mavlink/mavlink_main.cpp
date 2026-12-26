@@ -58,6 +58,7 @@
 #include <px4_platform_common/events.h>
 
 #include <uORB/topics/event.h>
+#include <turns.h>
 #include "mavlink_receiver.h"
 #include "mavlink_main.h"
 #include "mavlink_parameters.h"
@@ -1510,7 +1511,7 @@ Mavlink::configure_stream_threadsafe(const char *stream_name, const float rate)
 			// Wall-clock sleep: this is thread synchronization, not
 			// simulation timing. px4_usleep in lockstep mode sleeps in
 			// sim time which can stall startup.
-			usleep(MAIN_LOOP_DELAY / 2);
+			turns::wall_sleep(MAIN_LOOP_DELAY / 2);
 		}
 
 		/* copy stream name */
@@ -1532,7 +1533,7 @@ Mavlink::configure_stream_threadsafe(const char *stream_name, const float rate)
 
 		/* wait for subscription */
 		do {
-			usleep(MAIN_LOOP_DELAY / 2);
+			turns::wall_sleep(MAIN_LOOP_DELAY / 2);
 		} while (_subscribe_to_stream.load() != nullptr);
 
 		delete[] s;

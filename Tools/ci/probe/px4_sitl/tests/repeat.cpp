@@ -6,7 +6,7 @@
  *
  *     repeat PX4 FLIGHTS [SECONDS]
  *
- * Environment: PX4_SITL_ALL_AT_ONCE=1, ORDER=number, SIH=1, LOG=1
+ * Environment: PX4_SITL_ALL_AT_ONCE=1, PX4_SITL_THREAD_ORDER=number, SIH=1 or a name such as SIH=sihsim_airplane, LOG=1, NETWORK=1
  */
 
 #include <algorithm>
@@ -64,10 +64,9 @@ int main(int argc, char **argv)
 	for (int flight = 0; flight < flights; flight++) {
 		Config config;
 		config.px4 = argv[1];
-		config.airframe = sih ? "sihsim_quadx" : "none_iris";
+		config.airframe = !sih ? "none_iris" : std::string{std::getenv("SIH")} == "1" ? "sihsim_quadx" : std::getenv("SIH");
+		config.network = std::getenv("NETWORK") != nullptr;
 		config.parameters = {{"MIS_TAKEOFF_ALT", 5.f}};
-
-		config.thread_order = std::getenv("ORDER") ? atoi(std::getenv("ORDER")) : 0;
 
 		if (std::getenv("LOG") == nullptr) { config.parameters.push_back({"SDLOG_BACKEND", 0}); }
 
