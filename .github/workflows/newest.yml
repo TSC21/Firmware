@@ -1,0 +1,35 @@
+name: The conformance suite on the newest Windows
+# Fork only. A trial of one job, before it goes into compile_windows.yml.
+on:
+  push:
+    branches:
+    - 'ci/flight-*'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  conformance:
+    name: conformance (${{ matrix.system }})
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows-2025, windows-11-arm]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - run: |
+          cmake --version; powershell -Command "(Get-CimInstance Win32_OperatingSystem).Caption + ' ' + (Get-CimInstance Win32_OperatingSystem).BuildNumber + ' ' + (Get-CimInstance Win32_OperatingSystem).OSArchitecture"
+      - name: Run the conformance suite
+        run: |
+          cmake -S platforms/posix/test/conformance -B build/conformance
+          cmake --build build/conformance --config RelWithDebInfo --parallel 4
+          ctest --test-dir build/conformance -C RelWithDebInfo -j 4 --output-on-failure
