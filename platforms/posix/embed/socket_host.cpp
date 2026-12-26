@@ -48,6 +48,10 @@
 
 #include <px4_platform_common/log.h>
 
+#if !defined(MSG_NOSIGNAL)
+#define MSG_NOSIGNAL 0 // px4 ignores SIGPIPE
+#endif
+
 SocketHost::~SocketHost()
 {
 	if (_fd >= 0) {

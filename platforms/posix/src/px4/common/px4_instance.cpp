@@ -58,7 +58,12 @@
 
 #define MODULE_NAME "px4"
 
+#if defined(__APPLE__)
+#include <crt_externs.h>
+#define environ (*_NSGetEnviron()) // a library cannot use the variable
+#elif !defined(environ)
 extern "C" char **environ;
+#endif
 
 static const char *LOCK_FILE_PATH = "/tmp/px4_lock";
 

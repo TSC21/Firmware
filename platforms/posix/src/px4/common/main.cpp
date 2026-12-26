@@ -113,6 +113,10 @@ static void register_sig_handler()
 
 	sigaction(SIGTERM, &sig_int, nullptr);
 	sigaction(SIGPIPE, &sig_pipe, nullptr);
+
+#ifdef __PX4_WINDOWS
+	sigaction(SIGHUP, &sig_int, nullptr); // the console window is closed
+#endif
 }
 
 static void set_cpu_scaling()
@@ -206,8 +210,13 @@ static std::string get_absolute_binary_path(const std::string &argv0)
 		return base;
 	}
 
+#ifdef __PX4_WINDOWS
+	// absolute path that starts with a drive
+	return base;
+#else
 	// relative path
 	return pwd() + "/" + base;
+#endif
 }
 
 /** Run a command in the server that is running, see px4_daemon/client.h */
@@ -384,7 +393,13 @@ if (geteuid() == 0) {   // root user
 #endif // (_POSIX_MEMLOCK > 0) && !ENABLE_LOCKSTEP_SCHEDULER
 }
 
+#ifdef __PX4_SITL_MAIN_OVERRIDE
+int SITL_MAIN(int argc, char **argv);
+
+int SITL_MAIN(int argc, char **argv)
+#else
 int main(int argc, char **argv)
+#endif
 {
 	Px4Instance::Options options;
 	bool is_daemon = false;
@@ -410,6 +425,11 @@ int main(int argc, char **argv)
 	}
 
 	add_default_folders(options, is_number_given);
+
+	if (getenv("PX4_OWN_SHELL") != nullptr) { // study: how long does /bin/sh take
+		options.has_own_shell = true;
+	}
+
 	register_sig_handler();
 	set_cpu_scaling();
 
