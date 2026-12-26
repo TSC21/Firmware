@@ -6,6 +6,7 @@
 #include "flight.hpp"
 #include "scene.hpp"
 
+#include <android/log.h>
 #include <jni.h>
 
 #include <chrono>
@@ -49,7 +50,14 @@ EXPORT(jstring, status)(JNIEnv *env, jclass, jfloatArray numbers)
 	return env->NewStringUTF(state.text.c_str());
 }
 
-EXPORT(void, sceneBegins)(JNIEnv *, jclass) { scene.reset(new Scene); }
+static float seconds_since(std::chrono::steady_clock::time_point before) { return std::chrono::duration<float>(std::chrono::steady_clock::now() - before).count(); }
+
+EXPORT(void, sceneBegins)(JNIEnv *, jclass)
+{
+	const auto begin = std::chrono::steady_clock::now();
+	scene.reset(new Scene);
+	__android_log_print(ANDROID_LOG_INFO, "flight", "scene prepared in %.2f s", seconds_since(begin));
+}
 
 EXPORT(void, sceneChanges)(JNIEnv *, jclass, jint width, jint height) { scene->resize(width, height); }
 
@@ -63,6 +71,8 @@ EXPORT(void, sceneDraws)(JNIEnv *, jclass)
 
 	scene->draw({state.position_ned_m, state.attitude, state.motors, state.in_the_air}, std::chrono::duration<float>(now - before).count());
 	before = now;
+
+	if (seconds_since(now) > 0.2f) { __android_log_print(ANDROID_LOG_INFO, "flight", "a picture took %.2f s", seconds_since(now)); }
 }
 
 /** A tap on the ground sends the vehicle there */

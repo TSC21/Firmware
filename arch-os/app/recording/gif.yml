@@ -33,6 +33,7 @@ jobs:
 
   record:
     needs: px4
+    strategy: {fail-fast: false, matrix: {take: [1, 2, 3]}} # GitHub's machines differ, so there is a best one
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env: {DISPLAY: ':7', SCREEN: 860x1600, FRAME: 24 28 594}
@@ -64,7 +65,6 @@ jobs:
       - if: always()
         run: |
           mkdir -p out/recording; cp *.log out/recording/ 2> /dev/null; cd out/recording; cat log.txt 2> /dev/null | head -40; ls -la
-          [ -f raw.mkv ] && ffmpeg -y -loglevel error -i raw.mkv -vf "fps=12.5,scale=-2:800:flags=lanczos,split[a][b];[a]palettegen=max_colors=160:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" quick.gif; ls -la quick.gif
       - if: always()
         uses: actions/upload-artifact@v7
-        with: {name: recording, retention-days: 3, path: "out/recording\nout/*.apk\nskin"}
+        with: {name: "recording-${{ matrix.take }}", retention-days: 3, path: "out/recording\nout/*.apk\nskin"}

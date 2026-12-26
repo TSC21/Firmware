@@ -80,6 +80,10 @@ class Phone:
         self.width, self.height, self.x, self.y = max(windows, key=lambda w: w[0] * w[1])
         self.scale = self.width / frame_width
         self.display_x, self.display_y = display_x, display_y
+        self.console = True
+        self.rest()
+
+    def rest(self):
         self.pointer = (self.x + self.width * 0.5, self.y + self.height * 0.72)
         run('xdotool', 'mousemove', *map(str, map(round, self.pointer)))
 
@@ -95,9 +99,13 @@ class Phone:
         self.pointer = to
 
     def tap(self, x, y, seconds=0.7):
+        """The pointer of the mouse goes there, and the emulator's console touches the display. Clicks of a virtual mouse sometimes do not arrive"""
         self.move(x, y, seconds)
         time.sleep(0.12)
-        run('xdotool', 'mousedown', '1', 'sleep', '0.09', 'mouseup', '1')
+        if not self.console: return adb(f'input tap {x} {y}')
+        for pressed in ('1', '0'):
+            run('adb', 'emu', 'event', 'mouse', str(x), str(y), '0', pressed)
+            time.sleep(0.09)
 
 
 def log(): return run('adb', 'logcat', '-d', '-s', 'flight')
@@ -137,10 +145,16 @@ picture('home')
 
 
 def rehearse(app, seconds):
+    """Opens the app as a finger does, and asks it where its buttons are"""
     say(f"{os.path.basename(app)}: {run('adb', 'install', '-r', app, timeout=120)}")
     run('adb', 'logcat', '-c')
-    adb('am start -W -n org.px4.sitl.flight/.MainActivity')
-    wait_for('Ready for takeoff')
+    go_home()
+    phone.tap(*home['PX4 SITL'])
+    if not wait_for('Ready for takeoff', 20):
+        say('the console does not touch the display, Android does it')
+        phone.console = False
+        phone.tap(*home['PX4 SITL'])
+        wait_for('Ready for takeoff')
     time.sleep(seconds)
     say('\n'.join(l.split('flight')[-1] for l in log().splitlines() if 'pictures' in l or 'Ready' in l))
     places = {name: (int(x), int(y)) for name, x, y in re.findall(r'button (.+) at (\d+) (\d+)', log())}
@@ -150,16 +164,18 @@ def rehearse(app, seconds):
     return places
 
 
-app = rehearse(app_file, 6)
-say(f'buttons: {app}')
-say(run('sh', '-c', 'top -b -n 1 | head -16'))
-go_home()
-
 phone = Phone(*map(int, os.environ['FRAME'].split()))
 say(f'window {phone.width} x {phone.height} at {phone.x}, {phone.y}, scale {phone.scale:.3f}')
+app = rehearse(app_file, 6)
+say(f'buttons: {app}')
+say(run('sh', '-c', 'grep -m1 "model name" /proc/cpuinfo; top -b -n 1 | head -9'))
+go_home()
+phone.rest()
 picture('before')
 run('adb', 'logcat', '-c')
-grab = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'warning', '-f', 'x11grab', '-draw_mouse', '1', '-framerate', '25', '-video_size', SCREEN, '-i', os.environ['DISPLAY'],
+corner = (phone.x - 14, phone.y - 14)  # a little more than the phone and the tools beside it
+grab = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'warning', '-f', 'x11grab', '-draw_mouse', '1', '-framerate', '25', '-video_size', f'{(phone.width + 96) // 2 * 2}x{(phone.height + 28) // 2 * 2}',
+                         '-i', f"{os.environ['DISPLAY']}+{corner[0]},{corner[1]}",
                          '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '10', '-pix_fmt', 'yuv444p', f'{out}/raw.mkv'], stdin=subprocess.PIPE)
 time.sleep(1.5)
 say('recording')
