@@ -17,6 +17,7 @@
 #include <climits>
 #include <csignal>
 #include <cstring>
+#include <ctime>
 #include <fcntl.h>
 #include <poll.h>
 #include <spawn.h>
@@ -942,15 +943,20 @@ void Interpreter::print(const std::string &text)
 
 bool Interpreter::sleep(double seconds)
 {
-	const std::chrono::duration<double> duration(seconds);
-	const auto start = std::chrono::steady_clock::now();
+	// Not steady_clock: with some versions of GCC for Windows it is the time of day, which can be set
+	const auto now = [] {
+		struct timespec time {};
+		clock_gettime(CLOCK_MONOTONIC, &time);
+		return static_cast<double>(time.tv_sec) + static_cast<double>(time.tv_nsec) * 1e-9;
+	};
+	const double end = now() + seconds;
 
 	while (!_session.has_to_end()) {
-		const std::chrono::duration<double> rest = duration - (std::chrono::steady_clock::now() - start);
+		const double rest = end - now();
 
-		if (rest.count() <= 0) { return true; }
+		if (rest <= 0) { return true; }
 
-		std::this_thread::sleep_for(std::min(rest, std::chrono::duration<double>(0.05)));
+		std::this_thread::sleep_for(std::chrono::duration<double>(std::min(rest, 0.05)));
 	}
 
 	return false;
