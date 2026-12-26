@@ -594,7 +594,11 @@ std::string get_absolute_binary_path(const std::string &argv0)
 int run_startup_script(const std::string &commands_file, const std::string &absolute_binary_path,
 		       int instance)
 {
+#ifdef __PX4_WINDOWS
+	std::string shell_command; // px4 runs the script itself
+#else
 	std::string shell_command("/bin/sh ");
+#endif
 
 	shell_command += commands_file + ' ' + std::to_string(instance);
 
