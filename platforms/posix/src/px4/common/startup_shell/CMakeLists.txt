@@ -1,8 +1,8 @@
 # Copyright (c) 2026 PX4 Development Team. All rights reserved.
 # SPDX-License-Identifier: BSD-3-Clause
 
-# The shell for px4.exe, which cannot use /bin/sh. It does not depend on the rest of PX4. On Linux and macOS, px4 runs its
-# startup scripts with /bin/sh.
+# The shell for px4.exe and for PX4 as a library, which cannot use /bin/sh. It does not depend on the rest of PX4. On Linux
+# and macOS, px4 itself runs its startup scripts with /bin/sh.
 add_library(px4_startup_shell STATIC
 	arithmetic.cpp
 	builtins.cpp

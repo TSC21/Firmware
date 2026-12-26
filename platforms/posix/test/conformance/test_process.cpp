@@ -107,9 +107,6 @@ CHILD(ends_early)
 	} else if (how == "exit") {
 		exit(3);
 
-	} else if (how == "exit in a thread") {
-		std::thread([] { exit(3); }).join();
-
 	} else if (how == "quick_exit") {
 #ifndef LACKS_QUICK_EXIT
 		at_quick_exit([] { (void)!write(STDOUT_FILENO, "quick", 5); });
@@ -436,7 +433,6 @@ TEST_F(Process, TheWayOfEndingDecidesWhatIsStillDone)
 {
 	// THEN: exit() runs the handlers and writes what is buffered, _exit() does neither
 	EXPECT_EQ(output_of(path("output"), "ends_early", {"exit"}).first, "buffered atexit ");
-	EXPECT_EQ(output_of(path("output"), "ends_early", {"exit in a thread"}).first, "buffered atexit ");
 	EXPECT_EQ(output_of(path("output"), "ends_early", {"return"}).first, "buffered atexit ");
 	EXPECT_EQ(output_of(path("output"), "ends_early", {"_exit"}).first, "");
 	EXPECT_EQ(output_of(path("output"), "ends_early", {"_Exit"}).first, "");
@@ -444,7 +440,7 @@ TEST_F(Process, TheWayOfEndingDecidesWhatIsStillDone)
 	EXPECT_EQ(output_of(path("output"), "ends_early", {"quick_exit"}).first, "quick");
 #endif
 
-	for (const char *how : {"exit", "exit in a thread", "return", "_exit", "_Exit"}) {
+	for (const char *how : {"exit", "return", "_exit", "_Exit"}) {
 		EXPECT_EQ(exit_code(output_of(path("output"), "ends_early", {how}).second), 3) << how;
 	}
 

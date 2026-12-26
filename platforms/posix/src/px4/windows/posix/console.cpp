@@ -21,6 +21,8 @@
 #include "path.h"
 #include "terminal.h"
 
+#include <px4_posix/host.h>
+
 #include <fcntl.h>
 #include <limits.h>
 #include <signal.h>
@@ -40,6 +42,12 @@ namespace px4_posix
 
 namespace
 {
+
+/** False if the console belongs to a program that uses PX4 as a library. */
+bool is_ours()
+{
+	return px4_posix_get_host() == nullptr;
+}
 
 /** The console of this process. All its descriptors share the attributes and the input. */
 class ConsoleDevice
@@ -161,10 +169,14 @@ int ConsoleDevice::prepare_output()
 	GetConsoleMode(output, &_first_output_mode);
 
 	_output = output;
-	_first_code_page = GetConsoleOutputCP();
-	SetConsoleMode(output, _first_output_mode | ENABLE_PROCESSED_OUTPUT | ENABLE_WRAP_AT_EOL_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
-	SetConsoleOutputCP(CP_UTF8); // for text that std::cout writes without the layer
-	atexit(restore);
+
+	if (is_ours()) {
+		_first_code_page = GetConsoleOutputCP();
+		SetConsoleMode(output, _first_output_mode | ENABLE_PROCESSED_OUTPUT | ENABLE_WRAP_AT_EOL_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+		SetConsoleOutputCP(CP_UTF8); // for text that std::cout writes without the layer
+		atexit(restore);
+	}
+
 	return 0;
 }
 
@@ -186,7 +198,11 @@ int ConsoleDevice::prepare_input()
 
 	_input = input;
 	set_input_mode();
-	atexit(restore);
+
+	if (is_ours()) {
+		atexit(restore);
+	}
+
 	return 0;
 }
 
@@ -197,7 +213,10 @@ void ConsoleDevice::set_input_mode()
 
 	// With ENABLE_PROCESSED_INPUT, Ctrl+C is a signal at once, also while no thread reads
 	const bool ctrl_c = (_attributes.c_lflag & ISIG) && _attributes.c_cc[VINTR] == 3;
-	SetConsoleMode(_input, (_first_input_mode & ~OWN) | (ctrl_c ? ENABLE_PROCESSED_INPUT : 0));
+
+	if (is_ours()) {
+		SetConsoleMode(_input, (_first_input_mode & ~OWN) | (ctrl_c ? ENABLE_PROCESSED_INPUT : 0));
+	}
 }
 
 struct termios ConsoleDevice::attributes()
@@ -236,7 +255,7 @@ int ConsoleDevice::set_attributes(const struct termios &attributes)
 	const bool translates = (_attributes.c_oflag & (OPOST | ONLCR)) == (OPOST | ONLCR);
 	DWORD mode;
 
-	if (GetConsoleMode(_output, &mode)) {
+	if (is_ours() && GetConsoleMode(_output, &mode)) {
 		SetConsoleMode(_output, translates ? mode & ~DISABLE_NEWLINE_AUTO_RETURN : mode | DISABLE_NEWLINE_AUTO_RETURN);
 	}
 

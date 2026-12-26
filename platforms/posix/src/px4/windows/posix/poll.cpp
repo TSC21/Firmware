@@ -197,6 +197,12 @@ HANDLE event_in(DWORD slot)
 
 HANDLE this_threads_event() { return event_in(operation_event_slot()); }
 
+void free_events()
+{
+	FlsFree(event_slot());
+	FlsFree(operation_event_slot());
+}
+
 void operation_started(Waiter &waiter, BOOL result)
 {
 	if (result || GetLastError() != ERROR_IO_PENDING) {

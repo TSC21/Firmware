@@ -32,10 +32,7 @@
 #include <windows.h>
 
 using conformance::Blocked;
-using conformance::exit_code;
 using conformance::set_of;
-using conformance::spawn;
-using conformance::status_of_child;
 using conformance::Thread;
 using conformance::wine_version;
 
@@ -66,19 +63,6 @@ DWORD windows_exit_code(const std::string &child, const std::string &arguments, 
 }
 
 constexpr DWORD exit_code_of(int signal) { return 0xE0535000u | static_cast<DWORD>(signal); }
-
-void (*last_function)();
-
-/**
- * Runs a function in the last thread of the process, when Windows has stopped all others.
- *
- * At this point Windows calls the layer as well, for the end of that thread.
- */
-void run_at_the_very_end(void (*function)())
-{
-	last_function = function;
-	EXPECT_TRUE(FlsSetValue(FlsAlloc([](void *) { last_function(); }), &last_function));
-}
 
 } // namespace
 
@@ -143,97 +127,6 @@ TEST(WindowsThread, AThreadOfWindowsCanUseTheLayer)
 	}
 
 	EXPECT_EQ(pthread_key_delete(key), 0);
-}
-
-CHILD(ends_with_busy_threads)
-{
-	// GIVEN: threads that Windows stops at any point of their work with shared objects
-	static pthread_mutex_t mutexes[4];
-	static pthread_cond_t condition;
-	static sem_t semaphore;
-	static pthread_t one;
-	static std::atomic<bool> begin{false};
-	EXPECT_EQ(pthread_cond_init(&condition, nullptr), 0);
-	EXPECT_EQ(sem_init(&semaphore, 0, 0), 0);
-
-	for (pthread_mutex_t &mutex : mutexes) {
-		EXPECT_EQ(pthread_mutex_init(&mutex, nullptr), 0);
-	}
-
-	for (int i = 0; i < 6; i++) {
-		EXPECT_EQ(pthread_create(&one, nullptr, [](void *argument) {
-			while (!begin) { pause_ms(1); }
-
-			unsigned int k = 0;
-
-			while (!argument) {
-				pthread_mutex_t &mutex = mutexes[k % 4];
-				pthread_mutex_lock(&mutex);
-				timespec soon;
-				clock_gettime(CLOCK_REALTIME, &soon);
-				k % 16 ? pthread_cond_broadcast(&condition) : pthread_cond_timedwait(&condition, &mutex, &soon);
-				pthread_mutex_unlock(&mutex);
-				k % 2 ? sem_post(&semaphore) : sem_trywait(&semaphore);
-				k++;
-			}
-
-			return argument;
-		}, nullptr), 0);
-		// These hold a lock of the layer nearly all the time
-		EXPECT_EQ(pthread_create(&one, nullptr, [](void *argument) {
-			while (!begin) { pause_ms(1); }
-
-			while (!argument) { pthread_kill(pthread_self(), 0); }
-
-			return argument;
-		}, nullptr), 0);
-	}
-
-	// THEN: whatever they have left behind, calls that do not have to wait for another thread come back
-	run_at_the_very_end([] {
-		static pthread_mutex_t own = PTHREAD_MUTEX_INITIALIZER;
-		const timespec time{0, 1000000};
-		pthread_mutex_lock(&own);
-		pthread_mutex_unlock(&own);
-		pthread_mutex_trylock(&mutexes[0]);
-		pthread_cond_broadcast(&condition);
-		sem_post(&semaphore);
-		pthread_cancel(one);
-		nanosleep(&time, nullptr);
-	});
-	begin = true;
-	pause_ms(20);
-	exit(7);
-}
-
-CHILD(waits_for_a_stopped_thread)
-{
-	static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
-	static sem_t locked;
-	pthread_t thread;
-	EXPECT_EQ(sem_init(&locked, 0, 0), 0);
-	EXPECT_EQ(pthread_create(&thread, nullptr, [](void *argument) {
-		pthread_mutex_lock(&mutex);
-		sem_post(&locked);
-		pause();
-		return argument;
-	}, nullptr), 0);
-	EXPECT_EQ(sem_wait(&locked), 0);
-	run_at_the_very_end([] { pthread_mutex_lock(&mutex); });
-	exit(7);
-}
-
-TEST(WindowsThread, TheLastOneIsNotHeldUpByThoseThatWindowsHasStopped)
-{
-	// THEN: a process ends, whatever its threads were doing
-	for (int i = 0; i < 5; i++) {
-		EXPECT_EQ(exit_code(status_of_child(spawn("ends_with_busy_threads"))), 7);
-	}
-
-	// THEN: a wait for something that only a stopped thread could do ends the process, instead of lasting for ever
-	const int status = status_of_child(spawn("waits_for_a_stopped_thread"));
-	EXPECT_TRUE(WIFSIGNALED(status));
-	EXPECT_EQ(WTERMSIG(status), SIGABRT);
 }
 
 TEST(WindowsThread, LocksHaveLimits)

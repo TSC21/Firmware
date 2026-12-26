@@ -22,10 +22,15 @@
 #include <unistd.h>
 
 #include <io.h>
+#include <stdlib.h>
 #include <winternl.h>
 
 #include <algorithm>
 #include <bitset>
+
+#if defined(__MINGW32__) && defined(_UCRT) // mingw-w64 has it in the import library only
+extern "C" _invalid_parameter_handler __cdecl _set_thread_local_invalid_parameter_handler(_invalid_parameter_handler);
+#endif
 
 namespace px4_posix
 {
@@ -44,12 +49,17 @@ class Table
 public:
 	static constexpr int SIZE = 8192; // the runtime has no more numbers
 
+	/** The number of a descriptor in the runtime: another one for 0, 1 and 2 if those belong to a host. */
+	static int number(int fd) { return fd >= 0 && fd <= 2 && _standard[fd] != 0 ? _standard[fd] : fd; }
+
+	static void replace_standard(int fd, Object *object) { _standard[fd] = install(object, true, 3); }
 	static Reference<Object> find(int fd);
 	static int install(Object *object, bool close_on_exec, int lowest);
 	static int duplicate(int fd, bool close_on_exec, int lowest);
 	static int duplicate_to(int fd, int wanted, bool close_on_exec);
 	static int close(int fd);
 	static void forget(int fd);
+	static void release();
 
 	static bool close_on_exec(int fd);
 	static void set_close_on_exec(int fd, bool value);
@@ -70,16 +80,60 @@ private:
 
 	// Constant from the start, so that constructors of global objects can use descriptors
 	static Entry _entries[SIZE];
+	static int _standard[3]; ///< see number(), 0 without a host
 	static SRWLOCK _lock;
 	static CONDITION_VARIABLE _claim_ended;
 };
 
 Table::Entry Table::_entries[Table::SIZE];
+int Table::_standard[3];
 SRWLOCK Table::_lock = SRWLOCK_INIT;
 CONDITION_VARIABLE Table::_claim_ended = CONDITION_VARIABLE_INIT;
 
 namespace
 {
+
+#if defined(_MSC_VER) || defined(_UCRT)
+
+void ignore_invalid_parameter(const wchar_t *, const wchar_t *, const wchar_t *, unsigned int, uintptr_t)
+{
+}
+
+/**
+ * While one of these exists, the calling thread can call the runtime with a number that is closed. With
+ * its default settings the Universal C Runtime ends the program for that. That setting belongs to the
+ * whole process, and PX4 can run as a library inside of a simulator.
+ */
+class Quiet
+{
+public:
+	Quiet() : _previous(_set_thread_local_invalid_parameter_handler(ignore_invalid_parameter)) {}
+	~Quiet() { _set_thread_local_invalid_parameter_handler(_previous); }
+
+private:
+	const _invalid_parameter_handler _previous;
+};
+
+#else
+
+struct Quiet { // msvcrt.dll only returns the error
+	~Quiet() {}
+};
+
+#endif
+
+/** What the runtime has in the slot of a descriptor, -1 if it is closed. */
+intptr_t slot_of(int fd)
+{
+	const Quiet quiet;
+	return _get_osfhandle(fd);
+}
+
+int close_slot(int fd)
+{
+	const Quiet quiet;
+	return _close(fd);
+}
 
 /** O_RDONLY, O_WRONLY or O_RDWR for a handle that the layer has not opened. */
 int access_mode(HANDLE handle)
@@ -162,7 +216,7 @@ Reference<Object> Table::find(int fd)
 		const Entry &entry = _entries[fd];
 
 		// While dup2() replaces a slot, the number refers to its previous object
-		if (entry.object && (entry.claimed || entry.slot == _get_osfhandle(fd))) {
+		if (entry.object && (entry.claimed || entry.slot == slot_of(fd))) {
 			object = entry.object->reference();
 		}
 	}
@@ -176,7 +230,7 @@ Reference<Object> Table::adopt(int fd)
 
 	// No other thread may close the number while the handle is duplicated: Windows soon uses its value again
 	claim(fd);
-	const intptr_t slot = _get_osfhandle(fd);
+	const intptr_t slot = slot_of(fd);
 	Reference<Object> known;
 	{
 		const SharedLockGuard guard(_lock);
@@ -349,7 +403,7 @@ int Table::close(int fd)
 		object = std::exchange(_entries[fd].object, nullptr); // from here on the number is closed for other threads
 	}
 
-	const int result = _close(fd); // fails if the number is not open
+	const int result = close_slot(fd); // fails if the number is not open
 	publish(fd, nullptr, false);
 
 	if (object) {
@@ -364,6 +418,22 @@ void Table::forget(int fd)
 	if (fd >= 0 && fd < SIZE) {
 		claim(fd);
 		publish(fd, nullptr, false);
+	}
+}
+
+void Table::release()
+{
+	for (int fd = 0; fd < SIZE; ++fd) {
+		if (!_entries[fd].object) {
+			continue;
+		}
+
+		if (fd <= 2) {
+			forget(fd); // the streams of the host
+
+		} else {
+			close(fd);
+		}
 	}
 }
 
@@ -421,7 +491,12 @@ void Object::leave_descriptor()
 
 Reference<Object> find(int fd)
 {
-	return Table::find(fd);
+	return Table::find(Table::number(fd));
+}
+
+void replace_standard_descriptor(int fd, Object *object)
+{
+	Table::replace_standard(fd, object);
 }
 
 int install(Object *object, int flags)
@@ -456,7 +531,7 @@ void discard(Object *object)
 
 bool is_inherited(int fd)
 {
-	return find(fd) && !Table::close_on_exec(fd);
+	return find(fd) && !Table::close_on_exec(Table::number(fd));
 }
 
 namespace
@@ -527,17 +602,24 @@ using namespace px4_posix;
 int px4_posix_close(int fd)
 {
 	pthread_testcancel();
-	return Table::close(fd);
+	return Table::close(Table::number(fd));
+}
+
+void px4_posix_release(void)
+{
+	Table::release();
+	end_winsock();
+	free_events();
 }
 
 int px4_posix_dup(int fd)
 {
-	return Table::duplicate(fd, false, 0);
+	return Table::duplicate(Table::number(fd), false, 0);
 }
 
 int px4_posix_dup2(int fd, int wanted)
 {
-	return Table::duplicate_to(fd, wanted, false);
+	return Table::duplicate_to(Table::number(fd), Table::number(wanted), false) < 0 ? -1 : wanted;
 }
 
 int px4_posix_dup3(int fd, int wanted, int flags)
@@ -546,11 +628,12 @@ int px4_posix_dup3(int fd, int wanted, int flags)
 		return fail(EINVAL);
 	}
 
-	return Table::duplicate_to(fd, wanted, flags & O_CLOEXEC);
+	return Table::duplicate_to(Table::number(fd), Table::number(wanted), flags & O_CLOEXEC) < 0 ? -1 : wanted;
 }
 
 int px4_posix_fcntl(int fd, int command, int argument)
 {
+	fd = Table::number(fd);
 	const Reference<Object> object = find(fd);
 
 	if (!object) {

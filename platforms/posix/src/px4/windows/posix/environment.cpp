@@ -25,6 +25,7 @@
 #include "lock.h"
 
 #include <px4_posix/files.h>
+#include <px4_posix/host.h>
 
 #include <ctype.h>
 #include <stdlib.h>
@@ -139,12 +140,14 @@ bool mirror(const char *name, const char *value)
 		return false; // with errno EILSEQ
 	}
 
-	// The runtime removes a variable with an empty value, also for Windows. That is why it comes first
-	_wputenv_s(wide_name.c_str(), wide_value.c_str());
+	if (px4_posix_get_host() == nullptr) {
+		// The runtime removes a variable with an empty value, also for Windows. That is why it comes first
+		_wputenv_s(wide_name.c_str(), wide_value.c_str());
 
-	if (!SetEnvironmentVariableW(wide_name.c_str(), value != nullptr ? wide_value.c_str() : nullptr) && value != nullptr) {
-		errno = ENOMEM;
-		return false;
+		if (!SetEnvironmentVariableW(wide_name.c_str(), value != nullptr ? wide_value.c_str() : nullptr) && value != nullptr) {
+			errno = ENOMEM;
+			return false;
+		}
 	}
 
 	return true;

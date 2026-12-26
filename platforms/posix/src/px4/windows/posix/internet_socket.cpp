@@ -825,6 +825,13 @@ void start_winsock()
 	}
 }
 
+void end_winsock()
+{
+	if (winsock_runs.exchange(false)) {
+		WSACleanup();
+	}
+}
+
 void stop_internet_sockets() { InternetSocket::stop_all(); }
 
 Socket *create_internet_socket(int domain, int type, int protocol, int open_flags)

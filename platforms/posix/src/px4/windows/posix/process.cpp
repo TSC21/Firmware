@@ -293,7 +293,7 @@ int start(Program &program, char *const variables[], Descriptors &descriptors, c
 		return errno_from_windows(GetLastError());
 	}
 
-	// Without a console here, for example in a service, a child would open a window for its own.
+	// Without a console here, for example in a graphical host, a child would open a window for its own.
 	// Wine then opens a stream that the child has to find closed, and shows no window anyway
 	const bool hides_window = GetConsoleWindow() == nullptr && !is_wine();
 	const DWORD flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | (hides_window ? CREATE_NO_WINDOW : 0);

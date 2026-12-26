@@ -33,6 +33,7 @@
 // that nothing defines
 #define aligned_alloc  px4_runtime_aligned_alloc
 #define at_quick_exit  px4_runtime_at_quick_exit
+#define exit           px4_runtime_exit
 #define free           px4_runtime_free
 #define getenv         px4_runtime_getenv
 #define getsubopt      px4_runtime_getsubopt
@@ -73,6 +74,7 @@
 
 #undef aligned_alloc
 #undef at_quick_exit
+#undef exit
 #undef free
 #undef getenv
 #undef getsubopt
@@ -111,6 +113,7 @@ PX4_POSIX_C_BEGIN
 
 void *px4_posix_aligned_alloc(size_t alignment, size_t size);
 int px4_posix_at_quick_exit(void (*function)(void));
+PX4_POSIX_NO_RETURN void px4_posix_exit(int status);
 void px4_posix_free(void *memory);
 char *px4_posix_getenv(const char *name);
 int px4_posix_getsubopt(char **options, char *const tokens[], char **value);
@@ -139,6 +142,7 @@ PX4_POSIX_NO_RETURN PX4_POSIX_INLINE void abort(void) { px4_posix_abort(); }
 
 PX4_POSIX_INLINE void *aligned_alloc(size_t alignment, size_t size) { return px4_posix_aligned_alloc(alignment, size); }
 PX4_POSIX_INLINE int at_quick_exit(void (*function)(void)) { return px4_posix_at_quick_exit(function); }
+PX4_POSIX_NO_RETURN PX4_POSIX_INLINE void exit(int status) { px4_posix_exit(status); }
 PX4_POSIX_INLINE void free(void *memory) { px4_posix_free(memory); }
 PX4_POSIX_INLINE char *getenv(const char *name) { return px4_posix_getenv(name); }
 
