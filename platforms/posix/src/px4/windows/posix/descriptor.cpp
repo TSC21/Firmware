@@ -161,7 +161,8 @@ Reference<Object> Table::find(int fd)
 		const SharedLockGuard guard(_lock);
 		const Entry &entry = _entries[fd];
 
-		// While dup2() replaces a slot, the number refers to its previous object
+		// While dup2() replaces a slot, the number refers to its previous object. For a number that is closed the
+		// runtime returns -1. It does not end the program, because start_up() has told it so
 		if (entry.object && (entry.claimed || entry.slot == _get_osfhandle(fd))) {
 			object = entry.object->reference();
 		}

@@ -160,7 +160,6 @@ In _bash_ and at the `pxh>` prompt, write paths with `/` instead of `\`.
 
 - [Zenoh](../middleware/zenoh.md) and [SIH terrain](../sim_sih/index.md#terrain) are not included.
 - Only one program at a time can use a serial port, such as `COM3`.
-- You cannot build PX4 if your user name has letters that the language of your Windows does not cover, such as `Ł` on an English Windows.
 
 ## Next Steps
 
@@ -175,7 +174,7 @@ Once you have finished setting up the command-line toolchain:
 PX4 is built with GCC by default, and most developers do not need another compiler.
 Use Visual C++ (`msvc`) or Clang (`clang`) if you want to [debug PX4](../debug/simulation_debugging.md#windows) with _Visual Studio_.
 
-1. Install _Visual Studio 2022_ or its _Build Tools_, with the workload **Desktop development with C++** (this needs administrator rights).
+1. Install _Visual Studio 2022_ or _2026_, or their _Build Tools_, with the workload **Desktop development with C++** (this needs administrator rights).
 2. Enter the PX4 environment with the name of the compiler, and then build PX4 as before:
 
    ```powershell
