@@ -1,11 +1,20 @@
-/** The bridge between MainActivity and the native code */
+/**
+ * @file jni.cpp
+ *
+ * The bridge from MainActivity to the flight and to its picture. What belongs to the scene is called from the thread that draws.
+ */
 #include "flight.hpp"
+#include "scene.hpp"
 
 #include <jni.h>
+
+#include <chrono>
 #include <cstdlib>
 #include <memory>
+#include <string>
 
 static std::unique_ptr<Flight> flight;
+static std::unique_ptr<Scene> scene;
 
 static std::string text(JNIEnv *env, jstring from)
 {
@@ -19,24 +28,48 @@ static std::string text(JNIEnv *env, jstring from)
 
 EXPORT(void, start)(JNIEnv *env, jclass, jstring px4, jstring etc, jstring folder, jstring bin)
 {
-	setenv("PATH", (text(env, bin) + ":/system/bin").c_str(), 1); // the startup script reads px4-alias.sh from there
+	setenv("PATH", (text(env, bin) + ":/system/bin").c_str(), 1); // PX4's startup script reads px4-alias.sh from there
 	flight.reset(new Flight(text(env, px4), text(env, etc), text(env, folder)));
 }
 
 EXPORT(void, stop)(JNIEnv *, jclass) { flight.reset(); }
+
 EXPORT(void, takeOff)(JNIEnv *, jclass) { flight->take_off(); }
+
 EXPORT(void, land)(JNIEnv *, jclass) { flight->land(); }
-EXPORT(void, goTo)(JNIEnv *, jclass, jfloat north_m, jfloat east_m) { flight->go_to(north_m, east_m); }
-EXPORT(jstring, text)(JNIEnv *env, jclass) { return env->NewStringUTF(flight ? flight->state().text.c_str() : ""); }
 
-/** north, east, down, w, x, y, z, four motors, height, time, pace, can take off, in the air */
-EXPORT(void, state)(JNIEnv *env, jclass, jfloatArray to)
+/** What PX4 says, for people. numbers: height in m, simulated time in s, time until ready in s, can take off, in the air, can fly to a point */
+EXPORT(jstring, status)(JNIEnv *env, jclass, jfloatArray numbers)
 {
-	if (!flight) { return; }
+	const Flight::State state = flight ? flight->state() : Flight::State{};
+	const float values[6] {state.height_m, state.simulated_s, state.boot_s, state.can_take_off ? 1.f : 0.f, state.in_the_air ? 1.f : 0.f, state.can_go ? 1.f : 0.f};
+	env->SetFloatArrayRegion(numbers, 0, 6, values);
+	return env->NewStringUTF(state.text.c_str());
+}
 
-	const Flight::State s = flight->state();
-	const float values[16] {s.position_ned_m[0], s.position_ned_m[1], s.position_ned_m[2], s.attitude[0], s.attitude[1], s.attitude[2], s.attitude[3],
-				s.motors[0], s.motors[1], s.motors[2], s.motors[3], s.height_m, s.simulated_s, s.pace, s.can_take_off ? 1.f : 0.f, s.in_the_air ? 1.f : 0.f
-			       };
-	env->SetFloatArrayRegion(to, 0, 16, values);
+EXPORT(void, sceneBegins)(JNIEnv *, jclass) { scene.reset(new Scene); }
+
+EXPORT(void, sceneChanges)(JNIEnv *, jclass, jint width, jint height) { scene->resize(width, height); }
+
+EXPORT(void, sceneDraws)(JNIEnv *, jclass)
+{
+	static auto before = std::chrono::steady_clock::now();
+	const auto now = std::chrono::steady_clock::now();
+	const Flight::State state = flight ? flight->state() : Flight::State{};
+
+	if (!state.in_the_air) { scene->hide_target(); } // it stays until the vehicle stands on it
+
+	scene->draw({state.position_ned_m, state.attitude, state.motors, state.in_the_air}, std::chrono::duration<float>(now - before).count());
+	before = now;
+}
+
+/** A tap on the ground sends the vehicle there */
+EXPORT(void, sceneTapped)(JNIEnv *, jclass, jfloat x, jfloat y)
+{
+	float north_m, east_m;
+
+	if (flight && flight->state().can_go && scene->ground_at(x, y, north_m, east_m)) {
+		flight->go_to(north_m, east_m);
+		scene->show_target(north_m, east_m);
+	}
 }

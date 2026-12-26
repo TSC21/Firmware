@@ -25,6 +25,7 @@ public:
 		std::string text{"Starting PX4"};                    ///< for people: how far PX4 is, or its flight mode
 		bool can_take_off{false};
 		bool in_the_air{false};
+		bool can_go{false};                                  ///< go_to() has an effect: PX4 holds its place in the air
 	};
 
 	/** px4 is the program in the app's package, etc its folder of scripts, folder a place to write. Returns at once. */

@@ -47,7 +47,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb openbox xdotool ffmpeg x11-utils x11-xserver-utils picom python3-pil libxcb-cursor0 libxcb-xinerama0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxkbcommon-x11-0 libnss3 libpulse0 libsm6 libxkbfile1 > /dev/null
+          sudo apt-get install -y -qq xvfb openbox xdotool ffmpeg x11-utils x11-xserver-utils picom hsetroot python3-pil libxcb-cursor0 libxcb-xinerama0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxkbcommon-x11-0 libnss3 libpulse0 libsm6 libxkbfile1 > /dev/null
           S=$ANDROID_HOME; I="system-images;android-35;default;x86_64"; yes 2> /dev/null | $S/cmdline-tools/latest/bin/sdkmanager --install platform-tools emulator "$I" > sdk.log 2>&1; $S/emulator/emulator -version | head -1
           export ANDROID_AVD_HOME=$HOME/.android/avd ANDROID_SDK_ROOT=$S; mkdir -p $ANDROID_AVD_HOME; echo no | $S/cmdline-tools/latest/bin/avdmanager create avd -f -n phone -k "$I" | tail -1
           python3 arch-os/app/recording/frame.py 720 $PWD/skin; C=$ANDROID_AVD_HOME/phone.avd
@@ -55,12 +55,13 @@ jobs:
           printf '%s\n' hw.lcd.width=720 hw.lcd.height=1600 hw.lcd.density=280 skin.name=skin skin.path=$PWD/skin showDeviceFrame=yes hw.ramSize=4096 hw.cpu.ncore=4 hw.keyboard=yes hw.mainKeys=no disk.dataPartition.size=2G >> $C/config.ini
           printf '%s\n' 'window.x = 20' 'window.y = 20' 'window.scale = 1.0' > $C/emulator-user.ini
           nohup Xvfb $DISPLAY -screen 0 ${SCREEN}x24 -dpi 96 > xvfb.log 2>&1 &
-          sleep 2; xsetroot -solid '#e9eef3' -cursor_name left_ptr; nohup openbox > openbox.log 2>&1 & sleep 1; nohup picom --backend xrender > picom.log 2>&1 &
+          sleep 2; hsetroot -solid '#e9eef3'; xsetroot -cursor_name left_ptr; nohup openbox > openbox.log 2>&1 &
+          sleep 1; nohup picom --backend xrender > picom.log 2>&1 &
           nohup $ANDROID_HOME/emulator/emulator -avd phone -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect > emulator.log 2>&1 &
           export PATH=$ANDROID_HOME/platform-tools:$PATH; adb start-server > /dev/null 2>&1
           for i in $(seq 120); do [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done; echo "booted after $((i * 2)) s"; tail -5 emulator.log
       - name: Record
-        run: PATH=$ANDROID_HOME/platform-tools:$PATH timeout 400 python3 arch-os/app/recording/record.py out/flight.apk out/recording
+        run: PATH=$ANDROID_HOME/platform-tools:$PATH timeout 400 python3 arch-os/app/recording/record.py out/flight.apk out/wallpaper.apk out/recording
       - if: always()
         run: |
           mkdir -p out/recording; cp *.log out/recording/ 2> /dev/null; cd out/recording; cat log.txt 2> /dev/null | head -40; ls -la

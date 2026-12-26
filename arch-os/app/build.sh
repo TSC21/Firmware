@@ -13,3 +13,7 @@ javac -nowarn -Xlint:-options -source 17 -target 17 -cp $J -d classes $(find $A/
 $BT/aapt2 compile --dir $A/res -o res.zip; $BT/aapt2 link -o app.apk --manifest $A/AndroidManifest.xml -I $J -A assets res.zip; zip -q -r app.apk classes.dex lib; $BT/zipalign -f -p 4 app.apk aligned.apk
 [ -f ../key.jks ] || keytool -genkeypair -keystore ../key.jks -storepass flight -keypass flight -alias k -keyalg RSA -validity 1000 -dname CN=test 2> /dev/null
 $BT/apksigner sign --ks ../key.jks --ks-pass pass:flight --out $O/flight.apk aligned.apk; ls -la $O/flight.apk
+
+# For the recording: a picture for the home screen
+W=$A/recording/wallpaper; mkdir -p $O/wallpaper/classes; cd $O/wallpaper; javac -nowarn -Xlint:-options -source 17 -target 17 -cp $J -d classes $W/Wallpaper.java; $BT/d8 --release --lib $J --min-api 34 --output . $(find classes -name '*.class')
+$BT/aapt2 link -o w.apk --manifest $W/AndroidManifest.xml -I $J; zip -q w.apk classes.dex; $BT/zipalign -f 4 w.apk aligned.apk; $BT/apksigner sign --ks ../key.jks --ks-pass pass:flight --out $O/wallpaper.apk aligned.apk

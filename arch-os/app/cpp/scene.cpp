@@ -18,11 +18,10 @@ namespace
 constexpr float PI = 3.14159265f;
 constexpr float MOTOR[4][2] {{0.15f, 0.25f}, {-0.15f, -0.19f}, {0.15f, -0.25f}, {-0.15f, 0.19f}}; // forward, right
 constexpr float ROTOR_UP = 0.064f, ROTOR_RADIUS = 0.127f, FOOT_DOWN = 0.13f;
-constexpr float SUN[3] {0.25f, 0.93f, 0.27f}; // to it
+constexpr float SHADOW_X = 0.05f, SHADOW_Z = 0.03f; // how far the shadow goes aside for each metre of height
 
 constexpr const char *COMMON = R"(#version 300 es
 precision highp float;
-const vec3 SUN = vec3(0.25, 0.93, 0.27);
 const vec3 ZENITH = vec3(0.560, 0.705, 0.815);
 const vec3 HORIZON = vec3(0.945, 0.935, 0.900);
 const vec3 HAZE = vec3(0.848, 0.880, 0.892);
@@ -439,17 +438,18 @@ bool Scene::ground_at(float x, float y, float &north_m, float &east_m) const
 	return true;
 }
 
-/** The camera stays south of the vehicle and glides after it. On the ground it comes nearer */
+/** The camera stays south of the vehicle and glides after it. It keeps the target in the picture, and comes nearer on the ground */
 void Scene::follow(const Vehicle &vehicle, float seconds)
 {
 	const std::array<float, 3> &p = vehicle.position_ned_m;
 	const float height = std::max(-p[2], 0.f), air = std::min(std::max((height - 0.13f) / 1.2f, 0.f), 1.f), portrait = std::min(static_cast<float>(_height) / _width, 2.3f);
-	glide(_focus.x, _focus_speed.x, p[1], 0.55f, seconds);
-	glide(_focus.y, _focus_speed.y, height * 0.90f + 0.04f - 0.20f * air, 0.45f, seconds);
-	glide(_focus.z, _focus_speed.z, -p[0], 0.55f, seconds);
-	glide(_distance_m, _distance_speed, 2.05f + 1.75f * air, 1.1f, seconds);
+	const float to_east = _target ? _target_east - p[1] : 0.f, to_north = _target ? _target_north - p[0] : 0.f, away = std::min(std::hypot(to_east, to_north), 4.f);
+	glide(_focus.x, _focus_speed.x, p[1] + 0.40f * to_east, 0.70f, seconds);
+	glide(_focus.y, _focus_speed.y, height * 0.90f + 0.04f - 0.30f * air, 0.45f, seconds);
+	glide(_focus.z, _focus_speed.z, -p[0] - 0.40f * to_north, 0.70f, seconds);
+	glide(_distance_m, _distance_speed, 2.05f + 2.15f * air + 0.25f * away, 1.1f, seconds);
 
-	const float turn = 0.42f + 0.05f * std::sin(_time_s * 0.35f), down = 0.27f + 0.10f * air;
+	const float turn = 0.30f + 0.05f * std::sin(_time_s * 0.35f), down = 0.27f + 0.13f * air;
 	const Point eye{_focus.x + _distance_m * std::sin(turn) * std::cos(down), _focus.y + _distance_m * std::sin(down), _focus.z + _distance_m * std::cos(turn) * std::cos(down)};
 	_eye = {eye.x, eye.y, eye.z};
 
@@ -534,14 +534,14 @@ void Scene::draw(const Vehicle &vehicle, float seconds)
 
 	for (int i = 0; i < 4; i++) {
 		const Point rotor = transform(model, {MOTOR[i][1], ROTOR_UP, -MOTOR[i][0]}, 1.f);
-		rotors[i * 4] = rotor.x - SUN[0] / SUN[1] * rotor.y;
-		rotors[i * 4 + 1] = rotor.z - SUN[2] / SUN[1] * rotor.y;
+		rotors[i * 4] = rotor.x - SHADOW_X * rotor.y;
+		rotors[i * 4 + 1] = rotor.z - SHADOW_Z * rotor.y;
 		rotors[i * 4 + 2] = ROTOR_RADIUS;
 		rotors[i * 4 + 3] = soft;
 	}
 
 	glUniform4fv(at(_ground, "rotor"), 4, rotors.data());
-	glUniform4f(at(_ground, "hull"), p[1] + SUN[0] / SUN[1] * p[2], -p[0] + SUN[2] / SUN[1] * p[2], soft, 0.62f / (1.f + 0.16f * height));
+	glUniform4f(at(_ground, "hull"), p[1] + SHADOW_X * p[2], -p[0] + SHADOW_Z * p[2], soft, 0.62f / (1.f + 0.16f * height));
 	glUniform4f(at(_ground, "target"), _target_east, -_target_north, std::max(_target_age_s, 0.f), _target_strength > 0.02f ? _target_strength : 0.f);
 	glBindVertexArray(_full.array);
 	glDrawArrays(GL_TRIANGLES, 0, 6);

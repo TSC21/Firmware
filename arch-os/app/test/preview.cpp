@@ -52,8 +52,6 @@ int main(int argc, char **argv)
 
 		if (sscanf(line, "target %f %f", &north, &east) == 2) { scene.show_target(north, east); }
 
-		if (strstr(line, "Land")) { scene.hide_target(); }
-
 		if (sscanf(line, "state %f %d %f %f %f %f %f %f %f %f %f %f %f %f %f", &now_s, &in_the_air, &value[0], &value[1], &value[2], &value[3], &value[4], &value[5], &value[6], &value[7], &value[8], &value[9],
 			   &value[10], &value[11], &value[12]) != 15 || now_s < next_s) { continue; }
 
@@ -64,6 +62,8 @@ int main(int argc, char **argv)
 		Scene::Vehicle vehicle;
 		vehicle.in_the_air = in_the_air;
 
+		if (!in_the_air) { scene.hide_target(); }
+
 		for (int i = 0; i < 3; i++) { vehicle.position_ned_m[i] = value[2 + i]; }
 
 		for (int i = 0; i < 4; i++) { vehicle.attitude[i] = value[5 + i]; vehicle.motors[i] = value[9 + i]; }
@@ -72,6 +72,11 @@ int main(int argc, char **argv)
 		scene.draw(vehicle, step_s);
 
 		if (now_s < from_s) { continue; }
+
+		if (argc > 8 && now_s < from_s + step_s) { // which point of the ground is under this pixel?
+			const bool ground = scene.ground_at(static_cast<float>(atof(argv[7])), static_cast<float>(atof(argv[8])), north, east);
+			fprintf(stderr, "%s: north %.2f, east %.2f\n", ground ? "ground" : "sky", ground ? north : 0.f, ground ? east : 0.f);
+		}
 
 		glBindFramebuffer(GL_READ_FRAMEBUFFER, frame[0]);
 		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, frame[1]);

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only for the recording: gives the home screen of the emulator a calm picture -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.px4.sitl.wallpaper" android:versionCode="1" android:versionName="1.0">
+	<uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35"/>
+	<uses-permission android:name="android.permission.SET_WALLPAPER"/>
+	<application android:label="Wallpaper"><activity android:name=".Wallpaper" android:exported="true"/></application>
+</manifest>

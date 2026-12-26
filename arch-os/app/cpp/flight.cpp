@@ -46,7 +46,7 @@ Flight::Flight(const std::string &px4, const std::string &etc, const std::string
 	config.etc = etc;
 	config.folder = folder;
 	config.network = false;
-	config.environment = {"PX4_PARAM_MIS_TAKEOFF_ALT=3"};
+	config.environment = {"PX4_PARAM_MIS_TAKEOFF_ALT=3", "PX4_PARAM_MPC_ACC_HOR=5", "PX4_PARAM_MPC_JERK_AUTO=10"}; // m, m/s^2, m/s^3: a lively flight
 	_implementation->thread = std::thread(&Implementation::run, _implementation.get());
 }
 
@@ -176,6 +176,7 @@ void Flight::Implementation::run()
 		state.simulated_s = static_cast<float>(actuators.time_us * 1e-6 - 1.);
 		state.can_take_off = !actuators.armed && status->pre_flight_checks_pass;
 		state.in_the_air = actuators.armed && !quadrotor.stands();
+		state.can_go = state.in_the_air && status->nav_state == vehicle_status_s::NAVIGATION_STATE_AUTO_LOITER;
 		state.text = actuators.armed ? name_of(status->nav_state) : state.can_take_off ? "Ready for takeoff" : ready ? "Landed" : "PX4 gets ready";
 
 		if (wall - second > std::chrono::milliseconds(500)) {

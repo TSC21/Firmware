@@ -1,4 +1,4 @@
-/** The flight of the recording without the app, on Linux: fly PX4 ETC_FOLDER WORK_FOLDER STATES. Prints what one would see, and writes it for preview.cpp */
+/** The flight of the recording without the app, on Linux: fly PX4 ETC_FOLDER WORK_FOLDER STATES NORTH EAST NORTH EAST. Prints what one would see, and writes it for preview.cpp */
 #include "../cpp/flight.hpp"
 
 #include <chrono>
@@ -17,6 +17,7 @@ int main(int argc, char **argv)
 	int phase = 0;
 	std::string text;
 	FILE *states = argc > 4 ? fopen(argv[4], "w") : nullptr;
+	const auto point = [&](int i) { return argc > i ? static_cast<float>(atof(argv[i])) : 0.f; };
 	const auto go = [&](float north, float east) { flight.go_to(north, east); if (states) { fprintf(states, "target %f %f\n", north, east); } };
 
 	for (int i = 0; i < 2000 && landed_s < 2.f; i++) {
@@ -46,9 +47,9 @@ int main(int argc, char **argv)
 
 		if (phase == 0 && s.can_take_off) { ready_s = wall_s; phase = 1; }
 		if (phase == 1 && wall_s > ready_s + 1.f) { printf("--- take off\n"); flight.take_off(); phase = 2; }
-		if (phase == 2 && s.text == "Hold") { printf("--- go to 2.6, 1.6\n"); go(2.6f, 1.6f); phase = 3; ready_s = wall_s; }
-		if (phase == 3 && wall_s > ready_s + 4.5f) { printf("--- go to 0.8, -1.4\n"); go(0.8f, -1.4f); phase = 4; ready_s = wall_s; }
-		if (phase == 4 && wall_s > ready_s + 4.5f) { printf("--- land\n"); flight.land(); phase = 5; }
+		if (phase == 2 && s.text == "Hold") { go(point(5), point(6)); phase = 3; ready_s = wall_s; }
+		if (phase == 3 && wall_s > ready_s + 3.9f) { go(point(7), point(8)); phase = 4; ready_s = wall_s; }
+		if (phase == 4 && wall_s > ready_s + 4.1f) { printf("--- land\n"); flight.land(); phase = 5; }
 		if (phase == 5 && !s.in_the_air) { landed_s += 0.02f; }
 	}
 

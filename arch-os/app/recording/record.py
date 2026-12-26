@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""record.py APK OUTPUT_FOLDER: a person with a mouse uses the app in the window of the Android emulator. DISPLAY is a virtual screen, the emulator runs on it already"""
+"""record.py APP WALLPAPER OUTPUT_FOLDER: a person with a mouse uses the app in the window of the Android emulator. DISPLAY is a virtual screen, the emulator runs on it already"""
 import os, re, signal, subprocess, sys, time
 
-apk, out = sys.argv[1], sys.argv[2]
+app_file, wallpaper_file, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 SCREEN = os.environ.get('SCREEN', '900x1720')
 start_time = time.time()
+POINT_1, POINT_2 = (235, 950), (625, 1020)  # on the display of the phone: where the mouse sends the quadrotor
 
 
 def say(text): print(f'[{time.time() - start_time:6.1f}] {text}', flush=True)
@@ -25,8 +26,7 @@ def picture(name): run('ffmpeg', '-y', '-loglevel', 'error', '-f', 'x11grab', '-
 def bounds():
     """Middle of everything with a text on the phone, in its pixels"""
     for attempt in range(5):
-        adb('uiautomator dump /sdcard/ui.xml')
-        tree = adb('cat /sdcard/ui.xml')
+        tree = adb('rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml > /dev/null; cat /sdcard/ui.xml')
         found = {}
         for node in re.findall(r'<node [^>]*>', tree):
             text, box = re.search(r' text="([^"]*)"', node), re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
@@ -81,12 +81,20 @@ def wait_for(text, seconds=40, count=1):
     return False
 
 
-# The phone: no network, a quiet status bar, taps that one can see
+# The emulator tells once that it runs in a virtual machine
+for dialog in run('xdotool', 'search', '--name', 'Nested Virtualization').split():
+    run('xdotool', 'windowactivate', '--sync', dialog, 'key', 'Return', 'sleep', '0.5')
+say(f"dialogs left: {run('xdotool', 'search', '--name', 'Nested Virtualization')!r}")
+
+# The phone: no network, a quiet status bar, taps that one can see, a calm picture on the home screen
 for command in ('settings put system show_touches 1', 'settings put system screen_off_timeout 1800000', 'cmd connectivity airplane-mode enable', 'settings put global sysui_demo_allowed 1',
                 'am broadcast -a com.android.systemui.demo -e command enter', 'am broadcast -a com.android.systemui.demo -e command clock -e hhmm 1200',
-                'am broadcast -a com.android.systemui.demo -e command battery -e level 100 -e plugged false', 'am broadcast -a com.android.systemui.demo -e command notifications -e visible false'):
+                'am broadcast -a com.android.systemui.demo -e command battery -e level 100 -e plugged false', 'am broadcast -a com.android.systemui.demo -e command notifications -e visible false',
+                'cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural'):
     adb(command)
-say(run('adb', 'install', '--install-reason', '4', apk, timeout=120))
+say(run('adb', 'install', wallpaper_file, timeout=120))
+say(adb('am start -W -n org.px4.sitl.wallpaper/.Wallpaper'))
+say(run('adb', 'install', '--install-reason', '4', app_file, timeout=120))
 time.sleep(3)
 
 # Rehearsal: where are the icon and the buttons?
@@ -99,10 +107,11 @@ run('adb', 'logcat', '-c')
 adb('am start -W -n org.px4.sitl.flight/.MainActivity')
 wait_for('Ready for takeoff')
 time.sleep(1)
-app = bounds()
-say(f'app: {app}')
+app = {name: (int(x), int(y)) for name, x, y in re.findall(r'button (.+) at (\d+) (\d+)', log())}
+say(f'buttons: {app}')
 picture('app')
-adb('am force-stop org.px4.sitl.flight')
+adb('input keyevent BACK')  # ends the flight. The process stays, so the app opens faster the next time
+time.sleep(2)
 adb('input keyevent HOME')
 time.sleep(2)
 
@@ -114,20 +123,17 @@ grab = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'warning', '-f', 'x11grab'
                          '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '10', '-pix_fmt', 'yuv444p', f'{out}/raw.mkv'], stdin=subprocess.PIPE)
 time.sleep(1.5)
 say('recording')
-icon = home.get('PX4 SITL') or app.get('PX4 SITL')
-if icon: phone.tap(*icon)
-else: say('NO ICON on the home screen'); adb('am start -n org.px4.sitl.flight/.MainActivity')
-if not wait_for('PX4 gets ready', 6):
-    say('the tap did not open the app')
-    adb('am start -n org.px4.sitl.flight/.MainActivity')
-wait_for('Ready for takeoff')
-time.sleep(1.2)
-phone.tap(*app.get('Take off', app.get('TAKE OFF', (180, 1450))))
+phone.tap(*home['PX4 SITL'])
+if not wait_for('Ready for takeoff', 15): adb('am start -n org.px4.sitl.flight/.MainActivity')
+time.sleep(1.6)
+phone.tap(*app['Take off'])
 wait_for('Hold')
-phone.tap(560, 700)
-time.sleep(5)
+phone.tap(*POINT_1)
+time.sleep(3.2)
 picture('flying')
-phone.tap(*app.get('Land', app.get('LAND', (540, 1450))))
+phone.tap(*POINT_2)
+time.sleep(3.4)
+phone.tap(*app['Land'])
 wait_for('Ready for takeoff', count=2)
 time.sleep(1.2)
 grab.send_signal(signal.SIGINT)
