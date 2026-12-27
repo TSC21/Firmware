@@ -140,7 +140,7 @@ For the second way, the simulator is a TCP server, and PX4 connects to it:
 3. Send [HIL_SENSOR][hil_sensor] for every simulation step (4 ms is a good step size), and [HIL_GPS][hil_gps] a few times per second.
    The `time_usec` field of `HIL_SENSOR` sets the time of PX4.
 4. After each step, wait for [HIL_ACTUATOR_CONTROLS][hil_actuator_controls] before you calculate the next one.
-   PX4 and the simulator then run in [lockstep](../sim_gazebo_classic/index.md#lockstep), so the result does not depend on the speed of the computer.
+   PX4 and the simulator then run in [lockstep](../sim_gazebo_classic/index.md#lockstep), so PX4's estimators and controllers finish every step, however slow the computer is.
    PX4 sends the first of these messages only after it has started, so do not wait for it until then.
 
 These are the other things that a simulator usually needs:
