@@ -3,24 +3,7 @@ name: Windows build
 on:
   push:
     branches:
-    - 'main'
-    paths-ignore:
-      - 'docs/**'
-  # Pull requests cross compile px4.exe and fly it with Wine, both on Linux. The
-  # runners with Windows and the POSIX conformance tests only join in when the
-  # port or the build system changes; main and the weekly run catch the rest.
-  pull_request:
-    branches:
-    - '**'
-    paths:
-      - '**'
-      - '!docs/**'
-      - '!boards/**'
-      - 'boards/px4/sitl/**'
-      - '!platforms/nuttx/**'
-  schedule:
-    - cron: '0 6 * * 1' # Every Monday at 06:00 UTC, with all flight tests
-  workflow_dispatch: # By hand, for example on a branch that fixes the weekly run
+    - 'ci/next4-windows'
 
 permissions:
   contents: read
@@ -36,7 +19,7 @@ env:
   # A download of git that stands still ends after a minute and is tried again. Some took 5 to 20 min
   GIT_HTTP_LOW_SPEED_LIMIT: 1000
   GIT_HTTP_LOW_SPEED_TIME: 60
-  ALL_TESTS: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+  ALL_TESTS: true
   HELP: You need no Windows computer, see https://docs.px4.io/main/en/dev_setup/dev_env_windows_native_maintenance#ci_failure
 
 jobs:
@@ -88,7 +71,7 @@ jobs:
             build/conformance/unit-test_*.exe
             build/conformance/conformance_module*
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 2
 
       - uses: actions/upload-artifact@v7
         with:
@@ -98,7 +81,7 @@ jobs:
             build/px4_sitl_mingw/bin/px4-alias.sh
             build/px4_sitl_mingw/etc
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 2
 
       - name: Say where to get help
         if: failure()
@@ -162,7 +145,7 @@ jobs:
             ${{ env.DIRECTORY }}/${{ env.BUILD_DIR }}/bin/px4-alias.sh
             ${{ env.DIRECTORY }}/${{ env.BUILD_DIR }}/etc
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 2
 
       # With the echo of cmd, because PowerShell sends a byte order mark first
       - name: Start PX4 and end it at its prompt
