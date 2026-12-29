@@ -68,15 +68,16 @@ protected:
 	{
 		std::vector<std::string> words{bin + "/px4", "-d", "-w", _folder};
 		words.insert(words.end(), more.begin(), more.end());
-		words.push_back(PX4_BINARY_DIR "/etc");
+		words.emplace_back(PX4_BINARY_DIR "/etc");
 		return words;
 	}
 
 	static std::vector<char *> pointers_to(std::vector<std::string> &words)
 	{
 		std::vector<char *> pointers;
+		pointers.reserve(words.size() + 1);
 
-		for (std::string &word : words) { pointers.push_back(&word[0]); }
+		for (std::string &word : words) { pointers.push_back(word.data()); }
 
 		pointers.push_back(nullptr);
 		return pointers;
@@ -135,7 +136,7 @@ protected:
 	{
 		std::vector<std::string> variables;
 
-		for (char **variable = environ; *variable != nullptr; variable++) { variables.push_back(*variable); }
+		for (char **variable = environ; *variable != nullptr; variable++) { variables.emplace_back(*variable); }
 
 		return variables;
 	}
@@ -280,7 +281,7 @@ TEST_F(Px4Library, HasOneProgram)
 TEST_F(Px4Library, ReturnsTheExitCodeOfPx4)
 {
 	// GIVEN: an airframe that PX4 does not have
-	_variables.push_back("PX4_SIM_MODEL=no_such_airframe");
+	_variables.emplace_back("PX4_SIM_MODEL=no_such_airframe");
 
 	// WHEN: the program starts PX4
 	const int exit_code = call(px4_sitl_start, arguments());
@@ -308,7 +309,7 @@ TEST_F(Px4Library, OutlivesTheVehicle) { outlive_the_vehicle(); }
 
 TEST_F(Px4Library, OutlivesAVehicleWhoseFlightRepeats)
 {
-	_variables.push_back("PX4_SIM_REPEAT=1");
+	_variables.emplace_back("PX4_SIM_REPEAT=1");
 	outlive_the_vehicle();
 }
 
@@ -463,7 +464,7 @@ TEST_F(Px4Library, ReadsNumbersWithADecimalPoint)
 TEST_F(Px4Library, ReadsNumbersWithADecimalPointInAProcessOfItsOwn)
 {
 	// GIVEN: a process for PX4, whose locale can have a decimal comma
-	_variables.push_back("PX4_SIM_FD=0"); // nobody uses it before `simulator_link start`
+	_variables.emplace_back("PX4_SIM_FD=0"); // nobody uses it before `simulator_link start`
 	const std::string text = script("param set MPC_THR_HOVER 0.25\nexit 1\n");
 
 	// WHEN: PX4 runs in it
@@ -553,6 +554,7 @@ TEST_F(Px4Library, LeavesTheEnvironmentToTheProgram)
 	const std::vector<std::string> before = variables_of_program();
 	std::atomic<bool> has_booted{false};
 	std::vector<std::thread> readers;
+	readers.reserve(3);
 
 	for (int i = 0; i < 3; i++) {
 		readers.emplace_back([&has_booted] { while (!has_booted) { EXPECT_EQ(getenv("NOBODY_HAS_THIS"), nullptr); } });

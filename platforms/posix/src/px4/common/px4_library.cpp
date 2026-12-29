@@ -28,6 +28,7 @@
 #include <fcntl.h>
 #include <fenv.h>
 #include <locale.h>
+#include <memory>
 #include <mutex>
 #include <pthread.h>
 #include <signal.h>
@@ -136,10 +137,10 @@ char *getenv(const char *name)
 	return value;
 }
 
-/** In a new list, because other threads of PX4 may be reading the old one */
+/** In a new list. The old one stays, because other threads of PX4 may be reading it */
 int setenv(const char *name, const char *value, int)
 {
-	std::vector<char *> &variables = *new std::vector<char *>;
+	std::vector<char *> &variables = *std::make_unique<std::vector<char *>>().release();
 
 	for (char **variable = environ; *variable != nullptr; variable++) { variables.push_back(strdup(*variable)); }
 
@@ -171,7 +172,7 @@ int pthread_create(pthread_t *id, const pthread_attr_t *attributes, void *(*func
 
 	for (int number : {SIGCONT, SIGPROF, SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGSEGV, SIGSYS, SIGTRAP}) { sigdelset(&signals, number); }
 
-	Thread *const thread = new Thread{function, argument};
+	Thread *const thread = std::make_unique<Thread>(Thread{function, argument}).release();
 	pthread_sigmask(SIG_SETMASK, &signals, &signals_of_creator); // the thread inherits it
 	const int result = system_create(id, attributes, run_thread, thread);
 	pthread_sigmask(SIG_SETMASK, &signals_of_creator, nullptr);
