@@ -1,0 +1,129 @@
+# Fork only: a proof. Never part of a pull request.
+name: PX4's own matrix, 1fd81d49318
+'on':
+  push:
+    branches:
+    - ci/lib-inside-*
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CCACHE_DISABLE: 1
+jobs:
+  build:
+    name: Testing PX4 ${{ matrix.config.model }} (${{ matrix.config.target || 'px4_sitl_default' }}, ${{ matrix.config.build_type }})
+    runs-on: ubuntu-24.04
+    container:
+      image: px4io/px4-dev:v1.16.0-rc1-258-g0369abd556
+      options: --privileged --ulimit core=-1 --security-opt seccomp=unconfined
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+        - model: quadx
+          latitude: '59.617693'
+          longitude: '-151.145316'
+          altitude: '48'
+          build_type: AddressSanitizer
+        - model: hex
+          latitude: '47.397742'
+          longitude: '8.545594'
+          altitude: '488'
+          build_type: ThreadSanitizer
+        - model: quadx_flow
+          latitude: '59.617693'
+          longitude: '-151.145316'
+          altitude: '48'
+          build_type: RelWithDebInfo
+        - model: standard_vtol
+          latitude: '47.397742'
+          longitude: '8.545594'
+          altitude: '488'
+          build_type: RelWithDebInfo
+        - model: xvert
+          latitude: '47.397742'
+          longitude: '8.545594'
+          altitude: '488'
+          build_type: UndefinedBehaviorSanitizer
+        - model: standard_vtol_flow
+          latitude: '47.397742'
+          longitude: '8.545594'
+          altitude: '488'
+          build_type: RelWithDebInfo
+        - model: quadx
+          latitude: '47.397742'
+          longitude: '8.545594'
+          altitude: '488'
+          build_type: RelWithDebInfo
+          target: px4_sitl_mavlink-dev
+          test_config: sih-sitl-mavlink-dev.json
+    env:
+      PX4_CMAKE_BUILD_TYPE: ${{ matrix.config.build_type }}
+      PX4_SITL_TARGET: ${{ matrix.config.target || 'px4_sitl_default' }}
+      PX4_TEST_CONFIG: ${{ matrix.config.test_config || 'sih-sitl.json' }}
+      PX4_SBOM_DISABLE: 1
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        fetch-depth: 1
+    - name: Configure Git Safe Directory
+      run: git config --system --add safe.directory '*'
+    - name: Build PX4 SITL
+      shell: bash
+      run: make ${PX4_SITL_TARGET}
+    - name: Install MAVSDK tests requirements
+      env:
+        PIP_BREAK_SYSTEM_PACKAGES: 1
+      run: pip3 install -r Tools/setup/test-requirements.txt
+    - name: Check PX4 Environment Variables
+      env:
+        PX4_HOME_LAT: ${{matrix.config.latitude}}
+        PX4_HOME_LON: ${{matrix.config.longitude}}
+        PX4_HOME_ALT: ${{matrix.config.altitude}}
+      run: 'export
+
+        ulimit -a
+
+        '
+    - name: Core Dump Settings
+      run: 'ulimit -c unlimited
+
+        echo "`pwd`/%e.core" > /proc/sys/kernel/core_pattern
+
+        '
+    - name: Run SITL / MAVSDK Tests
+      env:
+        PX4_HOME_LAT: ${{matrix.config.latitude}}
+        PX4_HOME_LON: ${{matrix.config.longitude}}
+        PX4_HOME_ALT: ${{matrix.config.altitude}}
+      run: test/mavsdk_tests/mavsdk_test_runner.py --speed-factor 10 --abort-early --model ${{matrix.config.model}} --build-dir build/${PX4_SITL_TARGET}/ test/mavsdk_tests/configs/${PX4_TEST_CONFIG} --verbose --force-color
+      timeout-minutes: 90
+    - name: Run the tests of Tools/simulation/px4_sitl
+      if: matrix.config.model == 'quadx_flow'
+      run: "cmake --build build/px4_sitl_default --target px4_library\ncmake -S Tools/simulation/px4_sitl -B build/px4_sitl -G Ninja -DBUILD_TESTING=ON \\\n  -DPX4=$PWD/build/px4_sitl_default/bin/px4 -DPX4_LIBRARY=$PWD/build/px4_sitl_default/bin/libpx4.so\ncmake --build build/px4_sitl\nctest --test-dir build/px4_sitl --output-on-failure\n"
+    - name: Test PX4 in a simulator of one's own
+      if: matrix.config.build_type == 'AddressSanitizer' || matrix.config.build_type == 'UndefinedBehaviorSanitizer'
+      env:
+        ASAN_OPTIONS: detect_leaks=0
+      run: 'cmake -S Tools/simulation/px4_sitl -B build/px4_sitl -DBUILD_TESTING=ON -DPX4=$PWD/build/px4_sitl_default/bin/px4
+
+        cmake --build build/px4_sitl --parallel
+
+        ctest --test-dir build/px4_sitl --parallel 4 --output-on-failure
+
+        '
+      timeout-minutes: 30
+    - name: Fly a mission in a simulator of one's own
+      if: matrix.config.build_type == 'AddressSanitizer'
+      run: 'build/px4_sitl/real_time build/px4_sitl_default/bin/px4 logs/real_time 600 5 &
+
+        python3 -m pytest test/mavsdk_tests/test_multicopter_mission.py -k square_mission_with_return --speed-factor 5
+
+        '
+      timeout-minutes: 20
+    - name: Look at Core files
+      if: failure() && ${{ hashFiles('px4.core') != '' }}
+      run: gdb build/${PX4_SITL_TARGET}/bin/px4 px4.core -ex "thread apply all bt" -ex "quit"
+    timeout-minutes: 120
