@@ -94,7 +94,7 @@ int px4::run_startup_script(const std::string &script, int instance, const std::
 	px4_shell::Words environment;
 
 	for (char **variable = environ; *variable != nullptr; variable++) {
-		environment.push_back(*variable);
+		environment.emplace_back(*variable);
 	}
 
 	return shell.run_script(script, {std::to_string(instance)}, environment);
