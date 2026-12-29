@@ -46,6 +46,8 @@
 #include <uORB/topics/sensor_gnss.h>
 #include <uORB/topics/vehicle_odometry.h>
 
+#include <iterator>
+
 namespace
 {
 
@@ -92,7 +94,7 @@ public:
 	{
 		const Sample &sample = *static_cast<const Sample *>(data);
 
-		if (sample.samples < 1 || sample.samples > sizeof(sample.x) / sizeof(sample.x[0])) {
+		if (sample.samples < 1 || sample.samples > std::size(sample.x)) {
 			return "samples has to be 1 to 32";
 		}
 

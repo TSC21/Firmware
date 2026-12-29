@@ -36,7 +36,7 @@
 
 #include <atomic>
 #include <functional>
-#include <optional>
+#include <memory>
 #include <thread>
 
 using namespace simulator_link;
@@ -57,7 +57,7 @@ protected:
 	/** Another program, or the same one once more */
 	void restart()
 	{
-		_session.emplace();
+		_session = std::make_unique<LinkSession>();
 		_sequence = 0;
 	}
 
@@ -85,7 +85,7 @@ protected:
 
 	static uint64_t next() { return hrt_absolute_time() + 4000; }
 
-	std::optional<LinkSession> _session{};
+	std::unique_ptr<LinkSession> _session{};
 	uint32_t _sequence{0};
 };
 

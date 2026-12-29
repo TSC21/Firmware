@@ -26,7 +26,7 @@ extern "C" int simulator_link_main(int argc, char *argv[]);
 static int run(std::string command)
 {
 	char name[] = "simulator_link";
-	char *arguments[] {name, &command[0], nullptr};
+	char *arguments[] {name, command.data(), nullptr};
 	return simulator_link_main(2, arguments);
 }
 
