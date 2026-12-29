@@ -218,7 +218,7 @@ constexpr std::size_t size_of(const char *text)
 		text += length;
 
 		if (*text == '[') {
-			while (*++text >= '0' && *text <= '9') { count = count * 10 + static_cast<std::size_t>(*text - '0'); }
+			for (text++; *text >= '0' && *text <= '9'; text++) { count = count * 10 + static_cast<std::size_t>(*text - '0'); }
 
 			if (*text++ != ']') { return 0; }
 

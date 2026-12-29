@@ -42,14 +42,14 @@ protected:
 	bool opens_its_ports() const
 	{
 		const auto end = std::chrono::steady_clock::now() + std::chrono::seconds{10};
-		bool is_open = false;
 
-		while (!is_open && std::chrono::steady_clock::now() < end) {
-			is_open = !px4_sitl::is_free(static_cast<uint16_t>(18570 + options.instance), true);
+		while (std::chrono::steady_clock::now() < end) {
+			if (!px4_sitl::is_free(static_cast<uint16_t>(18570 + options.instance), true)) { return true; }
+
 			std::this_thread::sleep_for(std::chrono::milliseconds{1});
 		}
 
-		return is_open;
+		return false;
 	}
 
 	/** Take off, hold the height, land */
