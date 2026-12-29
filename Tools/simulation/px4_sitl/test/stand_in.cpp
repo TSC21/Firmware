@@ -25,6 +25,7 @@ constexpr int SHUT_RDWR = SD_BOTH;
 #else
 #include <csignal>
 #include <fcntl.h>
+#include <sys/resource.h>
 #endif
 
 using namespace std::chrono_literals;
@@ -124,6 +125,8 @@ px4_sitl::Socket connect_to_program()
 #if defined(_WIN32)
 	RaiseException(EXCEPTION_ACCESS_VIOLATION, 0, 0, nullptr);
 #else
+	const rlimit no_core {};
+	setrlimit(RLIMIT_CORE, &no_core); // PX4's CI collects cores of px4, and this one is not
 	raise(SIGSEGV);
 #endif
 	std::abort();
