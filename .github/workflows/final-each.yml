@@ -1,0 +1,63 @@
+name: Each commit of the folded series, 35738602f44
+
+on:
+  push:
+    branches: ['ci/lib-inside-*']
+
+permissions:
+  contents: read
+
+concurrency: {group: "${{ github.ref }}", cancel-in-progress: true}
+
+env: # as compile_windows.yml has it
+  PX4_SBOM_DISABLE: 1
+  CCACHE_DISABLE: 1
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
+  HELP: fork
+
+jobs:
+  commits:
+    name: Group ${{ matrix.group.name }}, each commit
+    strategy:
+      fail-fast: false
+      matrix: {group: [{name: A, first: 9feef439ede, last: acb9f7dc221}, {name: B, first: 9b854f406d5, last: 09b66d8cfab}, {name: C, first: 9809610d171, last: 35738602f44}]}
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
+    timeout-minutes: 120
+    env: {CCACHE_DISABLE: ''}
+    steps:
+      - run: git config --system --add safe.directory '*'
+      - uses: actions/checkout@v6
+        with: {submodules: recursive, fetch-depth: 0}
+      - run: apt-get update -qq && apt-get install -y -qq locales > /dev/null && localedef -i de_DE -f UTF-8 de_DE.UTF-8
+      - run: unset CCACHE_DISABLE; bash lane/commits.sh ${{ matrix.group.first }} ${{ matrix.group.last }}
+      - if: ${{ !cancelled() && matrix.group.name == 'C' }}
+        run: unset CCACHE_DISABLE; TIMES=5 bash /tmp/lane/rows.sh linux
+
+  mingw:
+    name: px4.exe at each commit, group ${{ matrix.group.name }}
+    strategy:
+      fail-fast: false
+      matrix: {group: [{name: A, first: 9feef439ede, last: acb9f7dc221}, {name: B, first: 9b854f406d5, last: 09b66d8cfab}, {name: C, first: 9809610d171, last: 35738602f44}]}
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.17.0-rc2'}
+    timeout-minutes: 120
+    steps:
+      - run: git config --system --add safe.directory '*'
+      - uses: actions/checkout@v6
+        with: {submodules: recursive, fetch-depth: 0}
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends g++-mingw-w64-x86-64-posix > /dev/null
+      - run: bash lane/mingw.sh ${{ matrix.group.first }} ${{ matrix.group.last }}
+
+  firmware:
+    name: ${{ matrix.board }} at each commit
+    strategy: {fail-fast: false, matrix: {board: [px4_fmu-v6x, px4_fmu-v5]}}
+    runs-on: ubuntu-24.04
+    container: {image: 'ghcr.io/px4/px4-dev:v1.18.0'}
+    timeout-minutes: 150
+    steps:
+      - run: git config --system --add safe.directory '*'
+      - uses: actions/checkout@v6
+        with: {submodules: recursive, fetch-depth: 0}
+      - run: bash lane/firmware-each.sh ${{ matrix.board }}_default 9feef439ede

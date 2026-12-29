@@ -1,0 +1,10 @@
+#!/bin/bash
+# rows.sh SYSTEM: rows 1, 2, 8 and 11 of the acceptance table on Linux and macOS: the object's tests with a px4 of its own and with PX4 inside, then flights that repeat
+H=$(cd "$(dirname "$0")" && pwd); P=Tools/simulation/px4_sitl; B=$PWD/build/px4_sitl_default; E=so; [ "$1" = macos ] && E=dylib && { python3 -m venv .venv; . .venv/bin/activate; pip install -q -r Tools/setup/requirements.txt; brew list ninja > /dev/null 2>&1 || brew install -q ninja; }
+make px4_sitl_default > build.log 2>&1 && cmake --build $B --target px4_library >> build.log 2>&1 || { grep -E "error|FAILED" build.log | head -20; exit 1; }; ls -la $B/bin | grep -E "px4$|libpx4"; bad=0
+for place in beside inside; do echo "=== the object's tests, PX4 $place"; T=build/object-$place; [ $place = beside ] && X=$B/bin/px4 || X=$B/bin/libpx4.$E
+	cmake -S $P -B $T -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DPX4=$X $([ $place = beside ] && echo -DPX4_LIBRARY=$B/bin/libpx4.$E) > cmake.log 2>&1 && cmake --build $T $([ $place = inside ] && echo --target flight_tests) > object.log 2>&1 || { grep -E "error|FAILED" object.log cmake.log | head -20; bad=1; }
+	ctest --test-dir $T $([ $place = inside ] && echo -R SimulationPrograms --no-tests=error) --output-on-failure 2>&1 | tail -60 | cut -c1-220; [ ${PIPESTATUS[0]} = 0 ] || bad=1; done
+echo "=== the test beside and inside without the scheduler: it has to fail"; sed -i.bak 's/options.repeatable = true;/options.repeatable = false;/' $P/test/InsideTest.cpp; cmake --build build/object-beside --target inside_tests > object.log 2>&1; ctest --test-dir build/object-beside -R InsideTest 2>&1 | grep -E "Test +#|tests passed"; mv $P/test/InsideTest.cpp.bak $P/test/InsideTest.cpp
+echo "=== flights that repeat"; ${CXX:-c++} -std=c++17 -O2 $H/same.cpp $(ls $P/src/*.cpp | grep -v windows) -I$H -I$P/include -I$P/src -I$P/examples -Isrc/modules/simulation/simulator_link -ldl -pthread -o same || exit 1
+python3 $H/same.py $PWD/same $B/bin $B/etc $PWD/runs ${TIMES:-25} beside,inside || bad=1; exit $bad
