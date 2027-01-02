@@ -1,0 +1,38 @@
+name: Build PX4 locks on NuttX
+on:
+  push:
+    branches: [ci/boards-mutex-priority-20270102-be8d6a0]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [px4_fmu-v6x_test, px4_fmu-v5_protected, nxp_mr-tropic_default, nxp_tropic-community_default]
+    container:
+      image: ghcr.io/px4/px4-dev:v1.18.0-beta2
+    env:
+      PX4_SBOM_DISABLE: '1'
+      TARGET: ${{ matrix.target }}
+      CANDIDATE: be8d6a0f3b4e74f6a230c9474b711904c6d51e9f
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - shell: bash
+        run: |
+          set -eu -o pipefail
+          git config --system --add safe.directory "$GITHUB_WORKSPACE"
+          test "$(git rev-parse HEAD^)" = "$CANDIDATE"
+          git checkout --detach "$CANDIDATE"
+          git rev-parse HEAD
+          arm-none-eabi-gcc --version
+          make "$TARGET"
+          test -s "build/$TARGET/$TARGET.px4"
+          if [ "$TARGET" = px4_fmu-v6x_test ]; then
+            find "build/$TARGET" -name 'test_lock_priority.cpp.*' -print | grep -E '\.(o|obj)$'
+          fi
