@@ -1,0 +1,84 @@
+name: Fly embedded PX4 with the controls of the iOS app
+
+on:
+  push:
+    branches: [ci/lib-inside-ios-touch-0102]
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    if: github.repository == 'TSC21/Firmware'
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      PX4_SBOM_DISABLE: '1'
+      PX4_SOURCE: 36db30a2d4b74f4b6a13925958d26c7a7b89aa97
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: lane
+      - name: Create the isolated simulator and build its UI test
+        run: |
+          test "$(uname -m)" = arm64
+          mkdir takes
+          xcodebuild -version
+          xcrun simctl list runtimes available | grep 'iOS 26.2'
+          curl -fsSL --retry 3 -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          xcodegen/bin/xcodegen generate --spec lane/project.yml
+          device=$(xcrun simctl create Flight "iPhone 17 Pro" com.apple.CoreSimulator.SimRuntime.iOS-26-2)
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          xcrun simctl boot "$device"
+          set -o pipefail
+          xcodebuild -project lane/Touch.xcodeproj -scheme Touch -derivedDataPath ui-build \
+            -destination "platform=iOS Simulator,id=$device" build-for-testing | tee ui-build.log
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.PX4_SOURCE }}
+          path: px4
+          persist-credentials: false
+          submodules: recursive
+          fetch-depth: 0
+      - name: Build the app with PX4 in the same process
+        run: |
+          test "$(git -C px4 rev-parse HEAD)" = "$PX4_SOURCE"
+          python3 -m venv .venv
+          . .venv/bin/activate
+          pip install -q -r px4/Tools/setup/requirements.txt
+          cmake -S px4 -B px4/build/ios -G Ninja -DCONFIG=px4_sitl_ios \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 -DCMAKE_MACOSX_BUNDLE=OFF
+          cmake --build px4/build/ios --target px4_library
+          bash lane/app-next/ios/build.sh px4 px4/build/ios out
+          {
+            git rev-parse HEAD
+            git -C px4 rev-parse HEAD
+            xcodebuild -version
+            echo "iPhone 17 Pro, iOS 26.2, $DEVICE"
+            shasum -a 256 out/Flight.app/Flight out/Flight.app/Frameworks/px4.framework/px4
+          } | tee takes/build.txt
+      - name: Press the native controls and record the simulator
+        timeout-minutes: 15
+        run: |
+          xcrun simctl bootstatus "$DEVICE" -b
+          for take in 1 2; do
+            .venv/bin/python3 -u lane/recording/touch.py "$DEVICE" out/Flight.app "takes/$take"
+          done
+      - name: Clean up this simulator
+        if: always()
+        run: |
+          if [[ -n "${DEVICE:-}" ]]; then xcrun simctl delete "$DEVICE"; fi
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-touch
+          retention-days: 2
+          path: |
+            takes
+            ui-build.log
+          if-no-files-found: warn

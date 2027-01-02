@@ -1,0 +1,22 @@
+name: Touch
+targets:
+  FlightUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [UITests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.px4.sitl.touchtests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        USES_XCTRUNNER: YES
+schemes:
+  Touch:
+    build:
+      targets:
+        FlightUITests: [test]
+    test:
+      debugEnabled: false
+      targets: [FlightUITests]
