@@ -1,0 +1,99 @@
+name: Verify uORB placement in ITCM
+on:
+  push:
+    branches: ['ci/itcm-uorb-a2db2428']
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'TSC21/Firmware'
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    container: ghcr.io/px4/px4-dev:v1.18.0-beta1-327-ga7aecfb9fb1
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        target: [px4_fmu-v6xrt, nxp_mr-tropic, nxp_tropic-community, nxp_mr-navq95, ark_fmu-v6xrt, agam_fmu-v6xrt]
+    env:
+      PX4_SBOM_DISABLE: 1
+      TARGET: ${{ matrix.target }}
+      GIT_HTTP_LOW_SPEED_LIMIT: 1000
+      GIT_HTTP_LOW_SPEED_TIME: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: a2db2428d55f1c188038784f112eb9ebf8a6d62d
+          persist-credentials: false
+          submodules: recursive
+      - name: Build the reviewed target and inspect its ELF
+        shell: bash
+        run: |
+          set -eo pipefail
+          git config --system --add safe.directory '*'
+          test "$(git rev-parse HEAD)" = a2db2428d55f1c188038784f112eb9ebf8a6d62d
+          git log -1 --oneline
+          arm-none-eabi-gcc --version
+          make "$TARGET" >/tmp/board.log 2>&1 || { tail -60 /tmp/board.log; exit 1; }
+          tail -15 /tmp/board.log
+          elf="build/${TARGET}_default/${TARGET}_default.elf"
+          scripts="boards/${TARGET/_//}/nuttx-config/scripts"
+          includes="$scripts/itcm_functions_includes.ld"
+          test -s "$elf"
+          sha256sum "$elf"
+          python3 - "$elf" "$includes" <<'PY'
+          from elftools.elf.elffile import ELFFile
+          from pathlib import Path
+          import sys
+
+          expected = [
+              '_ZN4uORB10DeviceNode5writeEP4filePKcj',
+              '_ZN4uORB10DeviceNode10write_dataEPKvjPKNS0_16PublicationGuardE',
+              '_ZN4uORB10DeviceNode12publish_dataEPKvPKNS0_16PublicationGuardE',
+              '_ZN4uORB10DeviceNode7publishEPK12orb_metadataPvPKvPKNS0_16PublicationGuardE',
+              '_ZN4uORB7Manager11orb_publishEPK12orb_metadataPvPKvPKNS_10DeviceNode16PublicationGuardE',
+          ]
+          obsolete = [
+              '_ZN4uORB10DeviceNode7publishEPK12orb_metadataPvPKv',
+              '_ZN4uORB7Manager11orb_publishEPK12orb_metadataPvPKv',
+          ]
+          lines = Path(sys.argv[2]).read_text().splitlines()
+          failed = []
+          for name in expected + obsolete:
+              count = lines.count('*(.text.' + name + ')')
+              if count != int(name in expected):
+                  failed.append(f'{name} occurs {count} times in linker list')
+          with open(sys.argv[1], 'rb') as f:
+              elf = ELFFile(f)
+              idx = elf.get_section_index('.itcmfunc')
+              if idx is None:
+                  raise SystemExit('Missing .itcmfunc')
+              section = elf.get_section(idx)
+              if not section['sh_flags'] & 4 or not section['sh_flags'] & 2:
+                  raise SystemExit('ITCM section must be executable and allocated')
+              low, size = section['sh_addr'], section['sh_size']
+              symtab = elf.get_section_by_name('.symtab')
+              print(f"ITCM occupies {size} bytes at {low:#x}")
+              for name in expected:
+                  symbols = symtab.get_symbol_by_name(name) or []
+                  if len(symbols) != 1:
+                      failed.append(f'{len(symbols)} entries for {name}')
+                      continue
+                  fn = symbols[0]
+                  address = fn['st_value'] & ~1
+                  length = fn['st_size']
+                  print(f"{name} {address:#x} {length} bytes section {fn['st_shndx']} expected {idx}")
+                  if (fn['st_info']['type'] != 'STT_FUNC' or fn['st_shndx'] != idx or
+                          not low <= address < address + length <= low + size):
+                      failed.append(f'No nonempty function in ITCM for {name}')
+          if failed:
+              raise SystemExit('\n'.join(failed))
+          print('PASS. All five uORB functions are in .itcmfunc.')
+          PY
+          case "$TARGET" in
+            px4_fmu-v6xrt|nxp_mr-tropic|nxp_tropic-community)
+              python3 Tools/itcm_check.py --elf-file "$elf" --script-files "$includes" "$scripts/itcm_static_functions.ld"
+              echo "Full upstream ITCM check passed for $TARGET"
+              ;;
+          esac
