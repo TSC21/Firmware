@@ -1,0 +1,84 @@
+name: PX4 in iOS Simulator with a live macOS terminal
+
+on:
+  push:
+    branches: [ci/lib-inside-ios-terminal-0102]
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    if: github.repository == 'TSC21/Firmware'
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      PX4_SBOM_DISABLE: '1'
+      PX4_SOURCE: 36db30a2d4b74f4b6a13925958d26c7a7b89aa97
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: lane
+      - name: Verify the real terminal before building the simulator
+        run: |
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          swift --version
+          xcrun simctl list runtimes available | grep 'iOS 26.2'
+          python3 -m venv .venv
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          .venv/bin/pip install -q pillow
+          swift build --package-path lane/terminal --disable-automatic-resolution -c release
+          git -C lane/terminal/.build/checkouts/SwiftTerm rev-parse HEAD | grep -x dd2fb8ac5b861e7bf617c872895e338f38165648
+          .venv/bin/python lane/recording/preflight.py lane/terminal/.build/release/Session
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.PX4_SOURCE }}
+          path: px4
+          persist-credentials: false
+          submodules: recursive
+          fetch-depth: 0
+      - name: Build the iOS simulator application with the published PX4 library
+        run: |
+          test "$(git -C px4 rev-parse HEAD)" = "$PX4_SOURCE"
+          pip install -q -r px4/Tools/setup/requirements.txt -r px4/Tools/setup/test-requirements.txt
+          python3 -c 'from mavsdk import ComponentType, Configuration, Mavsdk, log_subscribe; from mavsdk.plugins.action import Action'
+          cmake -S px4 -B px4/build/ios -G Ninja -DCONFIG=px4_sitl_ios \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 -DCMAKE_MACOSX_BUNDLE=OFF
+          cmake --build px4/build/ios --target px4_library
+          bash lane/app-next/ios/build.sh px4 px4/build/ios out
+          mkdir takes
+          {
+            git rev-parse HEAD
+            git -C px4 rev-parse HEAD
+            git -C lane/terminal/.build/checkouts/SwiftTerm rev-parse HEAD
+            xcodebuild -version
+            python3 --version
+            pip freeze | grep -Ei '^(mavsdk|pillow)=='
+            shasum -a 256 out/Flight.app/Flight out/Flight.app/Frameworks/px4.framework/px4 lane/terminal/.build/release/Session
+          } | tee takes/build.txt
+      - name: Fly from the terminal in two fresh app containers
+        timeout-minutes: 15
+        run: |
+          device=$(xcrun simctl create Flight "iPhone 17 Pro" com.apple.CoreSimulator.SimRuntime.iOS-26-2)
+          trap 'xcrun simctl delete "$device"' EXIT
+          echo "iPhone 17 Pro, iOS 26.2, $device" >> takes/build.txt
+          xcrun simctl bootstatus "$device" -b
+          for take in 1 2; do
+            sysctl -n vm.loadavg
+            python3 -u lane/recording/ios.py "$device" out/Flight.app "$PWD/lane/terminal/.build/release/Session" "takes/$take"
+            sleep 3
+          done
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-terminal
+          retention-days: 2
+          path: |
+            takes
+            preflight/terminal.json
+            preflight/terminal/00000.png
+          if-no-files-found: warn
