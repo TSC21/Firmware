@@ -1,0 +1,87 @@
+name: Estimator tests with the Microsoft C++ library
+
+on:
+  push:
+    branches: [ci/portable-estimator-tests-20270101]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: powershell
+        working-directory: port
+    env:
+      PX4_SBOM_DISABLE: 1
+      CCACHE_DISABLE: 1
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+          path: candidate
+      - uses: actions/checkout@v6
+        with:
+          repository: PX4/PX4-Autopilot
+          ref: 7c2b4d85ae5f1aad730a8bdb8d4357dce9602a0b
+          persist-credentials: false
+          path: port
+      - name: Verify the exact test sources before applying the candidate
+        run: |
+          $candidate = git -C ../candidate rev-parse HEAD~1
+          if ($candidate -ne 'b2408490f2eeae69f8f4c0bd59915474efd305b6') { throw 'Unexpected candidate' }
+          git -C ../candidate checkout --detach $candidate
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((git -C ../candidate rev-parse HEAD~2) -ne '217bd04ff354eb02dfa80b042bfdf2d1a2a6ed53') { throw 'Unexpected parent' }
+          if ((git rev-parse HEAD) -ne '7c2b4d85ae5f1aad730a8bdb8d4357dce9602a0b') { throw 'Unexpected port' }
+          $files = git -C ../candidate diff --name-only HEAD~2 HEAD
+          if ($files.Count -ne 3) { throw 'Expected exactly three tests' }
+          foreach ($file in $files) {
+            if ((git rev-parse "HEAD:$file") -ne (git -C ../candidate rev-parse "HEAD~2:$file")) {
+              throw "Control does not match main for $file"
+            }
+          }
+      - name: Install the Windows toolchain of the port
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'pixi.zip'
+          $bin = Join-Path $env:RUNNER_TEMP 'pixi'
+          curl.exe -fLsS --retry 3 -o $zip https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-x86_64-pc-windows-msvc.zip
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Expand-Archive $zip $bin
+          $path = $bin, "$env:SystemRoot\System32", $env:SystemRoot, "$env:SystemRoot\System32\WindowsPowerShell\v1.0", "$env:ProgramFiles\Git\cmd" -join ';'
+          "PATH=$path" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Compare the original tests with the candidate
+        run: |
+          $tools = 'run', '--locked', '-m', 'Tools\setup\windows', '-e', 'msvc'
+          $tests = [ordered]@{'unit-WelfordMean'=1; 'unit-WelfordMeanVector'=1; 'unit-zero_order_hover_thrust_ekf_test'=8}
+          $targets = @($tests.Keys)
+          $install = 'install', '--locked', '-m', 'Tools\setup\windows', '-e', 'msvc'
+          pixi @install
+          if ($LASTEXITCODE) { pixi @install }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($state in 'control', 'candidate') {
+            if ($state -eq 'candidate') {
+              foreach ($file in (git -C ../candidate diff --name-only HEAD~2 HEAD)) {
+                Copy-Item "../candidate/$file" $file -Force
+                (Get-Item $file).LastWriteTimeUtc = [DateTime]::UtcNow
+                if ((git hash-object $file) -ne (git -C ../candidate rev-parse "HEAD:$file")) { throw "Unexpected $file" }
+              }
+            }
+            pixi @tools make px4_sitl_test @targets
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            foreach ($name in $targets) {
+              $report = "$state-$name.xml"
+              pixi @tools "build/px4_sitl_test_msvc/$name.exe" "--gtest_output=xml:$report"
+              $code = $LASTEXITCODE
+              [xml]$result = Get-Content $report -Raw
+              $run = $result.testsuites
+              if ([int]$run.tests -ne $tests[$name] -or [int]$run.disabled -ne 0 -or [int]$run.errors -ne 0) { throw "Incomplete $name" }
+              if ($code -notin 0,1 -or ($code -eq 0) -ne ([int]$run.failures -eq 0)) { throw "Unexpected exit from $name" }
+              Write-Host "$state $name tested=$($run.tests) failed=$($run.failures)"
+              if ($state -eq 'candidate' -and $code -ne 0) { throw "$name failed" }
+            }
+          }
