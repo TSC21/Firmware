@@ -64,7 +64,7 @@ class MavlinkULog
 {
 public:
 	/**
-	 * initialize: call this once on startup (this function is not thread-safe!)
+	 * Initialise the shared stream lock before starting a MAVLink instance.
 	 */
 	static void initialize();
 
@@ -130,7 +130,6 @@ private:
 	void publish_ack(uint16_t sequence);
 
 	static px4_sem_t _lock;
-	static bool _init;
 	static MavlinkULog *_instance;
 	static constexpr hrt_abstime _rate_calculation_delta_t = 100_ms; ///< rate update interval
 

@@ -45,6 +45,16 @@
 #include <zephyr/kernel.h>
 #endif
 
+#if defined(__PX4_NUTTX)
+#include <errno.h>
+#include <nuttx/semaphore.h>
+
+// The deadlock dump reads the backtrace after the semaphore in a native mutex.
+#if defined(CONFIG_LIBC_MUTEX_BACKTRACE) && CONFIG_LIBC_MUTEX_BACKTRACE > 0
+#error "px4_mutex_init requires CONFIG_LIBC_MUTEX_BACKTRACE=0"
+#endif
+#endif
+
 #if !defined(__PX4_NUTTX)
 /* Values for protocol attribute */
 
@@ -108,6 +118,17 @@ __BEGIN_DECLS
 
 #if defined(__PX4_QURT)
 __EXPORT int		px4_sem_timedwait(px4_sem_t *sem, const struct timespec *abstime);
+#elif defined(__PX4_NUTTX)
+static inline int px4_sem_timedwait(px4_sem_t *sem, const struct timespec *abstime)
+{
+	// Until apache/nuttx#19678, the last waiter timing out leaves the mutex permanently locked.
+	if (sem != NULL && abstime != NULL && NXSEM_IS_MUTEX(sem)) {
+		errno = ENOTSUP;
+		return -1;
+	}
+
+	return sem_timedwait(sem, abstime);
+}
 #else
 #define px4_sem_timedwait	sem_timedwait
 #endif
@@ -115,3 +136,36 @@ __EXPORT int		px4_sem_timedwait(px4_sem_t *sem, const struct timespec *abstime);
 __END_DECLS
 
 #endif
+
+/**
+ * Initialize a semaphore that is used as a lock: the thread that takes it also gives it back.
+ *
+ * On NuttX with CONFIG_PRIORITY_INHERITANCE, a lock holder inherits a waiting thread's priority.
+ * Use px4_sem_init() for signals posted by another thread or an interrupt.
+ *
+ * On NuttX, px4_sem_timedwait() fails with ENOTSUP for these locks and px4_sem_getvalue() fails.
+ * Use px4_sem_trywait() for a nonblocking attempt.
+ */
+static inline int px4_mutex_init(px4_sem_t *s, int pshared)
+{
+#if defined(__PX4_NUTTX)
+	// Match nxmutex_init() without casting a semaphore to a mutex_t.
+	int protocol = SEM_TYPE_MUTEX;
+#ifdef CONFIG_PRIORITY_INHERITANCE
+	protocol |= SEM_PRIO_INHERIT;
+#endif
+
+	if (px4_sem_init(s, pshared, NXSEM_NO_MHOLDER) != 0) {
+		return -1;
+	}
+
+	if (px4_sem_setprotocol(s, protocol) != 0) {
+		px4_sem_destroy(s);
+		return -1;
+	}
+
+	return 0;
+#else
+	return px4_sem_init(s, pshared, 1);
+#endif
+}

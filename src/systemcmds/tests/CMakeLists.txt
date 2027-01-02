@@ -67,6 +67,7 @@ set(srcs
 
 if(${PX4_PLATFORM} STREQUAL "nuttx")
 	list(APPEND srcs
+		test_lock_priority.cpp
 		test_mount.cpp
 		test_time.c
 		test_uart_break.c

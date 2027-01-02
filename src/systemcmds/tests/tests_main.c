@@ -70,6 +70,7 @@ const struct {
 #ifdef __PX4_NUTTX
 	{"file",		test_file,		OPT_NOJIGTEST | OPT_NOALLTEST},
 	{"led",			test_led,		0},
+	{"lock_priority",	test_lock_priority,	OPT_NOJIGTEST | OPT_NOALLTEST},
 	{"mount",		test_mount,		OPT_NOJIGTEST | OPT_NOALLTEST},
 	{"time",		test_time,		OPT_NOJIGTEST},
 	{"uart_baudchange",	test_uart_baudchange,	OPT_NOJIGTEST},

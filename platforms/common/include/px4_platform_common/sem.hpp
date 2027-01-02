@@ -48,7 +48,7 @@
  * scope. Use like this:
  *
  *   px4_sem_t my_lock;
- *   int ret = px4_sem_init(&my_lock, 0, 1);
+ *   int ret = px4_mutex_init(&my_lock, 0);
  *   ...
  *
  *   {

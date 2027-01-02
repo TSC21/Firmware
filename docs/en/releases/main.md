@@ -197,6 +197,11 @@ Please continue reading for [upgrade instructions](#upgrade-guide).
 - The AlphaFilter library takes its sample interval and time constant in microseconds, and the float seconds overloads are removed, so a value in the wrong unit no longer compiles. Out-of-tree code that constructs the filter with seconds needs updating. ([PX4-Autopilot#28421](https://github.com/PX4/PX4-Autopilot/pull/28421))
 - The dataman module now hands out 16-bit client IDs instead of 8-bit ones. Each switch between mission-based return types and each MAVLink instance started in flight used up IDs, and once 254 had been handed out, every new client failed its requests with "Max Dataman clients reached". ([PX4-Autopilot#28944](https://github.com/PX4/PX4-Autopilot/pull/28944))
 - [GPIO Outputs](../config/actuators.md#gpio-outputs): individual FMU PWM outputs can now be used as plain digital (on/off) outputs, for example to switch a relay, LED or payload power rail. Select the outputs in the **GPIO Output** column of the PWM tab in QGroundControl ([PWM_MAIN_GPIO_EN](../advanced_config/parameter_reference.md#PWM_MAIN_GPIO_EN) / [PWM_AUX_GPIO_EN](../advanced_config/parameter_reference.md#PWM_AUX_GPIO_EN), reboot required); the pin is high if the output value is above the midpoint of its minimum and maximum. The outputs are driven by the new `gpio_out` driver (enable with `CONFIG_DRIVERS_GPIO_OUT=y`). DShot timer groups are not supported. The [PCA9685](../modules/modules_driver.md#pca9685-pwm-out) driver offers the same through [PCA9685_GPIO_EN](../advanced_config/parameter_reference.md#PCA9685_GPIO_EN), no reboot required. ([PX4-Autopilot#29409](https://github.com/PX4/PX4-Autopilot/pull/29409))
+- On boards with `CONFIG_PRIORITY_INHERITANCE`, semaphores created with `px4_sem_init()` lost priority inheritance in the upgrade to NuttX 12 ([PX4-Autopilot#26215](https://github.com/PX4/PX4-Autopilot/pull/26215)).
+  For locks acquired and released by the same thread, use `px4_mutex_init()` to restore it.
+  On NuttX, use `px4_sem_wait()` or `px4_sem_trywait()` for these locks.
+  `px4_sem_timedwait()` fails with `ENOTSUP` on them.
+  Keep `CONFIG_LIBC_MUTEX_BACKTRACE` at zero because the backtrace does not fit in `px4_sem_t`.
 
 ### Control
 

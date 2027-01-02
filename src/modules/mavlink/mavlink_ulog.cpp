@@ -42,8 +42,8 @@
 #include <px4_platform_common/log.h>
 #include <errno.h>
 #include <mathlib/mathlib.h>
+#include <pthread.h>
 
-bool MavlinkULog::_init = false;
 MavlinkULog *MavlinkULog::_instance = nullptr;
 px4_sem_t MavlinkULog::_lock;
 
@@ -203,12 +203,9 @@ int MavlinkULog::handle_update(mavlink_channel_t channel)
 
 void MavlinkULog::initialize()
 {
-	if (_init) {
-		return;
-	}
-
-	px4_sem_init(&_lock, 1, 1);
-	_init = true;
+	// Two MAVLink instances can start together. Never initialise the lock while another instance holds it.
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
+	pthread_once(&once, []() { px4_mutex_init(&_lock, 1); });
 }
 
 MavlinkULog *MavlinkULog::try_start(int datarate, float max_rate_factor, uint32_t target_system,

@@ -29,6 +29,7 @@
 #include <debug.h>
 
 #include <nuttx/kmalloc.h>
+#include <nuttx/mutex.h>
 #include <nuttx/signal.h>
 #include <nuttx/fs/fs.h>
 #include <nuttx/mtd/mtd.h>
@@ -117,7 +118,7 @@ static struct imxrt_flexspi_storage_dev_s g_flexspi_nor = {
 
 /* Ensure exclusive access to the driver */
 
-static sem_t g_exclsem = SEM_INITIALIZER(1);
+static mutex_t g_lock = NXMUTEX_INITIALIZER;
 
 /****************************************************************************
  * Private Functions
@@ -152,7 +153,7 @@ static ssize_t imxrt_flexspi_storage_read(struct mtd_dev_s *dev,
 		return -EIO;
 	}
 
-	ret = nxsem_wait(&g_exclsem);
+	ret = nxmutex_lock(&g_lock);
 
 	if (ret < 0) {
 		return ret;
@@ -160,7 +161,7 @@ static ssize_t imxrt_flexspi_storage_read(struct mtd_dev_s *dev,
 
 	memcpy(buffer, src, nbytes);
 
-	nxsem_post(&g_exclsem);
+	nxmutex_unlock(&g_lock);
 
 	finfo("return nbytes: %d\n", (int)nbytes);
 	return (ssize_t)nbytes;
@@ -213,7 +214,7 @@ static ssize_t imxrt_flexspi_storage_bwrite(struct mtd_dev_s *dev,
 
 	finfo("startblock: %08lx nblocks: %d\n", (long)startblock, (int)nblocks);
 
-	ret = nxsem_wait(&g_exclsem);
+	ret = nxmutex_lock(&g_lock);
 
 	if (ret < 0) {
 		return ret;
@@ -240,7 +241,7 @@ static ssize_t imxrt_flexspi_storage_bwrite(struct mtd_dev_s *dev,
 			     (uintptr_t)dst + nblocks * NOR_PAGE_SIZE);
 #endif
 
-	nxsem_post(&g_exclsem);
+	nxmutex_unlock(&g_lock);
 
 	return nblocks;
 }
@@ -263,7 +264,7 @@ static int imxrt_flexspi_storage_erase(struct mtd_dev_s *dev,
 
 	finfo("startblock: %08lx nblocks: %d\n", (long)startblock, (int)nblocks);
 
-	ret = nxsem_wait(&g_exclsem);
+	ret = nxmutex_lock(&g_lock);
 
 	if (ret < 0) {
 		return ret;
@@ -284,7 +285,7 @@ static int imxrt_flexspi_storage_erase(struct mtd_dev_s *dev,
 	up_invalidate_dcache((uintptr_t)dst,
 			     (uintptr_t)dst + nblocks * NOR_SECTOR_SIZE);
 #endif
-	nxsem_post(&g_exclsem);
+	nxmutex_unlock(&g_lock);
 
 	return (int)nblocks;
 }

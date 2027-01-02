@@ -50,6 +50,7 @@ static ssize_t console_buffer_write(struct file *filep, const char *buffer, size
 class ConsoleBuffer
 {
 public:
+	ConsoleBuffer() { px4_mutex_init(&_lock, 0); }
 
 	void write(const char *buffer, size_t len);
 
@@ -66,7 +67,7 @@ private:
 	char _buffer[BOARD_CONSOLE_BUFFER_SIZE];
 	int _head{0};
 	int _tail{0};
-	px4_sem_t _lock = SEM_INITIALIZER(1);
+	px4_sem_t _lock;
 };
 
 void ConsoleBuffer::print(bool follow)
