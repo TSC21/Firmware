@@ -31,9 +31,8 @@ const vec3 HORIZON = vec3(0.945, 0.935, 0.900);
 const vec3 HAZE = vec3(0.848, 0.880, 0.892);
 const vec3 GROUND = vec3(0.770, 0.818, 0.836);
 const vec3 LINE = vec3(0.600, 0.675, 0.715);
-const vec3 TEAL = vec3(0.02, 0.55, 0.56);
-const vec3 SLATE = vec3(0.155, 0.185, 0.225);
-const vec3 CORAL = vec3(0.94, 0.36, 0.20);
+const vec3 PX4_GREEN = vec3(0.505882, 0.764706, 0.254902);
+const vec3 CHARCOAL = vec3(0.180392, 0.192157, 0.219608);
 )";
 
 // ------------------------------------------------------------------ mathematics
@@ -133,7 +132,8 @@ void set(GLuint program, const char *name, const Matrix &m) { glUniformMatrix4fv
 
 struct Colour { float r, g, b, shine; };
 
-constexpr Colour SHELL{0.93f, 0.94f, 0.95f, 0.45f}, DARK{0.155f, 0.185f, 0.225f, 0.35f}, CORAL{0.94f, 0.36f, 0.20f, 0.35f}, METAL{0.42f, 0.46f, 0.51f, 0.8f},
+constexpr Colour SHELL{0.93f, 0.94f, 0.95f, 0.45f}, DARK{46.f / 255.f, 49.f / 255.f, 56.f / 255.f, 0.35f},
+	  GREEN{129.f / 255.f, 195.f / 255.f, 65.f / 255.f, 0.35f}, METAL{0.42f, 0.46f, 0.51f, 0.8f},
 	  GLASS{0.04f, 0.06f, 0.08f, 1.f};
 
 /** Triangles with position, normal, colour and shine at each corner. x to the right, y up, z to the back */
@@ -203,7 +203,7 @@ Scene::Mesh Scene::make_quadrotor()
 
 	for (const float *motor : MOTOR) {
 		const float side = motor[1] > 0.f ? 1.f : -1.f, back = motor[0] > 0.f ? -1.f : 1.f, x = motor[1], z = -motor[0];
-		const Colour &arm = motor[0] > 0.f ? CORAL : DARK;
+		const Colour &arm = motor[0] > 0.f ? GREEN : DARK;
 		s.tube({side * 0.040f, 0.004f, back * 0.070f}, {x, 0.010f, z}, 0.0165f, 0.0120f, arm, 0.75f);
 		s.tube({x, -0.010f, z}, {x, 0.026f, z}, 0.0215f, 0.0215f, arm);
 		s.tube({x, 0.026f, z}, {x, 0.052f, z}, 0.0195f, 0.0180f, METAL);
@@ -317,18 +317,21 @@ void main()
 
 	if (r2 < 0.45) { // where the flight begins
 		float r = sqrt(r2);
-		c = mix(c, vec3(0.93, 0.95, 0.955), smoothstep(0.62 + wide, 0.62, r) * 0.55);
-		c = mix(c, vec3(0.42, 0.52, 0.58), ring(r, 0.62, 0.014, wide) * 0.8);
+		c = mix(c, CHARCOAL, 1.0 - smoothstep(0.62 - wide, 0.62 + wide, r));
+		c = mix(c, PX4_GREEN, ring(r, 0.55, 0.031, wide));
+		vec2 q = abs(place);
+		float letter = min(bar(q, vec2(0.155, 0.0), vec2(0.155, 0.23)), bar(q, vec2(0.0), vec2(0.155, 0.0)));
+		c = mix(c, vec3(1.0), 1.0 - smoothstep(0.036 - wide, 0.036 + wide, letter));
 	}
 
 	float d = length(place - target.xy);
 
 	if (target.w > 0.0 && d < 0.80) {
 		float grow = 1.0 - exp(-target.z * 7.0), wave = fract(target.z * 0.55);
-		c = mix(c, TEAL, target.w * 0.16 * smoothstep(0.34 * grow, 0.33 * grow, d));
-		c = mix(c, TEAL, target.w * ring(d, 0.34 * grow, 0.020, wide));
-		c = mix(c, TEAL, target.w * smoothstep(0.110 + wide, 0.110 - wide, d) * grow);
-		c = mix(c, TEAL, target.w * ring(d, 0.34 + 0.42 * wave, 0.012, wide) * (1.0 - wave) * 0.65);
+		c = mix(c, CHARCOAL, target.w * 0.36 * smoothstep(0.34 * grow, 0.33 * grow, d));
+		c = mix(c, PX4_GREEN, target.w * ring(d, 0.34 * grow, 0.020, wide));
+		c = mix(c, PX4_GREEN, target.w * smoothstep(0.110 + wide, 0.110 - wide, d) * grow);
+		c = mix(c, PX4_GREEN, target.w * ring(d, 0.34 + 0.42 * wave, 0.012, wide) * (1.0 - wave) * 0.65);
 	}
 
 	float below = length(place - hull.xy), soft = hull.z;
@@ -421,7 +424,7 @@ void main()
 )", R"(
 in float visible;
 out vec4 colour;
-void main() { colour = vec4(0.16, 0.42, 0.58, visible); }
+void main() { colour = vec4(PX4_GREEN, visible); }
 )");
 
 	const std::vector<float> square{-1.f, -1.f, 1.f, -1.f, 1.f, 1.f, -1.f, -1.f, 1.f, 1.f, -1.f, 1.f};
@@ -600,9 +603,8 @@ void Scene::draw(const Vehicle &vehicle, float seconds)
 		glUniform4f(at(_rotor, "centre"), MOTOR[i][1], ROTOR_UP, -MOTOR[i][0], ROTOR_RADIUS);
 		glUniform4f(at(_rotor, "turn"), std::cos(_angle[i] * direction + 0.6f), -std::sin(_angle[i] * direction + 0.6f), _spin[i], direction);
 
-		if (MOTOR[i][0] > 0.f) { glUniform3f(at(_rotor, "paint"), 0.86f, 0.30f, 0.16f); }
-
-		else { glUniform3f(at(_rotor, "paint"), 0.17f, 0.21f, 0.26f); }
+		const Colour &paint = MOTOR[i][0] > 0.f ? GREEN : DARK;
+		glUniform3f(at(_rotor, "paint"), paint.r, paint.g, paint.b);
 
 		glDrawArrays(GL_TRIANGLES, 0, 6);
 	}

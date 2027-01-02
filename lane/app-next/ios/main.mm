@@ -118,12 +118,15 @@ static void note(NSString *text)
 	[self.view addSubview:_scene];
 	// Large letters: the picture of this screen is shown small. The camera of the phone is to the left of them
 	const CGFloat x = 64.;
-	[self labelAt:CGPointMake(x, 14.) size:25. weight:UIFontWeightSemibold colour:0x0b8a8c text:@"PX4 runs inside this app"];
-	_mode = [self labelAt:CGPointMake(x, 45.) size:42. weight:UIFontWeightSemibold colour:0x1f2b37 text:@""];
+	UIView *const accent = [[UIView alloc] initWithFrame:CGRectMake(x - 15., 19., 7., 28.)];
+	accent.backgroundColor = colour(0x81c341);
+	[self.view addSubview:accent];
+	[self labelAt:CGPointMake(x, 14.) size:25. weight:UIFontWeightSemibold colour:0x2e3138 text:@"PX4 runs inside this app"];
+	_mode = [self labelAt:CGPointMake(x, 45.) size:42. weight:UIFontWeightSemibold colour:0x2e3138 text:@""];
 	[self labelAt:CGPointMake(x, 103.) size:24. weight:UIFontWeightMedium colour:0x5d6f7d text:@"Height"];
 	[self labelAt:CGPointMake(x + 146., 103.) size:24. weight:UIFontWeightMedium colour:0x5d6f7d text:@"Simulated time"];
-	_height = [self labelAt:CGPointMake(x, 132.) size:30. weight:UIFontWeightSemibold colour:0x1f2b37 text:@""];
-	_time = [self labelAt:CGPointMake(x + 146., 132.) size:30. weight:UIFontWeightSemibold colour:0x1f2b37 text:@""];
+	_height = [self labelAt:CGPointMake(x, 132.) size:30. weight:UIFontWeightSemibold colour:0x2e3138 text:@""];
+	_time = [self labelAt:CGPointMake(x + 146., 132.) size:30. weight:UIFontWeightSemibold colour:0x2e3138 text:@""];
 
 	px4_sitl::Options options;
 	options.place = px4_sitl::Place::ThisProcess;

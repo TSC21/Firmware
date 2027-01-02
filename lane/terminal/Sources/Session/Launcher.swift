@@ -126,9 +126,17 @@ final class Recorder: NSObject, NSApplicationDelegate {
     }
 }
 
-guard CommandLine.arguments.count == 2, ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" else { exit(2) }
-let app = NSApplication.shared
-let recorder = Recorder()
-app.setActivationPolicy(.regular)
-app.delegate = recorder
-app.run()
+@main
+enum Launcher {
+    @MainActor
+    static func main() {
+        guard CommandLine.arguments.count == 2, ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" else { exit(2) }
+        let app = NSApplication.shared
+        let recorder = Recorder()
+        app.setActivationPolicy(.regular)
+        app.delegate = recorder
+        withExtendedLifetime(recorder) {
+            app.run()
+        }
+    }
+}

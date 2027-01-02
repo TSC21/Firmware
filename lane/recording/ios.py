@@ -1,8 +1,10 @@
 """Record one iPhone simulator and its controlling SwiftTerm window on a hosted Mac."""
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import random
 import re
 import signal
@@ -85,6 +87,23 @@ simctl('install', DEVICE, FLIGHT)
 log = Path(simctl('get_app_container', DEVICE, APP, 'data')) / 'Documents' / 'log.txt'
 if log.exists():
     raise RuntimeError('Expected a fresh simulator application container')
+# Inspect only our app on the new simulator, before it starts.
+installed = Path(simctl('get_app_container', DEVICE, APP, 'app'))
+with (installed / 'Info.plist').open('rb') as file:
+    icon = plistlib.load(file)['CFBundleIcons']['CFBundlePrimaryIcon']
+assert icon['CFBundleIconName'] == 'AppIcon'
+assets = [f for f in installed.iterdir() if f.name == 'Assets.car' or f.match('AppIcon*.png')]
+assert assets
+hashes = {}
+for asset in assets:
+    payload = asset.read_bytes()
+    assert payload and payload == (Path(FLIGHT) / asset.name).read_bytes()
+    hashes[asset.name] = hashlib.sha256(payload).hexdigest()
+    if asset.suffix == '.png':
+        (OUT / asset.name).write_bytes(payload)
+(OUT / 'installed-icon.json').write_text(json.dumps({'icon': icon, 'sha256': hashes}, indent=2))
+time.sleep(2)
+simctl('io', DEVICE, 'screenshot', '--mask=black', str(OUT / 'springboard.png'))
 shell = video = None
 timing = {'title': 'iPhone simulator', 'video': 'phone.mov', 'turn': 270}
 try:
