@@ -1,0 +1,97 @@
+name: Android simulator with installed PX4 icon and night scene
+on:
+  push:
+    branches: [ci/android-px4-30744]
+permissions:
+  contents: read
+jobs:
+  record:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      PX4_SBOM_DISABLE: 1
+      PX4_REF: 36db30a2d4b74f4b6a13925958d26c7a7b89aa97
+      NDK: 28.2.13676358
+      IMAGE: system-images;android-35;default;x86_64
+      DISPLAY: ':7'
+      SCREEN: 1400x900
+      LANG: C.UTF-8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Select the reviewed PX4 source and install the emulator and tools
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD^)" = "$PX4_REF"
+          cp -R .github/demo "$RUNNER_TEMP/lane"
+          git checkout --detach "$PX4_REF"
+          test "$(git rev-parse HEAD)" = "$PX4_REF"
+          mkdir take
+          git rev-parse HEAD > take/source.txt
+          git submodule status --recursive >> take/source.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build xvfb openbox xterm xdotool ffmpeg fonts-dejavu-core x11-utils x11-xserver-utils libxcb-cursor0 libxcb-xinerama0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxkbcommon-x11-0 libnss3 libpulse0 libsm6 libxkbfile1 >/dev/null
+          python3 -m venv .venv
+          .venv/bin/pip install -q -r Tools/setup/requirements.txt -r Tools/setup/test-requirements.txt
+          printf "%s\n" "$PWD/.venv/bin" "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK" platform-tools emulator "$IMAGE" > sdk.log 2>&1
+          printf "%s\n" "ANDROID_NDK_LATEST_HOME=$ANDROID_HOME/ndk/$NDK" "ANDROID_AVD_HOME=$HOME/.android/avd" "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+
+      - name: Build the PX4 library and Android app
+        shell: bash
+        run: |
+          cmake -S . -B build/android -G Ninja -DCONFIG=px4_sitl_android -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake" -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-28 -DANDROID_STL=c++_static
+          cmake --build build/android --target px4_library
+          SETTINGS="picture_ms=40" bash "$RUNNER_TEMP/lane/app/android/build.sh" . build/android out
+          sha256sum build/android/bin/libpx4.so out/flight.apk > take/build.sha256
+          (cd "$RUNNER_TEMP/lane" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > take/inputs.sha256
+          cat "$ANDROID_NDK_LATEST_HOME/source.properties" > take/ndk.txt
+          python3 -m pip show mavsdk > take/mavsdk.txt
+
+      - name: Run Android 15 and a live xterm on separate displays
+        shell: bash
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -f -n phone -k "$IMAGE"
+          C="$ANDROID_AVD_HOME/phone.avd"
+          for k in hw.lcd.width hw.lcd.height hw.lcd.density skin.name skin.path skin.dynamic showDeviceFrame hw.ramSize hw.cpu.ncore hw.keyboard hw.mainKeys disk.dataPartition.size; do sed -i "/^$k *=/d" "$C/config.ini"; done
+          printf '%s\n' hw.lcd.width=1174 hw.lcd.height=540 hw.lcd.density=210 skin.name=1174x540 skin.path=_no_skin showDeviceFrame=no hw.ramSize=4096 hw.cpu.ncore=4 hw.keyboard=yes hw.mainKeys=no disk.dataPartition.size=2G >> "$C/config.ini"
+          printf '%s\n' 'window.x = 20' 'window.y = 20' 'window.scale = 1.0' > "$C/emulator-user.ini"
+          Xvfb "$DISPLAY" -screen 0 "${SCREEN}x24" -dpi 96 -nolisten tcp >xvfb.log 2>&1 &
+          Xvfb :8 -screen 0 1280x720x24 -dpi 96 -nolisten tcp >xterm-display.log 2>&1 &
+          sleep 2
+          xsetroot -cursor_name left_ptr
+          openbox >openbox.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd phone -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect >emulator.log 2>&1 &
+          adb start-server
+          for _ in $(seq 120); do
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          for d in $(xdotool search --name 'Nested Virtualization' || true); do xdotool windowactivate --sync "$d" key Return sleep 0.5; done
+          sleep 15
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 35
+          adb shell getprop ro.build.fingerprint > take/android.txt
+          adb shell wm size >> take/android.txt
+          adb shell wm density >> take/android.txt
+          PHONE_DISPLAY=:7 DISPLAY=:8 timeout 500 xterm -geometry 54x14+0+0 -b 12 -bw 0 +sb -fa 'DejaVu Sans Mono' -fs 18 -bg '#300a24' -fg '#fffaf8' -cr '#fffaf8' -e "$PWD/.venv/bin/python3" "$RUNNER_TEMP/lane/recording/android.py" "$PWD/out/flight.apk" "$PWD/take"
+          python3 "$RUNNER_TEMP/lane/recording/check.py" take
+          python3 "$RUNNER_TEMP/lane/recording/launcher.py" take
+          cat take/capture.log
+
+      - name: Keep the source recordings and timing
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-px4
+          path: take/
+          if-no-files-found: error
+          retention-days: 3
