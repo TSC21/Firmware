@@ -1,0 +1,94 @@
+name: Commander pending termination
+on:
+  push:
+    branches:
+      - ci/commander-termination-20270101
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: ghcr.io/px4/px4-dev:v1.18.0-beta2
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [px4_sitl_test, px4_fmu-v6x_default]
+    env:
+      TARGET: ${{ matrix.target }}
+      PX4_SBOM_DISABLE: 1
+      CCACHE_DISABLE: 1
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Select the exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --system --add safe.directory "$GITHUB_WORKSPACE"
+          test "$(git rev-parse HEAD~2)" = "217bd04ff354eb02dfa80b042bfdf2d1a2a6ed53"
+          git show HEAD:.github/review/CommanderTerminationHarness.cpp >/tmp/CommanderTerminationHarness.cpp
+          git checkout --detach HEAD^
+          git rev-parse HEAD
+          git diff --check HEAD^
+      - name: Build the unmodified board target
+        if: matrix.target == 'px4_fmu-v6x_default'
+        shell: bash
+        run: |
+          set -euo pipefail
+          make px4_fmu-v6x_default
+          test -s "build/$TARGET/$TARGET.px4"
+          arm-none-eabi-size "build/$TARGET/$TARGET.elf"
+      - name: Check the production source and the functional suites
+        if: matrix.target == 'px4_sitl_test'
+        shell: bash
+        run: |
+          set -euo pipefail
+          B="build/$TARGET"
+          cmake -S . -B "$B" -G Ninja -DCONFIG="$TARGET"
+          cmake --build "$B" --target px4 functional-ModeManagement functional-failsafe_test --parallel 4
+          (cd "$B" && ./functional-ModeManagement --gtest_shuffle --gtest_repeat=3 && ./functional-failsafe_test)
+      - name: Compare with the parent in an isolated Commander test process
+        if: matrix.target == 'px4_sitl_test'
+        shell: bash
+        run: |
+          set -euo pipefail
+          B="build/$TARGET"
+          cp /tmp/CommanderTerminationHarness.cpp src/modules/commander/
+          echo 'px4_add_functional_gtest(SRC CommanderTerminationHarness.cpp LINKLIBS modules__commander)' >>src/modules/commander/CMakeLists.txt
+          cmake -S . -B "$B" -G Ninja -DCONFIG="$TARGET"
+          for run in candidate parent; do
+            if [ "$run" = parent ]; then
+              git restore --source=HEAD^ src/modules/commander/UserModeIntention.cpp
+            fi
+            cmake --build "$B" --target functional-CommanderTerminationHarness functional-ModeManagement --parallel 4
+            (
+              cd "$B"
+              check_case() {
+                local binary="$1" test_name="$2" expected="$3" result=0
+                "./$binary" --gtest_filter="$test_name" --gtest_color=no > case.log 2>&1 || result=$?
+                cat case.log
+                test "$result" = "$expected"
+                if [ "$expected" = 0 ]; then
+                  grep -F '[  PASSED  ] 1 test.' case.log
+                else
+                  grep -F "[  FAILED  ] $test_name" case.log
+                  if [ "$binary" = functional-CommanderTerminationHarness ]; then
+                    grep -Fx 'RESULT nav=Position intention=Position terminated=0 release_command=0' case.log
+                  else
+                    grep -F 'request(vehicle_status_s::NAVIGATION_STATE_POSCTL)' case.log
+                  fi
+                fi
+              }
+              expected=0
+              if [ "$run" = parent ]; then expected=1; fi
+              check_case functional-ModeManagement ModeManagementTest.PendingTerminationCannotBeOverridden "$expected"
+              check_case functional-CommanderTerminationHarness CommanderTermination.NormalStickOverride 0
+              check_case functional-CommanderTerminationHarness CommanderTermination.SticksAfterActivation 0
+              check_case functional-CommanderTerminationHarness CommanderTermination.SwitchThenSticks "$expected"
+              check_case functional-CommanderTerminationHarness CommanderTermination.CommandThenSticks "$expected"
+            )
+          done
